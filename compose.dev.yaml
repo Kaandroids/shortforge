@@ -2,7 +2,7 @@
 # on this machine only. Use together with compose.yaml:
 #   docker compose -f compose.yaml -f compose.dev.yaml up -d --build
 services:
-  app:
+  shortforge:
     build: .
     image: shortforge:dev
 

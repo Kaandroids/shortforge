@@ -7,14 +7,14 @@
   "type": "module",
   "packageManager": "pnpm@11.22.0+sha512.1ff870c4c6133dfd88fb2afc46dd13d47f09c9794b438c6fdb47ca98caf3bc16381ee0be93a091b8e3824cf01f889f46d7d9e20910fb0be1ab0fb5baa80dd621",
   "engines": {
-    "node": ">=22"
+    "node": "22.x"
   },
   "scripts": {
-    "dev": "concurrently -n server,web -c blue,green \"tsx watch --env-file-if-exists=.env src/server/main.ts\" \"vite\"",
+    "dev": "concurrently -n server,web -c blue,green \"tsx watch --env-file-if-exists=.env src/server/cli.ts serve\" \"vite\"",
     "build": "pnpm build:web && pnpm build:server",
     "build:web": "vite build",
     "build:server": "tsc -p tsconfig.server.build.json",
-    "start": "node dist/server/main.js",
+    "start": "node dist/server/cli.js serve",
     "lint": "eslint . && prettier --check .",
     "format": "prettier --write .",
     "typecheck": "tsc --noEmit -p tsconfig.server.json && tsc --noEmit -p tsconfig.web.json && tsc --noEmit -p tsconfig.node.json",
