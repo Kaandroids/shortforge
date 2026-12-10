@@ -82,7 +82,7 @@ jobs:
           persist-credentials: false
       - run: docker build --tag shortforge:ci .
       - name: Check that no test code is in the image
-        run: docker run --rm --entrypoint sh shortforge:ci -c 'test ! -e /app/dist/server/test && test -z "$(find /app/dist -name "*.test.js")"'
+        run: docker run --rm --entrypoint sh shortforge:ci -c 'test ! -e /app/dist/server/test && test -z "$(find /app/dist \( -name "*.test.*" -o -name "*.spec.*" \))"'
       - name: Check the Compose file
         # Each case runs in a fresh directory and without the job-level variables,
         # because Compose reads the shell environment before .env.
@@ -106,6 +106,8 @@ jobs:
           check complete '' PUBLIC_URL=http://localhost:3000 POSTGRES_USER=shortforge POSTGRES_PASSWORD=ci-only POSTGRES_DB=shortforge
           check no-public-url 'PUBLIC_URL must be set' POSTGRES_USER=shortforge POSTGRES_PASSWORD=ci-only POSTGRES_DB=shortforge
           check empty-password 'POSTGRES_PASSWORD must be set' PUBLIC_URL=http://localhost:3000 POSTGRES_USER=shortforge POSTGRES_PASSWORD= POSTGRES_DB=shortforge
+          check no-user 'POSTGRES_USER must be set' PUBLIC_URL=http://localhost:3000 POSTGRES_PASSWORD=ci-only POSTGRES_DB=shortforge
+          check no-db 'POSTGRES_DB must be set' PUBLIC_URL=http://localhost:3000 POSTGRES_USER=shortforge POSTGRES_PASSWORD=ci-only
 
   e2e:
     runs-on: ubuntu-latest

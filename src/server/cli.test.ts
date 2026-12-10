@@ -15,7 +15,7 @@ describe('shortforge command', () => {
   // The Node.js check comes before any other import, so on another major version it is the
   // only thing that runs, whatever the arguments are.
   it.skipIf(onNode22)('stops with a message on a Node.js version other than 22', () => {
-    const result = run('migrate');
+    const result = run('no-such-command');
     expect(result.status).toBe(1);
     expect(result.stderr).toBe(
       `Shortforge needs Node.js 22; this is Node.js ${process.versions.node}.\n`,
@@ -23,7 +23,7 @@ describe('shortforge command', () => {
   });
 
   it.runIf(onNode22)('prints the usage and exits 2 for an unknown command', () => {
-    const result = run('migrate');
+    const result = run('no-such-command');
     expect(result.status).toBe(2);
     expect(result.stderr).toBe('Usage: shortforge serve\n');
   });

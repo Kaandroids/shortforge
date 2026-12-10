@@ -41,6 +41,10 @@ const testFiles = ['src/**/*.test.ts', 'src/**/*.test.tsx'];
 const productionIgnores = [...testFiles, 'src/server/test/**'];
 
 const boundaryConfigs = [
+  // Catch-alls first, so that a new module folder such as src/server/links is covered without
+  // editing this file; the specific blocks below override them for their own files.
+  importRule(['src/**/*.{ts,tsx}'], [testCode, apiModule, operationsModule], productionIgnores),
+  importRule(['src/**/*.test.{ts,tsx}', 'src/server/test/**/*.ts'], [apiModule, operationsModule]),
   importRule(['src/server/operations/**/*.ts'], [testCode, apiAtAll, appAtAll], productionIgnores),
   importRule(['src/server/api/**/*.ts'], [testCode, operationsModule, appAtAll], productionIgnores),
   importRule(['src/server/*.ts'], [testCode, operationsModule, apiModule], productionIgnores),
@@ -58,7 +62,7 @@ const boundaryConfigs = [
       'no-restricted-properties': [
         'error',
         ...['request', 'req'].flatMap((object) =>
-          ['protocol', 'host', 'hostname'].map((property) => ({
+          ['protocol', 'host', 'hostname', 'raw'].map((property) => ({
             object,
             property,
             message: 'Use config.publicUrl for the site origin; the request is not a source of it.',
@@ -69,6 +73,25 @@ const boundaryConfigs = [
           property,
           message: 'Answer through reply.send so that every response passes the onSend hooks.',
         })),
+      ],
+    },
+  },
+  {
+    files: ['src/server/**/*.ts'],
+    ignores: productionIgnores,
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        ...['host', 'x-forwarded-host', 'x-forwarded-proto'].flatMap((header) =>
+          [
+            `MemberExpression[computed=false][property.name='${header}']`,
+            `MemberExpression[computed=true][property.value='${header}']`,
+          ].map((member) => ({
+            selector: `${member}:matches([object.property.name='headers'], [object.name='headers'])`,
+            message:
+              'Use config.publicUrl for the site origin; request headers are not a source of it.',
+          })),
+        ),
       ],
     },
   },

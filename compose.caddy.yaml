@@ -2,9 +2,9 @@
 #   docker compose -f compose.yaml -f compose.caddy.yaml up -d
 #
 # Caddy is the only public listener. The application's own port is unpublished,
-# and the application trusts forwarded addresses only from the `proxy` network,
-# where only Caddy runs. If 10.213.0.0/29 collides with a local network, change
-# the subnet and TRUST_PROXY together.
+# and the application trusts forwarded addresses only from Caddy, which has the
+# fixed address 10.213.0.2 on the `proxy` network. If 10.213.0.0/29 collides with
+# a local network, change the subnet, the address and TRUST_PROXY together.
 services:
   caddy:
     image: caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
@@ -20,7 +20,8 @@ services:
       - caddy-data:/data
       - caddy-config:/config
     networks:
-      - proxy
+      proxy:
+        ipv4_address: 10.213.0.2
     depends_on:
       shortforge:
         condition: service_healthy
@@ -33,7 +34,7 @@ services:
   shortforge:
     ports: !reset []
     environment:
-      TRUST_PROXY: 10.213.0.0/29
+      TRUST_PROXY: 10.213.0.2
     networks:
       - default
       - proxy

@@ -58,6 +58,13 @@ describe('module boundaries', () => {
       'src/server/api/a.test.ts',
       "import '../operations/config.js';",
     ],
+    [
+      'a deep import from a folder not listed',
+      'src/server/links/a.ts',
+      "import '../operations/database.js';",
+    ],
+    ['test code from a folder not listed', 'src/server/links/a.ts', "import '../test/auth.js';"],
+    ['a deep api import from the source root', 'src/a.ts', "import './server/api/register.js';"],
     ['shared importing the server', 'src/shared/a.ts', "import '../server/app.js';"],
     ['the admin app importing the server', 'src/web/a.tsx', "import '../server/app.js';"],
   ])('refuses %s', async (_name, filePath, code) => {
@@ -93,6 +100,11 @@ describe('module boundaries', () => {
       'src/server/test/a.ts',
       "import '../operations/index.js'; import '../app.js';",
     ],
+    [
+      'a folder not listed through the indexes',
+      'src/server/links/a.ts',
+      "import '../operations/index.js'; import '../api/index.js';",
+    ],
     ['the admin app importing shared', 'src/web/a.tsx', "import '../shared/problem.js';"],
   ])('allows %s', async (_name, filePath, code) => {
     expect(await rules(filePath, code)).toEqual(clean);
@@ -107,8 +119,31 @@ describe('request-derived origin and raw replies', () => {
     ['req.hostname', 'const a = req.hostname;'],
     ['reply.hijack()', 'reply.hijack();'],
     ['reply.raw', 'reply.raw.end();'],
+    ['request.raw', 'const a = request.raw;'],
+    ['req.raw', 'const a = req.raw.headers;'],
   ])('refuses %s in server code', async (_name, code) => {
     expect(await rules('src/server/api/a.ts', code)).toEqual(['no-restricted-properties']);
+  });
+
+  it.each([
+    ['headers.host', 'const a = request.headers.host;'],
+    ['headers.host on a destructured object', 'const a = headers.host;'],
+    ['headers?.host', 'const a = request.headers?.host;'],
+    ["headers['host']", "const a = request.headers['host'];"],
+    ["headers['x-forwarded-host']", "const a = req.headers['x-forwarded-host'];"],
+    ["headers['x-forwarded-proto']", "const a = anything.headers['x-forwarded-proto'];"],
+    ["headers['x-forwarded-proto'] by name", "const a = headers['x-forwarded-proto'];"],
+  ])('refuses %s in server code', async (_name, code) => {
+    expect(await rules('src/server/links/a.ts', code)).toEqual(['no-restricted-syntax']);
+  });
+
+  it('allows other headers and the same code in a test', async () => {
+    expect(
+      await rules('src/server/api/a.ts', "const a = request.headers['x-request-id'];"),
+    ).toEqual(clean);
+    expect(await rules('src/server/api/a.test.ts', 'const a = request.headers.host;')).toEqual(
+      clean,
+    );
   });
 
   it('allows other properties of the request and the reply', async () => {
