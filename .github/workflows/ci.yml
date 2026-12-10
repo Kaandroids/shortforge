@@ -81,6 +81,31 @@ jobs:
         with:
           persist-credentials: false
       - run: docker build --tag shortforge:ci .
+      - name: Check that no test code is in the image
+        run: docker run --rm --entrypoint sh shortforge:ci -c 'test ! -e /app/dist/server/test && test -z "$(find /app/dist -name "*.test.js")"'
+      - name: Check the Compose file
+        # Each case runs in a fresh directory and without the job-level variables,
+        # because Compose reads the shell environment before .env.
+        run: |
+          check() {
+            case_name="$1"; expected="$2"; shift 2
+            dir="${RUNNER_TEMP}/compose-${case_name}"
+            mkdir -p "${dir}"
+            cp compose.yaml "${dir}/compose.yaml"
+            printf '%s\n' "$@" > "${dir}/.env"
+            status=0
+            (cd "${dir}" && env -u PUBLIC_URL -u DATABASE_URL -u POSTGRES_USER -u POSTGRES_PASSWORD -u POSTGRES_DB -u SHORTFORGE_VERSION docker compose config --quiet) 2> "${dir}/stderr" || status=$?
+            cat "${dir}/stderr"
+            if [ -z "${expected}" ]; then
+              [ "${status}" -eq 0 ] || { echo "case ${case_name}: expected success"; exit 1; }
+            else
+              [ "${status}" -ne 0 ] || { echo "case ${case_name}: expected a failure"; exit 1; }
+              grep -q "${expected}" "${dir}/stderr" || { echo "case ${case_name}: missing '${expected}'"; exit 1; }
+            fi
+          }
+          check complete '' PUBLIC_URL=http://localhost:3000 POSTGRES_USER=shortforge POSTGRES_PASSWORD=ci-only POSTGRES_DB=shortforge
+          check no-public-url 'PUBLIC_URL must be set' POSTGRES_USER=shortforge POSTGRES_PASSWORD=ci-only POSTGRES_DB=shortforge
+          check empty-password 'POSTGRES_PASSWORD must be set' PUBLIC_URL=http://localhost:3000 POSTGRES_USER=shortforge POSTGRES_PASSWORD= POSTGRES_DB=shortforge
 
   e2e:
     runs-on: ubuntu-latest
