@@ -1,0 +1,50 @@
+# Contributing to Shortforge
+
+Thank you for your interest. Shortforge is an MIT-licensed, self-hostable URL shortener: an unofficial TypeScript rewrite of YOURLS. This guide is for people and for AI agents alike; both follow the same workflow ([ADR 0023](docs/adr/0023-delivery-workflow.md)).
+
+## Before you start
+
+- **Issues:** look for an existing issue, or open one describing the problem or the change.
+- **Design:** read the decisions in [`docs/adr/`](docs/adr/README.md) before changing something they cover. A change to a decision is a new ADR that supersedes the old one, never an edit of an accepted ADR.
+- **Security problems:** do not open a public issue; see [SECURITY.md](SECURITY.md).
+
+## Development setup
+
+You need Node.js 22, pnpm and Docker.
+
+```sh
+pnpm install
+cp .env.example .env            # then set the values
+docker compose up -d db         # PostgreSQL for development and tests
+pnpm dev                        # server and admin app with reload
+```
+
+The checks CI runs ([ADR 0024](docs/adr/0024-ci-checks.md)):
+
+```sh
+pnpm lint          # ESLint and Prettier check
+pnpm typecheck     # tsc --noEmit
+pnpm test          # Vitest unit and integration tests (needs the db service)
+pnpm e2e           # Playwright against the built image under Compose
+```
+
+## Workflow
+
+1. **One issue, one branch:** `issue/<number>-<slug>`, from an up-to-date `main`. Agents use one git worktree per issue, with at most two issues in progress at a time.
+2. **Commits** follow [Conventional Commits](https://www.conventionalcommits.org/): `feat:`, `fix:`, `docs:`, `test:`, `refactor:`, `chore:`. An agent's commits end with its `Co-Authored-By` line.
+3. **Tests come with the change:** the acceptance criteria and tests listed in the issue are part of it. A change without its tests is not finished.
+4. **Pull request:** open one against `main` with the template filled in and `Closes #<number>` in the body. Keep it to one issue.
+5. **Review:** every pull request gets two reviews, one for correctness, tests and design, one for security. Findings are fixed or answered in the pull request.
+6. **Merge:** `main` is protected; CI must be green and the branch up to date. Pull requests are squash-merged once CI and the reviews pass. The maintainer may review or stop any pull request at any time.
+7. **Milestones:** each milestone starts with a short technical design committed under `docs/design/`, before its code.
+
+## Code guidelines
+
+- **Language:** TypeScript in strict mode, ES modules. Server code is in `src/server`, the admin app in `src/web`, and shared schemas in `src/shared`.
+- **Validation:** validate every input with the route's Zod schema. Return errors as Problem Details, and never return internal details.
+- **Personal data:** no IP addresses, user agents, cookies, tokens or long URLs in logs or the database beyond what the ADRs allow.
+- **Dependencies:** add one only with a reason in the pull request, and only with a licence compatible with MIT.
+
+## Licence
+
+By contributing, you agree that your contribution is licensed under the [MIT licence](LICENSE).
