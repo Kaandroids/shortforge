@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 
-const packageJsonUrl = new URL('../../package.json', import.meta.url);
+const packageJsonUrl = new URL('../../../package.json', import.meta.url);
 
 /** The version from package.json (the same relative path from src/ and from dist/). */
 export function readVersion(): string {
