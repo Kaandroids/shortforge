@@ -1,0 +1,11 @@
+# Development and CI: builds the image from source and publishes PostgreSQL
+# on this machine only. Use together with compose.yaml:
+#   docker compose -f compose.yaml -f compose.dev.yaml up -d --build
+services:
+  app:
+    build: .
+    image: shortforge:dev
+
+  db:
+    ports:
+      - '127.0.0.1:5432:5432'
