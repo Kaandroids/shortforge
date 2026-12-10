@@ -28,3 +28,4 @@
 | [0022](0022-infrastructure-and-releases.md) | No cloud infrastructure: operators run Compose behind Caddy, and CI publishes images on version tags | accepted | operations |
 | [0023](0023-delivery-workflow.md) | Every change reaches main through a pull request that merges itself once CI and the reviewer agents pass | accepted | all |
 | [0024](0024-ci-checks.md) | CI runs lint, types, unit and integration tests, browser tests against the image, the image build, a secret scan and a dependency audit | accepted | all |
+| [0025](0025-migration-runner.md) | Migrations run through a small runner of our own over drizzle-kit's files | proposed | operations |
