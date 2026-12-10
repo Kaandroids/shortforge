@@ -12,6 +12,12 @@ concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+# Throwaway credentials for the database containers that exist only inside a CI run.
+env:
+  POSTGRES_USER: shortforge
+  POSTGRES_PASSWORD: ci-only
+  POSTGRES_DB: shortforge
+
 jobs:
   lint:
     runs-on: ubuntu-latest
@@ -32,9 +38,9 @@ jobs:
       postgres:
         image: postgres:17
         env:
-          POSTGRES_USER: shortforge
-          POSTGRES_PASSWORD: ci-only-password
-          POSTGRES_DB: shortforge
+          POSTGRES_USER: ${{ env.POSTGRES_USER }}
+          POSTGRES_PASSWORD: ${{ env.POSTGRES_PASSWORD }}
+          POSTGRES_DB: ${{ env.POSTGRES_DB }}
         ports:
           - 5432:5432
         options: >-
@@ -42,8 +48,6 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
-    env:
-      DATABASE_URL: postgres://shortforge:ci-only-password@localhost:5432/shortforge
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -52,6 +56,8 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - name: Point the tests at the service database
+        run: echo "DATABASE_URL=postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@localhost:5432/${POSTGRES_DB}" >> "$GITHUB_ENV"
       - run: pnpm test
 
   build:
@@ -72,14 +78,14 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Create the CI environment file
         run: |
-          cat > .env <<'ENVFILE'
-          PUBLIC_URL=http://localhost:3000
-          DATABASE_URL=postgres://shortforge:ci-only-password@db:5432/shortforge
-          POSTGRES_USER=shortforge
-          POSTGRES_PASSWORD=ci-only-password
-          POSTGRES_DB=shortforge
-          SHORTFORGE_DOMAIN=localhost
-          ENVFILE
+          {
+            echo "PUBLIC_URL=http://localhost:3000"
+            echo "DATABASE_URL=postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}"
+            echo "POSTGRES_USER=${POSTGRES_USER}"
+            echo "POSTGRES_PASSWORD=${POSTGRES_PASSWORD}"
+            echo "POSTGRES_DB=${POSTGRES_DB}"
+            echo "SHORTFORGE_DOMAIN=localhost"
+          } > .env
       - name: Build the image and start the stack
         run: docker compose up -d --build --wait --wait-timeout 120
       - run: pnpm exec playwright install --with-deps chromium
@@ -110,8 +116,8 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - uses: pnpm/action-setup@v4
+      # No pnpm cache here: the job installs nothing, so there is no store to save.
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
-          cache: pnpm
       - run: pnpm audit --prod --audit-level high
