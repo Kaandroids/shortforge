@@ -1,0 +1,31 @@
+# Use together with compose.yaml:
+#   docker compose -f compose.yaml -f compose.caddy.yaml up -d
+services:
+  app:
+    # Only Caddy is public: it reaches the application inside the Compose network.
+    ports: !reset []
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      SHORTFORGE_DOMAIN: ${SHORTFORGE_DOMAIN}
+    ports:
+      - '80:80'
+      - '443:443'
+      - '443:443/udp'
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      - app
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: '3'
+
+volumes:
+  caddy-data:
+  caddy-config:

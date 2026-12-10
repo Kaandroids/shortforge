@@ -1,0 +1,45 @@
+import { existsSync } from 'node:fs';
+import fastifyStatic from '@fastify/static';
+import Fastify, { type FastifyInstance } from 'fastify';
+import type { DatabaseCheck } from './database.js';
+
+export interface AppOptions {
+  version: string;
+  checkDatabase: DatabaseCheck;
+  /** Directory with the built admin app. When missing, `/admin` is not served. */
+  webRoot?: string;
+  logLevel?: string;
+}
+
+export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
+  const app = Fastify({ logger: { level: options.logLevel ?? 'info' } });
+
+  app.get('/healthz', async (_request, reply) => {
+    try {
+      await options.checkDatabase();
+    } catch {
+      return reply
+        .code(503)
+        .send({ status: 'unavailable', version: options.version, database: 'unavailable' });
+    }
+    return { status: 'ok', version: options.version, database: 'ok' };
+  });
+
+  app.get('/', async (_request, reply) => reply.redirect('/admin'));
+
+  const { webRoot } = options;
+  if (webRoot !== undefined && existsSync(webRoot)) {
+    await app.register(fastifyStatic, { root: webRoot, prefix: '/admin/' });
+    // Client-side routes under /admin fall back to the app shell.
+    app.setNotFoundHandler(async (request, reply) => {
+      const path = request.url.split('?')[0] ?? '';
+      const isAdminRoute = path === '/admin' || path.startsWith('/admin/');
+      if (request.method === 'GET' && isAdminRoute) {
+        return reply.type('text/html; charset=utf-8').sendFile('index.html');
+      }
+      return reply.code(404).send({ error: 'Not Found' });
+    });
+  }
+
+  return app;
+}
