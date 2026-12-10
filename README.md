@@ -10,7 +10,14 @@ Under construction. Only the project skeleton exists: a health endpoint and an e
 
 ## Quick start with Compose
 
-You need Docker with Compose. This runs the published image; nothing is built.
+You need Docker with Compose. This runs the published image; nothing is built. The image appears with the first release (a `v*` tag); until then, build it from a clone instead:
+
+```sh
+cp .env.example .env            # then set every value marked change-me
+docker compose -f compose.yaml -f compose.dev.yaml up -d --build
+```
+
+With a release available:
 
 ```sh
 cp .env.example .env            # then set every value marked change-me
@@ -34,22 +41,22 @@ You need Node.js 22 (see `.nvmrc`), pnpm and Docker.
 
 ```sh
 pnpm install
-cp .env.example .env              # use 127.0.0.1 instead of db in DATABASE_URL
+cp .env.example .env              # set the change-me values; DATABASE_URL points at 127.0.0.1
 docker compose -f compose.yaml -f compose.dev.yaml up -d db   # PostgreSQL on 127.0.0.1:5432
-pnpm dev                          # server on :3000, admin app on :5173/admin/
+pnpm dev                          # reads .env; server on :3000, admin app on :5173/admin/
 ```
 
-| Command          | What it does                                      |
-| ---------------- | ------------------------------------------------- |
-| `pnpm lint`      | ESLint and Prettier check                         |
-| `pnpm format`    | Format the code with Prettier                     |
-| `pnpm typecheck` | `tsc --noEmit` for server and web                 |
-| `pnpm test`      | Vitest; the integration test needs `DATABASE_URL` |
-| `pnpm build`     | Build the admin app and the server into `dist/`   |
-| `pnpm start`     | Run the built server                              |
-| `pnpm e2e`       | Playwright against a running stack (see below)    |
+| Command          | What it does                                                  |
+| ---------------- | ------------------------------------------------------------- |
+| `pnpm lint`      | ESLint and Prettier check                                     |
+| `pnpm format`    | Format the code with Prettier                                 |
+| `pnpm typecheck` | `tsc --noEmit` for server and web                             |
+| `pnpm test`      | Vitest; the integration test reads `DATABASE_URL` from `.env` |
+| `pnpm build`     | Build the admin app and the server into `dist/`               |
+| `pnpm start`     | Run the built server                                          |
+| `pnpm e2e`       | Playwright against a running stack (see below)                |
 
-To build and run the whole stack from source, and to run the browser tests against it:
+To build and run the whole stack from source, and to run the browser tests against it (the same `.env`; Compose builds the container's `DATABASE_URL` from the `POSTGRES_*` values):
 
 ```sh
 docker compose -f compose.yaml -f compose.dev.yaml up -d --build --wait

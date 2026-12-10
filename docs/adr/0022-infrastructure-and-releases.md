@@ -16,6 +16,7 @@ Shortforge is a public open source project that anyone can self-host, and it use
 - **No cloud resources:** the project defines no cloud resources and has no infrastructure-as-code. The deployable artefacts are:
   - the Docker image;
   - `compose.yaml` (application and PostgreSQL, with memory limits, log rotation and health checks);
+  - `compose.dev.yaml` (builds the image from source and publishes PostgreSQL on the loopback, for development and CI);
   - `compose.caddy.yaml` with an example `Caddyfile` for TLS on the operator's domain;
   - `.env.example`.
 - **Images:** CI builds the image on every pull request. When a version tag `v*` is pushed, a release workflow publishes it to the GitHub Container Registry as `ghcr.io/kaandroids/shortforge`, tagged with the version and `latest`. It uses the workflow's own token, with no other secret.

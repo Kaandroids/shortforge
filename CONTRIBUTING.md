@@ -14,9 +14,9 @@ You need Node.js 22, pnpm and Docker.
 
 ```sh
 pnpm install
-cp .env.example .env            # then set the values
+cp .env.example .env            # then set the change-me values (host DATABASE_URL)
 docker compose -f compose.yaml -f compose.dev.yaml up -d db   # PostgreSQL for development and tests
-pnpm dev                        # server and admin app with reload
+pnpm dev                        # server and admin app with reload; reads .env
 ```
 
 The checks CI runs ([ADR 0024](docs/adr/0024-ci-checks.md)):
@@ -24,7 +24,7 @@ The checks CI runs ([ADR 0024](docs/adr/0024-ci-checks.md)):
 ```sh
 pnpm lint          # ESLint and Prettier check
 pnpm typecheck     # tsc --noEmit
-pnpm test          # Vitest unit and integration tests (needs the db service)
+pnpm test          # Vitest unit and integration tests (needs the db service and .env)
 pnpm e2e           # Playwright against the built image under Compose
 ```
 

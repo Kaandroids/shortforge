@@ -18,7 +18,7 @@ GitHub Actions runs one workflow on every pull request and on every push to `mai
 1. **lint:** ESLint, a Prettier check and `tsc --noEmit` for server, client and shared code.
 2. **test:** Vitest unit and integration tests, against a PostgreSQL 17 service container (and a MariaDB service for the importer tests once they exist).
 3. **build:** the Docker image is built with the production Dockerfile.
-4. **e2e:** Playwright runs against the built image, started with `compose.yaml`.
+4. **e2e:** Playwright runs against the built image, started with `compose.yaml` and `compose.dev.yaml`.
 5. **security:**
    - gitleaks scans the change for secrets;
    - `pnpm audit --prod --audit-level high` fails on high or critical advisories in production dependencies.

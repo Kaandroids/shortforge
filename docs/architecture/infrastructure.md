@@ -74,6 +74,7 @@ flowchart LR
   2. Set the variables.
   3. Run `docker compose -f compose.yaml -f compose.caddy.yaml up -d`.
   4. Read the setup token from `docker compose logs app`, then complete `/admin/setup`.
+- **First release (one time):** after the first `v*` tag has published the image, make the GHCR package `shortforge` public and link it to the repository (package settings on GitHub), so that `docker compose pull` works without a login.
 - **Upgrade:** set `SHORTFORGE_VERSION` in `.env` to the new image tag, run `docker compose pull`, then `docker compose up -d`. Migrations run at startup.
 - **Roll back:** run the previous image tag. If the new version ran a migration, first restore the backup taken before the upgrade.
 - **Back up:** `docker compose exec db pg_dump -U shortforge shortforge > backup.sql`, kept by the operator's own retention.
