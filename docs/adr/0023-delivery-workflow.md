@@ -1,6 +1,6 @@
 ---
 id: 0023
-status: proposed
+status: accepted
 date: 2026-12-10
 features: [operations, api, accounts, links, stats, redirect, importer]
 supersedes: none
