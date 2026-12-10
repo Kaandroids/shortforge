@@ -1,0 +1,24 @@
+# Architecture decision records
+
+<!-- One row per ADR file, ordered by id. Kept in sync with the files on disk. -->
+
+| ID | Decision | Status | Features |
+|---|---|---|---|
+| [0001](0001-independent-mit-licensed-rewrite.md) | Shortforge is an independent, MIT-licensed rewrite that credits YOURLS | accepted | all |
+| [0002](0002-single-application-and-database.md) | One application process and one PostgreSQL database | accepted | all |
+| [0003](0003-stack.md) | TypeScript on Node.js with Fastify, React with Vite, PostgreSQL with Drizzle, tested with Vitest and Playwright | accepted | all |
+| [0004](0004-data-model-integrity.md) | The database enforces integrity: keys, constraints and transactions | accepted | redirect, links, stats, accounts, operations, importer |
+| [0005](0005-accounts-and-sessions.md) | Users live in the database; the browser uses server-side sessions; state changes never use GET | accepted | accounts, links, api, operations |
+| [0006](0006-rest-api-with-api-keys-and-openapi.md) | A versioned JSON REST API with per-user API keys and a generated OpenAPI description | accepted | api, links, stats, accounts |
+| [0007](0007-redirect-and-click-recording.md) | Redirects answer 302 without caching and record the click in one transaction after responding | accepted | redirect, stats |
+| [0008](0008-privacy-friendly-analytics.md) | Click analytics store no IP addresses, keep only coarse visitor data, and expire it | accepted | stats, redirect, importer, operations |
+| [0009](0009-admin-interface.md) | The admin interface is a redesigned React single-page app built with Mantine, meeting WCAG 2.2 AA | accepted | links, stats, accounts, operations |
+| [0010](0010-container-deployment-and-configuration.md) | Deployment is one Docker Compose file, configured by environment variables, with a token-protected first-run setup | accepted | operations, redirect, accounts, importer |
+| [0011](0011-built-in-rate-limiting.md) | Rate limits are built in and kept in memory | accepted | accounts, links, api, operations |
+| [0012](0012-validation-errors-and-security-baseline.md) | Inputs are validated at the boundary, errors never leak internals, and outbound fetches are guarded | accepted | all |
+| [0013](0013-logging-and-health.md) | Observability is structured logs to stdout and a health endpoint | accepted | operations, accounts, links, redirect |
+| [0014](0014-no-plugin-system-or-custom-pages.md) | There is no plugin system and no custom server-side pages | accepted | redirect, links, api, operations |
+| [0015](0015-signed-in-users-only-create-links.md) | Only signed-in users and API keys create links | accepted | links, api, accounts |
+| [0016](0016-yourls-importer.md) | YOURLS users switch with a one-time importer that reads the YOURLS database | accepted | importer, links, stats, operations |
+| [0017](0017-qr-codes-on-demand.md) | QR codes are generated on demand, not stored | accepted | links, api |
+| [0018](0018-random-generated-keywords.md) | Generated keywords are random, not sequential | accepted | links, importer |
