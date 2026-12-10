@@ -363,8 +363,9 @@ Both keys are registered in M1 so that startup validation is complete. Their wri
 
 | Key | Output |
 |---|---|
-| `err` | `{ type, code?, constraint?, message?, stack, cause? }`. `type` is the class name; `code` is a Node error code or SQLSTATE; `constraint` is the constraint name when present. `message` is kept only for an error that is not a database error. A database error is one that has a `severity` or `sqlState`-shaped `code` (five characters), or a `query` or `params` property (drizzle's query error, whose message holds the SQL and the parameters). For a database error, the first line of `stack` (which repeats the message) is replaced by the class name. `cause` is serialised by the same rules, at most 5 levels. `detail`, `hint`, `where`, `schema`, `table`, `column`, `query`, `params`, `internalQuery` and every other property are never written. |
+| `err` | `{ type, code?, constraint?, message?, stack, cause? }`. `type` is the class name; `code` is a Node error code or SQLSTATE; `constraint` is the constraint name when present. `message` is kept only for an error that is not a database error. A database error is one that has a `severity` or `sqlState`-shaped `code` (five characters), or a `query` or `params` property (drizzle's query error, whose message holds the SQL and the parameters). For a database error, `stack` is rebuilt as the class name followed only by the lines that match `/^\s+at /`: the message, which for drizzle's query error spans several lines (`Failed query: …` and `params: …`, and the SQL may hold newlines), is never kept (a unit case covers a multi-line message). `cause` is serialised by the same rules, at most 5 levels. `detail`, `hint`, `where`, `schema`, `table`, `column`, `query`, `params`, `internalQuery` and every other property are never written. |
 | `req` | `{ method, route }`, `route` being `routeOptions.url` or `null`. No URL, address, headers or query. |
+| `msg` | Serializers never see the message text, so two rules close that path. Every error log call in the project passes a fixed message string (`logger.error({ err }, 'request failed')`, never `logger.error(err)` or `err.message` as the message). And a pino `hooks.logMethod` replaces `msg` with the error's class name whenever the logged object carries a database error (as defined in the `err` row) and `msg` is empty or equals that error's message: this covers pino's own `msg = err.message` default and Fastify's fallback handler, which logs `({ req, res, err }, error.message)`. Unit tests: `logger.error(pgShapedError)` and `logger.error({ err }, err.message)` both leave the message out. |
 | `res` | `{ status }` only. |
 
 ```ts
@@ -401,7 +402,7 @@ export const AUDIT_FIELDS = [
 - Node's `clientError` answers to malformed HTTP (for example 400 for a broken request line, 431 for oversized headers), written to the socket before Fastify builds a request;
 - Fastify's 503 to a request arriving on a kept-alive connection while the server closes (`return503OnClosing`).
 
-Every other answer goes through `onSend`. Route code must not use `reply.hijack()` or write to `reply.raw` (lint rule above). `buildApp` sets Fastify's constructor option `frameworkErrors` to `(error, request, reply) => reply.send(error)`, so that its bad-URL and constraint errors (`FST_ERR_BAD_URL`, `FST_ERR_ASYNC_CONSTRAINT`) are passed to the catch-all through `reply.send(error)` instead of Fastify's raw answer, which echoes the path.
+Every other answer goes through `onSend`. Route code must not use `reply.hijack()` or write to `reply.raw` (lint rule above). `buildApp` sets Fastify's constructor option `frameworkErrors` so that its bad-URL and constraint errors (`FST_ERR_BAD_URL`, `FST_ERR_ASYNC_CONSTRAINT`) never get Fastify's raw answer, which echoes the path. Fastify builds the request and reply for these errors on a separate context that may not carry the root error handler or the root `onSend` and `onResponse` hooks, so `frameworkErrors` does not rely on `reply.send(error)` being routed: it calls the catch-all's responder directly (the same function the root error handler uses, choosing the Problem or HTML form by path), applies the request-id and security headers through the same function the `onSend` hooks use, and writes the request log line itself. The `/%zz` and `/api/v1/%zz` tests assert the status, the form, `X-Request-Id`, the CSP header and one request log line.
 
 ### Client address (`operations/http/address.ts`)
 
@@ -450,9 +451,9 @@ Each unexpected error (the rows that answer 5xx) is logged once at `error` with 
 
 Any other status uses the 400 texts for a 4xx and the 500 texts for a 5xx, with its own status code.
 
-**Root not-found handler:**
-- `GET` or `HEAD` under `/admin` that is not a file returns the admin shell, as today;
-- a missing admin file (`/admin/assets/…` or a known file extension) returns 404 `text/plain` `Not Found`;
+**Root not-found handler:** `registerOperationsHttp` receives `shellFallback(request, reply)` in its options, a callback that `admin-static.ts` exports and `app.ts` passes in (Fastify allows only one not-found handler per prefix, and the layering rules keep operations from importing `admin-static`). The handler:
+- `GET` or `HEAD` under `/admin`: calls `shellFallback`, which returns the admin shell for a path that is not a file, as today;
+- a missing admin file (`/admin/assets/…` or a known file extension): `shellFallback` returns 404 `text/plain` `Not Found`;
 - a path starting with `/api/` returns Problem `not-found`;
 - any other path returns the generic 404 page. Redirect replaces this in M4. `GET /` is a route (the redirect to `/admin`), not a not-found case.
 
@@ -507,15 +508,16 @@ In M1, `cli.ts` passes `authenticate: denyAll`, so every authenticated route ans
 
 **What `registerApi` installs.** Inside one scope `{ prefix: '/api/v1' }`, in this order:
 1. `setValidatorCompiler(validatorCompiler)` and `setSerializerCompiler(serializerCompiler)` from `fastify-type-provider-zod`. The content-type parsers are reduced to `application/json` only (`removeAllContentTypeParsers()`, then JSON again), so `text/plain` and every other type get 415.
-2. The CORS plugin (issue 6), only when `config.corsOrigins` is not empty.
-3. `onRequest`: `limitAddress`, the cheap per-address limit on the whole scope (issue 6).
-4. `onRequest`: the credential refusal (issue 7).
-5. `onRequest`: `refuseBodyOnRead` (`no-body.ts`): a `GET` or `HEAD` request with `Content-Length` greater than 0 or any `Transfer-Encoding` header is refused with 400 `validation`, `errors: [{ field: 'body', message: 'A body is not accepted here' }]`. Fastify does not parse bodies on these methods, so without this hook the body would be ignored silently.
-6. `@fastify/swagger` (issue 6), and an `onRoute` hook (`not-found.ts`) that records `{ method, url }` of every route of the scope except the CORS `OPTIONS *` route.
-7. Every feature through `registerFeature(scope, feature, context)`: first the built-in feature `{ name: 'api', routes: openapiRoutes }` (`GET /openapi.json`), then `options.features` in order.
-8. `setNotFoundHandler` (404 or 405, see below) and `setErrorHandler` (see below).
+2. The CORS plugin (issue 6), only when `config.corsOrigins` is not empty. It answers preflights in its own `onRequest`, before `limitAddress`, so preflights are not rate limited; they are cheap and carry no credentials. `strictPreflight` is `false`, so an `OPTIONS` without `Origin` or `Access-Control-Request-Method` falls through to the 404/405 handler and gets a Problem, not a plain-text 400.
+3. `await scope.register(rateLimit, { global: false })` (`@fastify/rate-limit`), which provides the `rateLimit` decorator the limiters below are built from (issue 6); then `decorateRequest('auth', null)`.
+4. `onRequest`: `limitAddress`, the cheap per-address limit on the whole scope (issue 6).
+5. `onRequest`: the credential refusal (issue 7).
+6. `onRequest`: `refuseBodyOnRead` (`no-body.ts`): a `GET` or `HEAD` request with `Content-Length` greater than 0 or any `Transfer-Encoding` header is refused with 400 `validation`, `errors: [{ field: 'body', message: 'A body is not accepted here' }]`. Fastify does not parse bodies on these methods, so without this hook the body would be ignored silently.
+7. `@fastify/swagger` (issue 6), and an `onRoute` hook (`not-found.ts`) that records `{ method, url }` of every route of the scope except the CORS `OPTIONS *` route.
+8. Every feature through `registerFeature(scope, feature, context)`: first the built-in feature `{ name: 'api', routes: openapiRoutes }` (`GET /openapi.json`), then `options.features` in order.
+9. `setNotFoundHandler` (404 or 405, see below) and `setErrorHandler` (see below).
 
-**`registerFeature` and the route rules.** Each feature gets its own child scope without an extra prefix, so its routes are written relative to `/api/v1` (`scope.get('/things', …)` serves `/api/v1/things`). In that child scope, `registerFeature` first adds the `onRoute` hook `routeRules(feature.name, context)`, then registers `feature.routes`. That is how the hook knows the feature of every route: it is created per feature. `registerApi` registers no route outside `registerFeature`, and features are the only way to add API routes. For every route of the feature except Fastify's automatic `HEAD` routes, the hook does the following:
+**`registerFeature` and the route rules.** Each feature gets its own child scope without an extra prefix, so its routes are written relative to `/api/v1` (`scope.get('/things', …)` serves `/api/v1/things`). In that child scope, `registerFeature` first adds the `onRoute` hook `routeRules(feature.name, context)`, then registers `feature.routes`. That is how the hook knows the feature of every route: it is created per feature. `registerApi` registers no route outside `registerFeature`, and features are the only way to add API routes. For every route of the feature, including the `HEAD` routes Fastify creates automatically for each `GET`, the hook does the following. Fastify copies a `GET` route's options into its automatic `HEAD` route before the `onRoute` hooks run, so the `HEAD` copy would otherwise get none of the hooks below; `onRoute` runs again for the `HEAD` route, and the rules apply there too (an integration test: with `denyAll`, `HEAD` on an authenticated `GET` route answers 401 and its handler is not called). `@fastify/swagger` hides `HEAD` routes from the document by default.
 - `path` is `routeOptions.url` with the leading `/api/v1` removed; `PUBLIC_ROUTES` and the OpenAPI paths use it;
 - it throws at registration if `schema.summary` is missing or `schema.response` has no 2xx entry;
 - it throws if `config.auth === 'none'` and `METHOD path` is not in `PUBLIC_ROUTES`;
@@ -929,6 +931,16 @@ At most two issues run at once ([ADR 0023](../adr/0023-delivery-workflow.md)). T
 - The answers that skip `onSend` are listed; `reply.hijack()` and `reply.raw` are forbidden; `frameworkErrors` routes bad URLs through the catch-all.
 - The migration transaction has a 5-minute `lock_timeout` with its own stop message.
 - `viaTrustedProxy` checks the normalised peer against `TRUST_PROXY`; the 404/405 matcher escapes regular-expression characters; `.env.example` keeps recommending `openssl rand -hex 32`.
+
+**Second review round.** The second code and security review found the following, settled here:
+- Fastify's automatic `HEAD` routes get the route rules too, with a test that `HEAD` on an authenticated `GET` route answers 401 without calling the handler.
+- The root not-found handler receives a `shellFallback` callback from `admin-static.ts` through `app.ts`.
+- `frameworkErrors` calls the catch-all's responder and the header function directly, and writes the log line itself, instead of relying on `reply.send(error)`.
+- The `err` serializer rebuilds a database error's `stack` from its `at` lines only (multi-line messages), and a `hooks.logMethod` keeps database messages out of `msg`; every error log call passes a fixed message.
+- `@fastify/rate-limit` is registered (`global: false`) before the limiters, and `request.auth` is decorated with `null`.
+- `@fastify/cors` runs with `strictPreflight: false`; preflights are not rate limited, by design.
+- The health check's `SELECT 1` runs with `query_timeout` of 2 seconds, so a database that stops answering releases the pool client; `normaliseAddress` returns `unknown` for an IPv6 zone id or an absent `socket.remoteAddress`, without throwing.
+- A signal that arrives while `createApp` or `listen` is under way lets `listen` finish and then closes, as in the normal shutdown.
 
 ## Open questions
 
