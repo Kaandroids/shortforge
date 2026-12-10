@@ -25,6 +25,6 @@
 | [0019](0019-build-order.md) | Build order: foundation, accounts, links, redirects with statistics, importer | accepted | operations, api, accounts, links, stats, redirect, importer |
 | [0020](0020-packaging-admin-app-and-country-database.md) | The server serves the built admin app, and the country database is fetched at build time with a pinned checksum | accepted | operations, links, stats |
 | [0021](0021-libraries-for-user-agents-and-geolocation.md) | User agents are parsed with bowser and isbot, and the country database is read with maxmind | accepted | stats, importer |
-| [0022](0022-infrastructure-and-releases.md) | No cloud infrastructure: operators run Compose behind Caddy, and CI publishes images on version tags | proposed | operations |
-| [0023](0023-delivery-workflow.md) | Every change reaches main through a pull request that merges itself once CI and the reviewer agents pass | proposed | all |
-| [0024](0024-ci-checks.md) | CI runs lint, types, unit and integration tests, browser tests against the image, the image build, a secret scan and a dependency audit | proposed | all |
+| [0022](0022-infrastructure-and-releases.md) | No cloud infrastructure: operators run Compose behind Caddy, and CI publishes images on version tags | accepted | operations |
+| [0023](0023-delivery-workflow.md) | Every change reaches main through a pull request that merges itself once CI and the reviewer agents pass | accepted | all |
+| [0024](0024-ci-checks.md) | CI runs lint, types, unit and integration tests, browser tests against the image, the image build, a secret scan and a dependency audit | accepted | all |

@@ -1,6 +1,6 @@
 ---
 id: 0022
-status: proposed
+status: accepted
 date: 2026-12-10
 features: [operations]
 supersedes: none
