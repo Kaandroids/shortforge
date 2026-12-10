@@ -22,3 +22,6 @@
 | [0016](0016-yourls-importer.md) | YOURLS users switch with a one-time importer that reads the YOURLS database | accepted | importer, links, stats, operations |
 | [0017](0017-qr-codes-on-demand.md) | QR codes are generated on demand, not stored | accepted | links, api |
 | [0018](0018-random-generated-keywords.md) | Generated keywords are random, not sequential | accepted | links, importer |
+| [0019](0019-build-order.md) | Build order: foundation, accounts, links, redirects with statistics, importer | accepted | operations, api, accounts, links, stats, redirect, importer |
+| [0020](0020-packaging-admin-app-and-country-database.md) | The server serves the built admin app, and the country database is fetched at build time with a pinned checksum | accepted | operations, links, stats |
+| [0021](0021-libraries-for-user-agents-and-geolocation.md) | User agents are parsed with bowser and isbot, and the country database is read with maxmind | accepted | stats, importer |
