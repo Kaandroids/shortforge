@@ -1,10 +1,6 @@
 # Use together with compose.yaml:
 #   docker compose -f compose.yaml -f compose.caddy.yaml up -d
 services:
-  app:
-    # Only Caddy is public: it reaches the application inside the Compose network.
-    ports: !reset []
-
   caddy:
     image: caddy:2-alpine
     restart: unless-stopped
@@ -19,7 +15,8 @@ services:
       - caddy-data:/data
       - caddy-config:/config
     depends_on:
-      - app
+      app:
+        condition: service_healthy
     logging:
       driver: json-file
       options:

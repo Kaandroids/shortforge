@@ -10,19 +10,20 @@ Under construction. Only the project skeleton exists: a health endpoint and an e
 
 ## Quick start with Compose
 
-You need Docker with Compose.
+You need Docker with Compose. This runs the published image; nothing is built.
 
 ```sh
 cp .env.example .env            # then set every value marked change-me
-docker compose up -d --build
+docker compose pull
+docker compose up -d
 ```
 
-The application listens on <http://localhost:3000>. `/admin` is the admin app and `GET /healthz` reports the version and the database state.
+Set `SHORTFORGE_VERSION` in `.env` to run a specific release (the default is `latest`). The application listens on <http://127.0.0.1:3000>, on this machine only; PostgreSQL is not published. `/admin` is the admin app and `GET /healthz` reports the version and the database state.
 
-To serve a domain with automatic TLS, set `SHORTFORGE_DOMAIN` in `.env`, point the domain at your machine and start the stack with the Caddy override (it replaces the published application port with ports 80 and 443):
+To serve a domain with automatic TLS, set `SHORTFORGE_DOMAIN` in `.env`, point the domain at your machine and add the Caddy override. Only Caddy listens publicly, on ports 80 and 443:
 
 ```sh
-docker compose -f compose.yaml -f compose.caddy.yaml up -d --build
+docker compose -f compose.yaml -f compose.caddy.yaml up -d
 ```
 
 Back up the database with `docker compose exec db pg_dump -U shortforge shortforge > backup.sql` (use your `POSTGRES_USER` and `POSTGRES_DB`).
@@ -34,19 +35,27 @@ You need Node.js 22 (see `.nvmrc`), pnpm and Docker.
 ```sh
 pnpm install
 cp .env.example .env              # use 127.0.0.1 instead of db in DATABASE_URL
-docker compose up -d db           # PostgreSQL on 127.0.0.1:5432
+docker compose -f compose.yaml -f compose.dev.yaml up -d db   # PostgreSQL on 127.0.0.1:5432
 pnpm dev                          # server on :3000, admin app on :5173/admin/
 ```
 
-| Command          | What it does                                                |
-| ---------------- | ----------------------------------------------------------- |
-| `pnpm lint`      | ESLint and Prettier check                                   |
-| `pnpm format`    | Format the code with Prettier                               |
-| `pnpm typecheck` | `tsc --noEmit` for server and web                           |
-| `pnpm test`      | Vitest; the integration test needs `DATABASE_URL`           |
-| `pnpm build`     | Build the admin app and the server into `dist/`             |
-| `pnpm start`     | Run the built server                                        |
-| `pnpm e2e`       | Playwright against a running stack (`docker compose up -d`) |
+| Command          | What it does                                      |
+| ---------------- | ------------------------------------------------- |
+| `pnpm lint`      | ESLint and Prettier check                         |
+| `pnpm format`    | Format the code with Prettier                     |
+| `pnpm typecheck` | `tsc --noEmit` for server and web                 |
+| `pnpm test`      | Vitest; the integration test needs `DATABASE_URL` |
+| `pnpm build`     | Build the admin app and the server into `dist/`   |
+| `pnpm start`     | Run the built server                              |
+| `pnpm e2e`       | Playwright against a running stack (see below)    |
+
+To build and run the whole stack from source, and to run the browser tests against it:
+
+```sh
+docker compose -f compose.yaml -f compose.dev.yaml up -d --build --wait
+pnpm e2e
+docker compose -f compose.yaml -f compose.dev.yaml down -v
+```
 
 Install the browser once with `pnpm exec playwright install chromium`.
 

@@ -37,13 +37,13 @@ flowchart LR
 
 | Environment | Purpose | Deployed from | How | Data |
 |---|---|---|---|---|
-| development | Building and debugging | the developer's machine | `docker compose up db`, server and Vite on the host | local volume, test data only |
+| development | Building and debugging | the developer's machine | `docker compose -f compose.yaml -f compose.dev.yaml up -d db`, server and Vite on the host | local volume, test data only |
 | CI | Checking every pull request and `main` | GitHub Actions | ephemeral Compose stacks and service containers per run | created and dropped per run |
 | installation (including the showcase) | Serving real users | a released image tag | the operator runs `docker compose pull` and `docker compose up -d` behind Caddy | the operator's PostgreSQL volume |
 
 ## Network and access
 
-- **Public ports:** only Caddy listens publicly (80 and 443). The application listens on port 3000 inside the Compose network, and PostgreSQL is not published.
+- **Public ports:** only Caddy listens publicly (80 and 443). The application listens on port 3000 on the loopback interface of the host only (`127.0.0.1:3000`), and PostgreSQL is not published.
 - **Client address:** the application trusts forwarding headers only from the proxies in `TRUST_PROXY`, which defaults to Docker's private ranges.
 - **Outbound connections:** the application connects only to the sites whose page titles it fetches, through the guarded fetch. It makes no other outbound connection.
 
@@ -74,7 +74,7 @@ flowchart LR
   2. Set the variables.
   3. Run `docker compose -f compose.yaml -f compose.caddy.yaml up -d`.
   4. Read the setup token from `docker compose logs app`, then complete `/admin/setup`.
-- **Upgrade:** set the new image tag, run `docker compose pull`, then `docker compose up -d`. Migrations run at startup.
+- **Upgrade:** set `SHORTFORGE_VERSION` in `.env` to the new image tag, run `docker compose pull`, then `docker compose up -d`. Migrations run at startup.
 - **Roll back:** run the previous image tag. If the new version ran a migration, first restore the backup taken before the upgrade.
 - **Back up:** `docker compose exec db pg_dump -U shortforge shortforge > backup.sql`, kept by the operator's own retention.
 - **Restore:** stop the application, load the dump with `psql`, then start the application again.

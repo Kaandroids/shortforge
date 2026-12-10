@@ -3,7 +3,8 @@ import { buildApp } from './app.js';
 import { createDatabase } from './database.js';
 import { readVersion } from './version.js';
 
-const port = Number(process.env['PORT'] ?? 3000);
+// Fixed: the Compose files and the image health check rely on port 3000.
+const port = 3000;
 const database = createDatabase(process.env['DATABASE_URL']);
 
 const app = await buildApp({

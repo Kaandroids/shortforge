@@ -14,10 +14,11 @@ export interface AppOptions {
 export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   const app = Fastify({ logger: { level: options.logLevel ?? 'info' } });
 
-  app.get('/healthz', async (_request, reply) => {
+  app.get('/healthz', async (request, reply) => {
     try {
       await options.checkDatabase();
-    } catch {
+    } catch (err) {
+      request.log.warn({ err }, 'database check failed');
       return reply
         .code(503)
         .send({ status: 'unavailable', version: options.version, database: 'unavailable' });
@@ -34,7 +35,10 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     app.setNotFoundHandler(async (request, reply) => {
       const path = request.url.split('?')[0] ?? '';
       const isAdminRoute = path === '/admin' || path.startsWith('/admin/');
-      if (request.method === 'GET' && isAdminRoute) {
+      const lastSegment = path.split('/').pop() ?? '';
+      const isFile = path.startsWith('/admin/assets/') || /\.[^./]+$/.test(lastSegment);
+      const isRead = request.method === 'GET' || request.method === 'HEAD';
+      if (isRead && isAdminRoute && !isFile) {
         return reply.type('text/html; charset=utf-8').sendFile('index.html');
       }
       return reply.code(404).send({ error: 'Not Found' });

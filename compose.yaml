@@ -1,13 +1,13 @@
 services:
   app:
-    build: .
-    image: ghcr.io/kaandroids/shortforge:local
+    image: ghcr.io/kaandroids/shortforge:${SHORTFORGE_VERSION:-latest}
     restart: unless-stopped
     env_file: .env
     environment:
       NODE_OPTIONS: --max-old-space-size=384
     ports:
-      - '3000:3000'
+      # Loopback only: reach it through a reverse proxy such as Caddy.
+      - '127.0.0.1:3000:3000'
     mem_limit: 512m
     healthcheck:
       test: ['CMD', 'wget', '-qO-', 'http://127.0.0.1:3000/healthz']
@@ -34,9 +34,6 @@ services:
       POSTGRES_DB: ${POSTGRES_DB}
     volumes:
       - db-data:/var/lib/postgresql/data
-    # Development only: reachable from this machine, not from the network.
-    ports:
-      - '127.0.0.1:5432:5432'
     mem_limit: 512m
     healthcheck:
       test: ['CMD-SHELL', 'pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}']

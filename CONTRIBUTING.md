@@ -15,7 +15,7 @@ You need Node.js 22, pnpm and Docker.
 ```sh
 pnpm install
 cp .env.example .env            # then set the values
-docker compose up -d db         # PostgreSQL for development and tests
+docker compose -f compose.yaml -f compose.dev.yaml up -d db   # PostgreSQL for development and tests
 pnpm dev                        # server and admin app with reload
 ```
 
