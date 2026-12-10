@@ -1,5 +1,6 @@
 # Example. Set SHORTFORGE_DOMAIN in .env to your domain; Caddy gets the
 # TLS certificate for it automatically.
 {$SHORTFORGE_DOMAIN} {
-	reverse_proxy app:3000
+	encode zstd gzip
+	reverse_proxy shortforge:3000
 }

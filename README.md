@@ -13,14 +13,14 @@ Under construction. Only the project skeleton exists: a health endpoint and an e
 You need Docker with Compose. This runs the published image; nothing is built. The image appears with the first release (a `v*` tag); until then, build it from a clone instead:
 
 ```sh
-cp .env.example .env            # then set every value marked change-me
+cp .env.example .env            # then fill in the empty values (PUBLIC_URL, POSTGRES_PASSWORD, and the password in DATABASE_URL)
 docker compose -f compose.yaml -f compose.dev.yaml up -d --build
 ```
 
 With a release available:
 
 ```sh
-cp .env.example .env            # then set every value marked change-me
+cp .env.example .env            # then fill in the empty values (PUBLIC_URL, POSTGRES_PASSWORD, and the password in DATABASE_URL)
 docker compose pull
 docker compose up -d
 ```
@@ -41,7 +41,7 @@ You need Node.js 22 (see `.nvmrc`), pnpm and Docker.
 
 ```sh
 pnpm install
-cp .env.example .env              # set the change-me values; DATABASE_URL points at 127.0.0.1
+cp .env.example .env              # fill in the empty values (PUBLIC_URL, POSTGRES_PASSWORD, and the password in DATABASE_URL)
 docker compose -f compose.yaml -f compose.dev.yaml up -d db   # PostgreSQL on 127.0.0.1:5432
 pnpm dev                          # reads .env; server on :3000, admin app on :5173/admin/
 ```

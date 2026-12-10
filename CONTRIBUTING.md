@@ -14,7 +14,7 @@ You need Node.js 22, pnpm and Docker.
 
 ```sh
 pnpm install
-cp .env.example .env            # then set the change-me values (host DATABASE_URL)
+cp .env.example .env            # then fill in the empty values (PUBLIC_URL, POSTGRES_PASSWORD, and the password in DATABASE_URL)
 docker compose -f compose.yaml -f compose.dev.yaml up -d db   # PostgreSQL for development and tests
 pnpm dev                        # server and admin app with reload; reads .env
 ```
