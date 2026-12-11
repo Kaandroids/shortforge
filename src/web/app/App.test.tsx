@@ -214,7 +214,7 @@ describe('keyboard use', () => {
     expect(screen.queryByRole('navigation')).toBeNull();
     await user.click(burger);
     const nav = await screen.findByRole('navigation', { name: 'Main' });
-    expect(within(nav).getAllByRole('link')).toHaveLength(3);
+    expect(within(nav).getAllByRole('link')).toHaveLength(4);
     const close = screen.getByRole('button', { name: 'Close navigation' });
     expect(close.getAttribute('aria-expanded')).toBe('true');
     expect(document.getElementById(controlled)?.contains(nav)).toBe(true);
