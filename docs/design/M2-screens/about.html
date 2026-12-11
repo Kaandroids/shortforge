@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mockup: about (M2)</title>
+<style>
+/* Mantine defaults with the M2 theme: primary blue, primaryShade 8, dimmed gray.7, error red.9. */
+:root{--font:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+--primary:#1971c2;--primary-light:#e7f5ff;--red:#c92a2a;--red-light:#fff5f5;--green-light:#ebfbee;
+--gray0:#f8f9fa;--gray1:#f1f3f5;--gray2:#e9ecef;--gray3:#dee2e6;--gray4:#ced4da;--dimmed:#495057;--text:#000;--radius:4px}
+*{box-sizing:border-box}body{margin:0;font-family:var(--font);font-size:16px;line-height:1.55;color:var(--text);background:#fff}
+.mock-caption{background:#212529;color:#fff;font-size:13px;padding:8px 16px}.mock-caption b{font-weight:600}
+.frame{border:1px solid var(--gray3);border-radius:8px;overflow:hidden;margin:16px;background:#fff}
+.frame>.label{font-size:12px;font-weight:600;color:var(--dimmed);background:var(--gray1);padding:6px 12px;border-bottom:1px solid var(--gray3);text-transform:uppercase;letter-spacing:.03em}
+.states{display:grid;grid-template-columns:repeat(auto-fill,minmax(460px,1fr))}
+header.shell{height:60px;border-bottom:1px solid var(--gray3);display:flex;align-items:center;gap:8px;padding:0 16px;background:#fff}
+.brand{font-weight:700;font-size:18px;margin-right:16px;color:var(--text);text-decoration:none}
+nav.main{display:flex;gap:4px;flex:1}nav.main a{font-size:14px;font-weight:500;color:var(--text);text-decoration:none;padding:6px 12px;border-radius:var(--radius)}
+nav.main a[aria-current=page]{background:var(--primary-light);color:var(--primary)}
+.usermenu{display:flex;align-items:center;gap:8px;font-size:14px;font-weight:500;padding:4px 10px;border:0;background:none;font-family:inherit}
+.avatar{width:26px;height:26px;border-radius:50%;background:var(--primary-light);color:var(--primary);display:inline-flex;align-items:center;justify-content:center;font-size:12px;font-weight:700}
+main.content{padding:24px 32px;max-width:900px}
+h1{font-size:28px;line-height:1.3;margin:0 0 16px;font-weight:700}h2{font-size:20px;margin:0 0 8px;font-weight:700}
+p{margin:0 0 10px}.dimmed{color:var(--dimmed)}.small{font-size:14px}a{color:var(--primary)}
+.paper{border:1px solid var(--gray3);border-radius:8px;padding:20px;margin-bottom:20px}
+dl{display:grid;grid-template-columns:max-content 1fr;gap:4px 16px;margin:0 0 12px;font-size:14px}dt{font-weight:600}dd{margin:0}
+.inline{display:flex;gap:12px;align-items:flex-end}.field{flex:0 1 340px}.field label{display:block;font-size:14px;font-weight:500;margin-bottom:2px}.desc{font-size:12px;color:var(--dimmed);margin-bottom:4px}
+.input{width:100%;height:36px;border:1px solid var(--gray4);border-radius:var(--radius);padding:0 12px;font-size:14px;background:#fff;display:flex;align-items:center}.input.err{border-color:var(--red);color:var(--red)}
+.error{font-size:12px;color:var(--red);margin-top:4px}
+.btn{display:inline-flex;align-items:center;justify-content:center;height:36px;padding:0 18px;border-radius:var(--radius);font-size:14px;font-weight:600;font-family:inherit;border:1px solid transparent}
+.btn-filled{background:var(--primary);color:#fff}
+.scroll{max-height:260px;overflow:auto;border:1px solid var(--gray3);border-radius:var(--radius)}
+table{width:100%;border-collapse:collapse;font-size:14px}th{position:sticky;top:0;background:#fff;text-align:left;font-weight:700;padding:8px 10px;border-bottom:1px solid var(--gray3)}td{padding:6px 10px;border-bottom:1px solid var(--gray3)}
+.alert{border-radius:var(--radius);padding:10px 14px;font-size:14px;margin:0 0 16px}.alert-red{background:var(--red-light);color:var(--red)}.alert-green{background:var(--green-light);color:#1b5e2b}
+.loader{width:36px;height:36px;border-radius:50%;border:4px solid var(--gray2);border-top-color:var(--primary);margin:32px auto 8px}
+code{font-family:var(--mono);font-size:13px;background:var(--gray1);padding:1px 5px;border-radius:3px}
+</style>
+</head>
+<body>
+<div class="mock-caption"><b>Mockup: about</b> · <code style="background:#343a40;color:#fff">/admin/about</code> · issue 9 (#25) · inside the shell · session only · no earlier prototype; follows the criteria of #25. Not functional.</div>
+
+<div class="frame">
+  <div class="label">About</div>
+  <header class="shell">
+    <a class="brand" href="#">Shortforge</a>
+    <nav class="main" aria-label="Main"><a href="#">Links</a><a href="#">Tools</a><a href="#">Users</a><a href="#">Account</a><a href="#" aria-current="page">About</a></nav>
+    <button class="usermenu"><span class="avatar" aria-hidden="true">A</span>alice <span aria-hidden="true">&#9662;</span></button>
+  </header>
+  <main class="content" id="content">
+    <h1>About</h1>
+    <section class="paper" aria-labelledby="sf">
+      <h2 id="sf">Shortforge</h2>
+      <dl><dt>Version</dt><dd>0.2.0</dd><dt>Licence</dt><dd>MIT</dd></dl>
+      <p class="small">Shortforge is an independent rewrite of <a href="https://yourls.org">YOURLS</a>, whose ideas it builds on. YOURLS is published under the MIT licence.</p>
+      <p class="small dimmed" style="margin:0">Shortforge sends nothing to its authors or to any third party, and never checks for updates.</p>
+    </section>
+    <section class="paper" aria-labelledby="name">
+      <h2 id="name">Site name</h2>
+      <div class="inline"><div class="field"><label for="sitename">Site name</label><div class="desc">Shown in the header and on the sign-in screen. 1 to 64 characters.</div><div class="input" id="sitename">Shortforge</div></div><button class="btn btn-filled">Save</button></div>
+    </section>
+    <section class="paper" aria-labelledby="tp">
+      <h2 id="tp">Third-party software</h2>
+      <p class="small dimmed">Shortforge includes these packages. Each is used under its licence.</p>
+      <div class="scroll" tabindex="0" aria-label="Third-party software"><table>
+        <thead><tr><th scope="col">Name</th><th scope="col">Version</th><th scope="col">Licence</th></tr></thead>
+        <tbody>
+          <tr><td><a href="#">@fastify/cookie</a></td><td>11.0.2</td><td>MIT</td></tr>
+          <tr><td><a href="#">@fastify/rate-limit</a></td><td>11.3.0</td><td>MIT</td></tr>
+          <tr><td><a href="#">@mantine/core</a></td><td>9.9.0</td><td>MIT</td></tr>
+          <tr><td><a href="#">@node-rs/argon2</a></td><td>2.0.2</td><td>MIT</td></tr>
+          <tr><td><a href="#">@tanstack/react-query</a></td><td>5.108.7</td><td>MIT</td></tr>
+          <tr><td><a href="#">drizzle-orm</a></td><td>0.45.4</td><td>Apache-2.0</td></tr>
+          <tr><td><a href="#">fastify</a></td><td>5.12.8</td><td>MIT</td></tr>
+          <tr><td><a href="#">pg</a></td><td>8.23.1</td><td>MIT</td></tr>
+          <tr><td><a href="#">pino</a></td><td>10.4.0</td><td>MIT</td></tr>
+          <tr><td><a href="#">react</a></td><td>19.3.1</td><td>MIT</td></tr>
+          <tr><td><a href="#">react-router</a></td><td>8.5.3</td><td>MIT</td></tr>
+          <tr><td><a href="#">zod</a></td><td>4.6.7</td><td>MIT</td></tr>
+          <tr><td colspan="3" class="dimmed">… every other production package of the image, from the generated list</td></tr>
+        </tbody>
+      </table></div>
+    </section>
+  </main>
+</div>
+
+<div class="states">
+  <div class="frame"><div class="label">Site name saved</div>
+    <main class="content"><section class="paper" style="margin:0"><h2>Site name</h2>
+      <div class="alert alert-green" role="status">The site name was saved.</div>
+      <div class="inline"><div class="field"><label>Site name</label><div class="input">My Links</div></div><button class="btn btn-filled">Save</button></div></section></main></div>
+
+  <div class="frame"><div class="label">Invalid site name (400)</div>
+    <main class="content"><section class="paper" style="margin:0"><h2>Site name</h2>
+      <div class="inline" style="align-items:flex-start"><div class="field"><label>Site name</label><div class="desc">Shown in the header and on the sign-in screen. 1 to 64 characters.</div><div class="input err" aria-invalid="true"></div><div class="error">Use 1 to 64 characters</div></div><button class="btn btn-filled" style="margin-top:42px">Save</button></div></section></main></div>
+
+  <div class="frame"><div class="label">Loading</div>
+    <main class="content" style="text-align:center"><div class="loader" role="status" aria-label="Loading"></div><span class="small dimmed">Loading…</span></main></div>
+
+  <div class="frame"><div class="label">Error / no third-party list (development build)</div>
+    <main class="content">
+      <div class="alert alert-red" role="alert">The About information could not be loaded. Try again later.</div>
+      <section class="paper" style="margin:0"><h2>Third-party software</h2><p class="small dimmed" style="margin:0">No third-party list in this build.</p></section>
+    </main></div>
+</div>
+</body>
+</html>

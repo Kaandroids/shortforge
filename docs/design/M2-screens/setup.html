@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mockup: first-run setup (M2)</title>
+<style>
+/* Mantine defaults with the M2 theme: primary blue, primaryShade 8, dimmed gray.7, error red.9. */
+:root{--font:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+--primary:#1971c2;--primary-light:#e7f5ff;--red:#c92a2a;--red-light:#fff5f5;
+--gray0:#f8f9fa;--gray1:#f1f3f5;--gray2:#e9ecef;--gray3:#dee2e6;--gray4:#ced4da;--dimmed:#495057;--text:#000;--radius:4px}
+*{box-sizing:border-box}body{margin:0;font-family:var(--font);font-size:16px;line-height:1.55;color:var(--text);background:#fff}
+.mock-caption{background:#212529;color:#fff;font-size:13px;padding:8px 16px}.mock-caption b{font-weight:600}
+.frame{border:1px solid var(--gray3);border-radius:8px;overflow:hidden;margin:16px;background:#fff}
+.frame>.label{font-size:12px;font-weight:600;color:var(--dimmed);background:var(--gray1);padding:6px 12px;border-bottom:1px solid var(--gray3);text-transform:uppercase;letter-spacing:.03em}
+.states{display:grid;grid-template-columns:repeat(auto-fill,minmax(480px,1fr))}
+.public{background:var(--gray0);display:flex;justify-content:center;padding:40px 16px}
+.paper{background:#fff;border:1px solid var(--gray3);border-radius:8px;padding:28px;width:440px;box-shadow:0 1px 3px rgba(0,0,0,.05)}
+h1{font-size:24px;line-height:1.3;margin:0;font-weight:700}.sub{font-size:14px;color:var(--dimmed);margin:2px 0 16px}
+.field{margin-bottom:14px}.field label{display:block;font-size:14px;font-weight:500;margin-bottom:2px}.req{color:var(--red)}
+.desc{font-size:12px;color:var(--dimmed);margin-bottom:4px}
+.input{width:100%;height:36px;border:1px solid var(--gray4);border-radius:var(--radius);padding:0 12px;font-size:14px;background:#fff;display:flex;align-items:center}
+.input.mono{font-family:var(--mono);font-size:13px}.input.err{border-color:var(--red);color:var(--red)}
+.error{font-size:12px;color:var(--red);margin-top:4px}
+.btn{display:inline-flex;align-items:center;justify-content:center;height:36px;padding:0 18px;border-radius:var(--radius);font-size:14px;font-weight:600;font-family:inherit;border:1px solid transparent}
+.btn-filled{background:var(--primary);color:#fff}.btn-full{width:100%;margin-top:6px}
+.alert{border-radius:var(--radius);padding:10px 14px;font-size:14px;margin:0 0 16px}
+.alert-blue{background:var(--primary-light);color:#0b3f73}.alert-red{background:var(--red-light);color:var(--red)}
+code{font-family:var(--mono);font-size:12px;background:rgba(255,255,255,.7);padding:1px 5px;border-radius:3px}
+.loader{width:36px;height:36px;border-radius:50%;border:4px solid var(--gray2);border-top-color:var(--primary);margin:24px auto 8px}
+</style>
+</head>
+<body>
+<div class="mock-caption"><b>Mockup: first-run setup</b> · <code style="background:#343a40;color:#fff">/admin/setup</code> · issue 6 (#20) · outside the shell layout · while no user exists every /admin page redirects here · follows the setup prototype. Not functional.</div>
+
+<div class="frame">
+  <div class="label">Form</div>
+  <div class="public"><main class="paper">
+    <h1>Set up Shortforge</h1>
+    <p class="sub">This instance has no users yet. Create the first account.</p>
+    <div class="alert alert-blue" role="note">The setup token was written to the server log when the container started. Run <code>docker compose logs shortforge | grep setup.token</code> and copy the token. Restart the container to get a new one.</div>
+    <form>
+      <div class="field"><label>Setup token <span class="req" aria-hidden="true">*</span></label><div class="input mono">example-token-0123456789-abcdefg</div></div>
+      <div class="field"><label>Site name <span class="req" aria-hidden="true">*</span></label><div class="desc">1 to 64 characters. You can change it later on the About screen.</div><div class="input">Shortforge</div></div>
+      <div class="field"><label>Username <span class="req" aria-hidden="true">*</span></label><div class="desc">3 to 64 characters: letters, digits, dot, underscore or hyphen.</div><div class="input">alice</div></div>
+      <div class="field"><label>Password <span class="req" aria-hidden="true">*</span></label><div class="desc">12 to 128 characters.</div><div class="input">••••••••••••••••</div></div>
+      <div class="field"><label>Repeat password <span class="req" aria-hidden="true">*</span></label><div class="input">••••••••••••••••</div></div>
+      <button class="btn btn-filled btn-full" type="button">Create account and continue</button>
+    </form>
+  </main></div>
+</div>
+
+<div class="states">
+  <div class="frame"><div class="label">Wrong or missing token (403)</div>
+    <div class="public"><main class="paper">
+      <h1>Set up Shortforge</h1><p class="sub">This instance has no users yet. Create the first account.</p>
+      <div class="alert alert-red" role="alert"><b>Setup token invalid</b><br>Use the token from the server log, or restart the container to get a new one.</div>
+      <div class="field"><label>Setup token</label><div class="input mono err" aria-invalid="true">example-token-0123456789-abcdef</div></div>
+      <div class="desc">The other fields keep their values.</div>
+    </main></div></div>
+
+  <div class="frame"><div class="label">Field errors (400 from the server, and the repeat check in the browser)</div>
+    <div class="public"><main class="paper">
+      <h1>Set up Shortforge</h1><p class="sub">This instance has no users yet. Create the first account.</p>
+      <div class="field"><label>Username</label><div class="desc">3 to 64 characters: letters, digits, dot, underscore or hyphen.</div><div class="input err" aria-invalid="true">al</div><div class="error">Use 3 to 64 characters: letters, digits, dot, underscore or hyphen</div></div>
+      <div class="field"><label>Password</label><div class="desc">12 to 128 characters.</div><div class="input err" aria-invalid="true">•••••••</div><div class="error">Use 12 to 128 characters</div></div>
+      <div class="field"><label>Repeat password</label><div class="input err" aria-invalid="true">••••••</div><div class="error">The passwords do not match</div></div>
+    </main></div></div>
+
+  <div class="frame"><div class="label">Too many attempts (429)</div>
+    <div class="public"><main class="paper">
+      <h1>Set up Shortforge</h1><p class="sub">This instance has no users yet. Create the first account.</p>
+      <div class="alert alert-red" role="alert">Too many attempts. Try again in 14 minutes.</div>
+    </main></div></div>
+
+  <div class="frame"><div class="label">Loading (GET /api/v1/setup); when not required it goes to sign-in</div>
+    <div class="public"><main class="paper" style="text-align:center">
+      <div class="loader" role="status" aria-label="Loading"></div><span style="font-size:14px;color:var(--dimmed)">Loading…</span>
+    </main></div></div>
+</div>
+</body>
+</html>

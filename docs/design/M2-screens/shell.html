@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mockup: admin shell (M2)</title>
+<style>
+/* Mantine defaults with the M2 theme: primary blue, primaryShade 8, dimmed gray.7, error red.9. */
+:root{--font:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+--primary:#1971c2;--primary-hover:#1864ab;--primary-light:#e7f5ff;--red:#c92a2a;--red-filled:#e03131;--red-light:#fff5f5;--green:#2b8a3e;--green-light:#ebfbee;--yellow-light:#fff9db;--yellow-text:#5c3d00;
+--gray0:#f8f9fa;--gray1:#f1f3f5;--gray2:#e9ecef;--gray3:#dee2e6;--gray4:#ced4da;--dimmed:#495057;--text:#000;--radius:4px}
+*{box-sizing:border-box}body{margin:0;font-family:var(--font);font-size:16px;line-height:1.55;color:var(--text);background:#fff}
+.mock-caption{background:#212529;color:#fff;font-size:13px;padding:8px 16px}.mock-caption b{font-weight:600}
+.frame{border:1px solid var(--gray3);border-radius:8px;overflow:hidden;margin:16px;background:#fff}
+.frame>.label{font-size:12px;font-weight:600;color:var(--dimmed);background:var(--gray1);padding:6px 12px;border-bottom:1px solid var(--gray3);text-transform:uppercase;letter-spacing:.03em}
+.states{display:grid;grid-template-columns:repeat(auto-fill,minmax(420px,1fr));gap:0}
+header.shell{height:60px;border-bottom:1px solid var(--gray3);display:flex;align-items:center;gap:8px;padding:0 16px;background:#fff}
+.brand{font-weight:700;font-size:18px;margin-right:16px;color:var(--text);text-decoration:none}
+nav.main{display:flex;gap:4px;flex:1}nav.main a{font-size:14px;font-weight:500;color:var(--text);text-decoration:none;padding:6px 12px;border-radius:var(--radius)}
+nav.main a[aria-current=page]{background:var(--primary-light);color:var(--primary)}
+.usermenu{display:flex;align-items:center;gap:8px;font-size:14px;font-weight:500;padding:4px 10px;border-radius:var(--radius);border:0;background:none;font-family:inherit;cursor:pointer}
+.avatar{width:26px;height:26px;border-radius:50%;background:var(--primary-light);color:var(--primary);display:inline-flex;align-items:center;justify-content:center;font-size:12px;font-weight:700}
+main.content{padding:24px 32px;max-width:1100px}
+h1{font-size:28px;line-height:1.3;margin:0 0 12px;font-weight:700}h2{font-size:20px;margin:0 0 8px;font-weight:700}
+p{margin:0 0 12px}.dimmed{color:var(--dimmed)}.small{font-size:14px}.xs{font-size:12px}
+a{color:var(--primary)}
+.btn{display:inline-flex;align-items:center;justify-content:center;height:36px;padding:0 18px;border-radius:var(--radius);font-size:14px;font-weight:600;font-family:inherit;border:1px solid transparent;cursor:pointer;text-decoration:none}
+.btn-filled{background:var(--primary);color:#fff}.btn-default{background:#fff;color:var(--text);border-color:var(--gray4)}.btn-outline{background:#fff;color:var(--primary);border-color:var(--primary)}
+.btn-red{background:var(--red-filled);color:#fff}.btn-red-outline{background:#fff;color:var(--red);border-color:var(--red)}.btn-sm{height:30px;padding:0 14px;font-size:13px}.btn-full{width:100%}
+.alert{border-radius:var(--radius);padding:12px 16px;font-size:14px;margin:0 0 16px}.alert b{display:block;margin-bottom:2px}
+.alert-blue{background:var(--primary-light);color:#0b3f73}.alert-red{background:var(--red-light);color:var(--red)}.alert-green{background:var(--green-light);color:#1b5e2b}.alert-yellow{background:var(--yellow-light);color:var(--yellow-text)}
+.menu{position:absolute;right:16px;top:56px;width:220px;background:#fff;border:1px solid var(--gray3);border-radius:var(--radius);box-shadow:0 4px 12px rgba(0,0,0,.12);padding:4px;font-size:14px}
+.menu .lbl{font-size:12px;color:var(--dimmed);padding:6px 12px 2px}.menu .item{padding:8px 12px;border-radius:var(--radius)}.menu .item.focus{background:var(--gray1);outline:2px solid var(--primary);outline-offset:-2px}.menu hr{border:0;border-top:1px solid var(--gray3);margin:4px 0}
+.loader{width:36px;height:36px;border-radius:50%;border:4px solid var(--gray2);border-top-color:var(--primary);margin:48px auto 8px}
+.skip{position:absolute;left:16px;top:12px;background:#fff;padding:8px 14px;border-radius:var(--radius);outline:2px solid var(--primary);outline-offset:2px;font-size:14px;font-weight:600;color:var(--primary);text-decoration:none}
+.burger{width:34px;height:34px;border:0;background:none;display:inline-flex;flex-direction:column;justify-content:center;gap:4px;padding:6px}.burger span{display:block;height:2px;background:var(--text);border-radius:1px}
+.drawer{border-right:1px solid var(--gray3);width:240px;padding:12px;background:#fff}.drawer a{display:block;padding:8px 12px;border-radius:var(--radius);font-size:14px;font-weight:500;color:var(--text);text-decoration:none}.drawer a[aria-current=page]{background:var(--primary-light);color:var(--primary)}
+code{font-family:var(--mono);font-size:13px;background:var(--gray1);padding:1px 5px;border-radius:3px}
+</style>
+</head>
+<body>
+<div class="mock-caption"><b>Mockup: admin shell</b> · issue 5 (#19) · every route inside the shell, here <code style="background:#343a40;color:#fff">/admin</code> with the M2 placeholder for Links. Follows the header of the link list prototype. Not functional.</div>
+
+<div class="frame">
+  <div class="label">Signed in, Links placeholder (desktop, light scheme)</div>
+  <header class="shell">
+    <a class="brand" href="#">Shortforge</a>
+    <nav class="main" aria-label="Main">
+      <a href="#" aria-current="page">Links</a>
+      <a href="#">Tools</a>
+      <a href="#">Users</a>
+      <a href="#">Account</a>
+      <a href="#">About</a>
+    </nav>
+    <button class="usermenu" aria-haspopup="menu" aria-expanded="false"><span class="avatar" aria-hidden="true">A</span>alice <span aria-hidden="true">&#9662;</span></button>
+  </header>
+  <main class="content" id="content">
+    <h1>Links</h1>
+    <p class="dimmed">Link management is not available yet.</p>
+  </main>
+</div>
+
+<div class="states">
+  <div class="frame" style="position:relative">
+    <div class="label">User menu open (keyboard focus on Sign out)</div>
+    <header class="shell"><a class="brand" href="#">Shortforge</a><nav class="main" aria-label="Main"><a href="#" aria-current="page">Links</a><a href="#">Tools</a><a href="#">Users</a><a href="#">Account</a><a href="#">About</a></nav>
+      <button class="usermenu" aria-expanded="true"><span class="avatar" aria-hidden="true">A</span>alice <span aria-hidden="true">&#9652;</span></button></header>
+    <div class="menu" role="menu"><div class="lbl">Signed in as alice</div><div class="item" role="menuitem">Account</div><hr><div class="item focus" role="menuitem">Sign out</div></div>
+    <main class="content" style="min-height:150px"></main>
+  </div>
+
+  <div class="frame">
+    <div class="label">Loading (GET /api/v1/me pending)</div>
+    <div style="min-height:210px;text-align:center"><div class="loader" role="status" aria-label="Loading"></div><span class="small dimmed">Loading…</span></div>
+  </div>
+
+  <div class="frame">
+    <div class="label">Error other than 401</div>
+    <main class="content">
+      <div class="alert alert-red" role="alert"><b>Something went wrong</b>The server could not complete the request. Try again later.<br><span class="xs">Request id: <code>4f1c2a9e-7b0d-4c51-9e3a-2d8f6b1e0c77</code></span></div>
+      <button class="btn btn-default">Try again</button>
+    </main>
+  </div>
+
+  <div class="frame">
+    <div class="label">Unknown admin route, inside the shell</div>
+    <header class="shell"><a class="brand" href="#">Shortforge</a><nav class="main" aria-label="Main"><a href="#">Links</a><a href="#">Tools</a><a href="#">Users</a><a href="#">Account</a><a href="#">About</a></nav><button class="usermenu"><span class="avatar" aria-hidden="true">A</span>alice <span aria-hidden="true">&#9662;</span></button></header>
+    <main class="content"><h1>Page not found</h1><p class="dimmed">Check the address.</p><a class="btn btn-outline" href="#">Go to links</a></main>
+  </div>
+
+  <div class="frame" style="position:relative">
+    <div class="label">Skip link, first Tab on the page</div>
+    <a class="skip" href="#content">Skip to content</a>
+    <header class="shell"><span class="brand" style="margin-left:150px">Shortforge</span><nav class="main" aria-label="Main"><a href="#">Links</a><a href="#">Tools</a><a href="#" aria-current="page">Users</a><a href="#">Account</a><a href="#">About</a></nav></header>
+    <main class="content" style="min-height:110px"><h1>Users</h1></main>
+  </div>
+
+  <div class="frame">
+    <div class="label">Small screen: burger opens the navigation</div>
+    <header class="shell" style="justify-content:space-between"><button class="burger" aria-label="Open navigation" aria-expanded="true"><span></span><span></span><span></span></button><span class="brand" style="margin:0">Shortforge</span><span class="avatar" aria-hidden="true">A</span></header>
+    <div style="display:flex"><nav class="drawer" aria-label="Main"><a href="#">Links</a><a href="#">Tools</a><a href="#" aria-current="page">Users</a><a href="#">Account</a><a href="#">About</a></nav><div style="flex:1;background:rgba(0,0,0,.35)"></div></div>
+  </div>
+
+  <div class="frame">
+    <div class="label">Tools placeholder (M2)</div>
+    <header class="shell"><a class="brand" href="#">Shortforge</a><nav class="main" aria-label="Main"><a href="#">Links</a><a href="#" aria-current="page">Tools</a><a href="#">Users</a><a href="#">Account</a><a href="#">About</a></nav><button class="usermenu"><span class="avatar" aria-hidden="true">A</span>alice <span aria-hidden="true">&#9662;</span></button></header>
+    <main class="content"><h1>Tools</h1><p class="dimmed">The bookmarklet is not available yet.</p></main>
+  </div>
+</div>
+</body>
+</html>
