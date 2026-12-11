@@ -22,7 +22,10 @@
     "e2e": "playwright test"
   },
   "dependencies": {
+    "@fastify/cors": "11.4.3",
+    "@fastify/rate-limit": "11.3.0",
     "@fastify/static": "11.0.0",
+    "@fastify/swagger": "9.10.0",
     "@mantine/core": "9.9.0",
     "@mantine/hooks": "9.9.0",
     "@tanstack/react-query": "5.108.7",
@@ -39,6 +42,7 @@
   "devDependencies": {
     "@eslint/js": "10.0.1",
     "@playwright/test": "1.65.2",
+    "@readme/openapi-parser": "12.0.0",
     "@types/node": "22.20.7",
     "@types/pg": "8.23.1",
     "@types/react": "19.3.3",
