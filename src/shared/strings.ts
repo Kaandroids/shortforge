@@ -97,6 +97,10 @@ export const catalogue = {
   'accounts.userNotFound': 'No user has this username',
   'accounts.invalidCredentials': 'Invalid username or password',
   'accounts.busy': 'Too many sign-ins are being checked; try again in a moment.',
+  'setup.tokenInvalid': 'Setup token invalid',
+  'setup.tokenInvalidDetail':
+    'Use the token from the server log, or restart the container to get a new one.',
+  'setup.tokenLog': 'setup token: open /admin/setup and enter it',
   'site.defaultName': 'Shortforge',
   'web.documentTitle': '{screen} · {site}',
   'web.skipLink': 'Skip to content',
@@ -127,7 +131,25 @@ export const catalogue = {
   'web.login.setupDone': 'Setup complete. Sign in.',
   'web.login.sessionEnded': 'Your session has ended. Sign in again.',
   'web.setup.title': 'First-run setup',
-  'web.setup.placeholder': 'Setup is not available yet.',
+  'web.setup.heading': 'Set up {site}',
+  'web.setup.subtitle': 'This instance has no users yet. Create the first account.',
+  'web.setup.logHelpBefore':
+    'The setup token was written to the server log when the container started. Run ',
+  'web.setup.logHelpAfter': ' and copy the token. Restart the container to get a new one.',
+  'web.setup.logCommand': 'docker compose logs shortforge | grep setup.token',
+  'web.setup.token': 'Setup token',
+  'web.setup.siteName': 'Site name',
+  'web.setup.siteNameHint': '1 to 64 characters. You can change it later on the About screen.',
+  'web.setup.siteNameInvalid': 'Use 1 to 64 characters',
+  'web.setup.username': 'Username',
+  'web.setup.usernameHint': '3 to 64 characters: letters, digits, dot, underscore or hyphen.',
+  'web.setup.password': 'Password',
+  'web.setup.passwordHint': '12 to 128 characters.',
+  'web.setup.repeat': 'Repeat password',
+  'web.setup.mismatch': 'The passwords do not match',
+  'web.setup.submit': 'Create account and continue',
+  'web.setup.retry': 'Too many attempts. Try again in {minutes} minutes.',
+  'web.setup.retry1': 'Too many attempts. Try again in 1 minute.',
 } as const;
 
 export type StringKey = keyof typeof catalogue;

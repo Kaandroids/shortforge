@@ -4,6 +4,12 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 // A missing file with one of these extensions is a 404, not the app shell.
 const staticFile = /\.(js|css|map|png|jpg|svg|ico|webp|woff2?|txt|json)$/i;
 
+/** True for a path the app shell answers: not under `/admin/assets/` and without a file extension. */
+export function isShellPath(path: string): boolean {
+  const lastSegment = path.split('/').pop() ?? '';
+  return !(path.startsWith('/admin/assets/') || staticFile.test(lastSegment));
+}
+
 /** `GET /` goes to the admin app until links takes over the admin shell. */
 export function registerRootRedirect(app: FastifyInstance): void {
   app.get('/', async (_request, reply) => reply.redirect('/admin'));
@@ -20,9 +26,7 @@ export async function registerAdminStatic(app: FastifyInstance, webRoot: string)
  */
 export async function shellFallback(request: FastifyRequest, reply: FastifyReply): Promise<void> {
   const path = request.url.split('?', 1)[0] ?? '';
-  const lastSegment = path.split('/').pop() ?? '';
-  const isFile = path.startsWith('/admin/assets/') || staticFile.test(lastSegment);
-  if (isFile) {
+  if (!isShellPath(path)) {
     await reply.code(404).type('text/plain; charset=utf-8').send('Not Found');
     return;
   }

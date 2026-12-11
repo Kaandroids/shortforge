@@ -28,7 +28,9 @@ export { addressKey, createTrustCheck, networkKey, normaliseAddress } from './ht
 export { createFrameworkErrors } from './http/errors.js';
 export { registerOperationsHttp, type OperationsHttpOptions } from './http/register.js';
 export { getSiteName } from './site.js';
-export { siteFeature, type SiteFeatureDeps } from './routes.js';
+export { siteFeature, type CreateUser, type SiteFeatureDeps } from './routes.js';
+export { createSetupGate, prepareSetupToken, tokenMatches, type SetupGate } from './setup.js';
+export { registerSetupRedirect, type SetupRedirectOptions } from './http/setup-redirect.js';
 export { serve, type ServeOptions } from './startup.js';
 export { t } from '../../shared/strings.js';
 export { readVersion } from './version.js';

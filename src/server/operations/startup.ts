@@ -2,11 +2,12 @@ import { constants } from 'node:os';
 import type { FastifyInstance } from 'fastify';
 import { t } from '../../shared/strings.js';
 import { initConfig, type Config } from './config.js';
-import { connectWithRetry, createDatabase, setDb, type Database } from './database.js';
+import { connectWithRetry, createDatabase, setDb, type Database, type Db } from './database.js';
 import { StartupAborted, StartupError } from './errors.js';
 import { createLogger, setLogger, type Logger } from './logger.js';
 import { runMigrations } from './migrations.js';
 import { validateAllSettings } from './settings.js';
+import { prepareSetupToken } from './setup.js';
 import { readVersion } from './version.js';
 
 /** The startup steps in their fixed order. Later milestones fill in the placeholders. */
@@ -35,6 +36,8 @@ export async function runStartup(steps: StartupSteps, signal: AbortSignal): Prom
 }
 
 export interface ServeOptions {
+  /** Accounts' `hasUsers`, passed in because operations does not import accounts. */
+  hasUsers: (db: Db) => Promise<boolean>;
   /** Default 3000, which the Compose files and the image health check rely on. */
   port?: number;
   createApp(deps: {
@@ -97,7 +100,12 @@ export async function serve(options: ServeOptions): Promise<number> {
       if (database === undefined) throw new Error('startup steps ran out of order');
       await validateAllSettings(database.db);
     },
-    setupToken: () => Promise.resolve(),
+    setupToken: async () => {
+      if (database === undefined || logger === undefined) {
+        throw new Error('startup steps ran out of order');
+      }
+      await prepareSetupToken({ db: database.db, hasUsers: options.hasUsers, logger });
+    },
     listen: async () => {
       if (config === undefined || logger === undefined || database === undefined) {
         throw new Error('startup steps ran out of order');
