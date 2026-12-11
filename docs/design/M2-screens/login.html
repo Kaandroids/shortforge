@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mockup: sign in (M2)</title>
+<style>
+/* Mantine defaults with the M2 theme: primary blue, primaryShade 8, dimmed gray.7, error red.9. */
+:root{--font:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+--primary:#1971c2;--primary-light:#e7f5ff;--red:#c92a2a;--red-light:#fff5f5;--green-light:#ebfbee;
+--gray0:#f8f9fa;--gray1:#f1f3f5;--gray2:#e9ecef;--gray3:#dee2e6;--gray4:#ced4da;--dimmed:#495057;--text:#000;--radius:4px}
+*{box-sizing:border-box}body{margin:0;font-family:var(--font);font-size:16px;line-height:1.55;color:var(--text);background:#fff}
+.mock-caption{background:#212529;color:#fff;font-size:13px;padding:8px 16px}.mock-caption b{font-weight:600}
+.frame{border:1px solid var(--gray3);border-radius:8px;overflow:hidden;margin:16px;background:#fff}
+.frame>.label{font-size:12px;font-weight:600;color:var(--dimmed);background:var(--gray1);padding:6px 12px;border-bottom:1px solid var(--gray3);text-transform:uppercase;letter-spacing:.03em}
+.states{display:grid;grid-template-columns:repeat(auto-fill,minmax(420px,1fr))}
+.public{background:var(--gray0);display:flex;justify-content:center;padding:56px 16px}
+.paper{background:#fff;border:1px solid var(--gray3);border-radius:8px;padding:28px;width:360px;box-shadow:0 1px 3px rgba(0,0,0,.05)}
+h1{font-size:24px;line-height:1.3;margin:0;font-weight:700}.sub{font-size:14px;color:var(--dimmed);margin:2px 0 20px}
+.field{margin-bottom:14px}.field label{display:block;font-size:14px;font-weight:500;margin-bottom:4px}
+.input{width:100%;height:36px;border:1px solid var(--gray4);border-radius:var(--radius);padding:0 12px;font-size:14px;font-family:inherit;background:#fff;display:flex;align-items:center}
+.input.err{border-color:var(--red);color:var(--red)}.input.focus{outline:2px solid var(--primary);outline-offset:2px}
+.error{font-size:12px;color:var(--red);margin-top:4px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:36px;padding:0 18px;border-radius:var(--radius);font-size:14px;font-weight:600;font-family:inherit;border:1px solid transparent;cursor:pointer}
+.btn-filled{background:var(--primary);color:#fff}.btn-full{width:100%;margin-top:6px}.btn[aria-busy=true]{opacity:.75}
+.spin{width:14px;height:14px;border-radius:50%;border:2px solid rgba(255,255,255,.5);border-top-color:#fff}
+.alert{border-radius:var(--radius);padding:10px 14px;font-size:14px;margin:0 0 16px}
+.alert-blue{background:var(--primary-light);color:#0b3f73}.alert-red{background:var(--red-light);color:var(--red)}.alert-green{background:var(--green-light);color:#1b5e2b}
+</style>
+</head>
+<body>
+<div class="mock-caption"><b>Mockup: sign in</b> · <code>/admin/login</code> · issue 8 (#35); issue 5 ships a plain placeholder · outside the shell layout · follows the login prototype. Not functional.</div>
+
+<div class="frame">
+  <div class="label">After sign-out</div>
+  <div class="public"><main class="paper">
+    <h1>Shortforge</h1><p class="sub">Sign in to the admin area</p>
+    <div class="alert alert-green" role="status">Logged out successfully</div>
+    <form>
+      <div class="field"><label for="u1">Username</label><div class="input" id="u1">alice</div></div>
+      <div class="field"><label for="p1">Password</label><div class="input" id="p1">••••••••••••••</div></div>
+      <button class="btn btn-filled btn-full" type="button">Sign in</button>
+    </form>
+  </main></div>
+</div>
+
+<div class="states">
+  <div class="frame"><div class="label">Wrong username or password (401)</div>
+    <div class="public"><main class="paper">
+      <h1>Shortforge</h1><p class="sub">Sign in to the admin area</p>
+      <div class="alert alert-red" role="alert">Invalid username or password</div>
+      <div class="field"><label>Username</label><div class="input">alice</div></div>
+      <div class="field"><label>Password</label><div class="input focus"></div></div>
+      <button class="btn btn-filled btn-full" type="button">Sign in</button>
+    </main></div></div>
+
+  <div class="frame"><div class="label">Too many attempts (429, Retry-After 840 s)</div>
+    <div class="public"><main class="paper">
+      <h1>Shortforge</h1><p class="sub">Sign in to the admin area</p>
+      <div class="alert alert-red" role="alert">Too many attempts. Try again in 14 minutes.</div>
+      <div class="field"><label>Username</label><div class="input">alice</div></div>
+      <div class="field"><label>Password</label><div class="input"></div></div>
+      <button class="btn btn-filled btn-full" type="button">Sign in</button>
+    </main></div></div>
+
+  <div class="frame"><div class="label">Empty fields (checked before sending)</div>
+    <div class="public"><main class="paper">
+      <h1>Shortforge</h1><p class="sub">Sign in to the admin area</p>
+      <div class="field"><label>Username</label><div class="input err" aria-invalid="true"></div><div class="error">Enter your username</div></div>
+      <div class="field"><label>Password</label><div class="input err" aria-invalid="true"></div><div class="error">Enter your password</div></div>
+      <button class="btn btn-filled btn-full" type="button">Sign in</button>
+    </main></div></div>
+
+  <div class="frame"><div class="label">Session ended (a 401 while working; returns to the page after sign-in)</div>
+    <div class="public"><main class="paper">
+      <h1>Shortforge</h1><p class="sub">Sign in to the admin area</p>
+      <div class="alert alert-blue" role="status">Your session has ended. Sign in again.</div>
+      <div class="field"><label>Username</label><div class="input"></div></div>
+      <div class="field"><label>Password</label><div class="input"></div></div>
+      <button class="btn btn-filled btn-full" type="button">Sign in</button>
+    </main></div></div>
+
+  <div class="frame"><div class="label">After first-run setup</div>
+    <div class="public"><main class="paper">
+      <h1>My Links</h1><p class="sub">Sign in to the admin area</p>
+      <div class="alert alert-green" role="status">Setup complete. Sign in.</div>
+      <div class="field"><label>Username</label><div class="input"></div></div>
+      <div class="field"><label>Password</label><div class="input"></div></div>
+      <button class="btn btn-filled btn-full" type="button">Sign in</button>
+    </main></div></div>
+
+  <div class="frame"><div class="label">Signing in (request pending; fields kept)</div>
+    <div class="public"><main class="paper">
+      <h1>Shortforge</h1><p class="sub">Sign in to the admin area</p>
+      <div class="field"><label>Username</label><div class="input">alice</div></div>
+      <div class="field"><label>Password</label><div class="input">••••••••••••••</div></div>
+      <button class="btn btn-filled btn-full" type="button" aria-busy="true"><span class="spin" aria-hidden="true"></span>Sign in</button>
+    </main></div></div>
+</div>
+</body>
+</html>

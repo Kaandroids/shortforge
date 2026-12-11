@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mockup: account (M2)</title>
+<style>
+/* Mantine defaults with the M2 theme: primary blue, primaryShade 8, dimmed gray.7, error red.9. */
+:root{--font:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+--primary:#1971c2;--primary-light:#e7f5ff;--red:#c92a2a;--red-filled:#e03131;--red-light:#fff5f5;--green-light:#ebfbee;--yellow-light:#fff9db;--yellow-text:#5c3d00;
+--gray0:#f8f9fa;--gray1:#f1f3f5;--gray2:#e9ecef;--gray3:#dee2e6;--gray4:#ced4da;--dimmed:#495057;--text:#000;--radius:4px}
+*{box-sizing:border-box}body{margin:0;font-family:var(--font);font-size:16px;line-height:1.55;color:var(--text);background:#fff}
+.mock-caption{background:#212529;color:#fff;font-size:13px;padding:8px 16px}.mock-caption b{font-weight:600}
+.frame{border:1px solid var(--gray3);border-radius:8px;overflow:hidden;margin:16px;background:#fff}
+.frame>.label{font-size:12px;font-weight:600;color:var(--dimmed);background:var(--gray1);padding:6px 12px;border-bottom:1px solid var(--gray3);text-transform:uppercase;letter-spacing:.03em}
+.states{display:grid;grid-template-columns:repeat(auto-fill,minmax(480px,1fr))}
+header.shell{height:60px;border-bottom:1px solid var(--gray3);display:flex;align-items:center;gap:8px;padding:0 16px;background:#fff}
+.brand{font-weight:700;font-size:18px;margin-right:16px;color:var(--text);text-decoration:none}
+nav.main{display:flex;gap:4px;flex:1}nav.main a{font-size:14px;font-weight:500;color:var(--text);text-decoration:none;padding:6px 12px;border-radius:var(--radius)}
+nav.main a[aria-current=page]{background:var(--primary-light);color:var(--primary)}
+.usermenu{display:flex;align-items:center;gap:8px;font-size:14px;font-weight:500;padding:4px 10px;border:0;background:none;font-family:inherit}
+.avatar{width:26px;height:26px;border-radius:50%;background:var(--primary-light);color:var(--primary);display:inline-flex;align-items:center;justify-content:center;font-size:12px;font-weight:700}
+main.content{padding:24px 32px;max-width:900px}
+h1{font-size:28px;line-height:1.3;margin:0 0 16px;font-weight:700}h2{font-size:20px;margin:0 0 8px;font-weight:700}
+p{margin:0 0 12px}.dimmed{color:var(--dimmed)}.small{font-size:14px}
+.paper{border:1px solid var(--gray3);border-radius:8px;padding:20px;margin-bottom:20px}
+.field{margin-bottom:14px;max-width:340px}.field label{display:block;font-size:14px;font-weight:500;margin-bottom:2px}.desc{font-size:12px;color:var(--dimmed);margin-bottom:4px}
+.input{width:100%;height:36px;border:1px solid var(--gray4);border-radius:var(--radius);padding:0 12px;font-size:14px;background:#fff;display:flex;align-items:center}.input.err{border-color:var(--red);color:var(--red)}
+.error{font-size:12px;color:var(--red);margin-top:4px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:36px;padding:0 18px;border-radius:var(--radius);font-size:14px;font-weight:600;font-family:inherit;border:1px solid transparent;cursor:pointer;text-decoration:none}
+.btn-filled{background:var(--primary);color:#fff}.btn-default{background:#fff;color:var(--text);border-color:var(--gray4)}.btn-red{background:var(--red-filled);color:#fff}.btn-red-outline{background:#fff;color:var(--red);border-color:var(--red)}.btn-sm{height:30px;padding:0 12px;font-size:13px}.btn-teal{background:#087f5b;color:#fff}
+table{width:100%;border-collapse:collapse;font-size:14px;margin-bottom:16px}th{text-align:left;font-weight:700;padding:8px 10px;border-bottom:1px solid var(--gray3)}td{padding:8px 10px;border-bottom:1px solid var(--gray3)}
+.badge{display:inline-block;font-size:11px;font-weight:700;text-transform:uppercase;padding:1px 8px;border-radius:999px;background:var(--gray1);color:var(--dimmed)}
+code,.code{font-family:var(--mono);font-size:13px;background:var(--gray1);padding:1px 5px;border-radius:3px}
+.code{display:block;padding:10px 12px;word-break:break-all;margin:12px 0;border:1px solid var(--gray3)}
+.inline{display:flex;gap:12px;align-items:flex-end}.inline .field{margin-bottom:0;flex:0 1 340px}
+.overlay{background:rgba(0,0,0,.45);padding:40px 16px;display:flex;justify-content:center}
+.modal{background:#fff;border-radius:8px;width:480px;padding:20px;box-shadow:0 8px 24px rgba(0,0,0,.2)}
+.modal .head{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}.modal .head h2{margin:0}.close{border:0;background:none;font-size:20px;line-height:1;color:var(--dimmed)}
+.foot{display:flex;justify-content:flex-end;gap:8px;margin-top:8px}
+.alert{border-radius:var(--radius);padding:10px 14px;font-size:14px;margin:0 0 16px}.alert-red{background:var(--red-light);color:var(--red)}.alert-green{background:var(--green-light);color:#1b5e2b}.alert-yellow{background:var(--yellow-light);color:var(--yellow-text)}.alert-blue{background:var(--primary-light);color:#0b3f73}
+.skel{height:14px;border-radius:4px;background:linear-gradient(90deg,var(--gray2),var(--gray1),var(--gray2));width:70%}
+</style>
+</head>
+<body>
+<div class="mock-caption"><b>Mockup: account</b> · <code style="background:#343a40;color:#fff">/admin/account</code> · issue 11 (#38) · inside the shell · session only · follows the account prototype. Not functional.</div>
+
+<div class="frame">
+  <div class="label">Account</div>
+  <header class="shell">
+    <a class="brand" href="#">Shortforge</a>
+    <nav class="main" aria-label="Main"><a href="#">Links</a><a href="#">Tools</a><a href="#">Users</a><a href="#" aria-current="page">Account</a><a href="#">About</a></nav>
+    <button class="usermenu"><span class="avatar" aria-hidden="true">A</span>alice <span aria-hidden="true">&#9662;</span></button>
+  </header>
+  <main class="content" id="content">
+    <h1>Account</h1>
+    <section class="paper" aria-labelledby="pw">
+      <h2 id="pw">Change password</h2>
+      <div class="field"><label>Current password</label><div class="input">••••••••••••••</div></div>
+      <div class="field"><label>New password</label><div class="desc">12 to 128 characters. Your other sessions are signed out.</div><div class="input">••••••••••••••••••</div></div>
+      <button class="btn btn-filled">Change password</button>
+    </section>
+    <section class="paper" aria-labelledby="keys">
+      <h2 id="keys">API keys</h2>
+      <p class="small dimmed">Send a key in the header <code>Authorization: Bearer sf_…</code> to <code>/api/v1</code>. A key can read and use links and statistics, but it cannot create or revoke keys, change passwords or manage users: those need you to be signed in here.</p>
+      <table>
+        <thead><tr><th scope="col">Name</th><th scope="col">Key</th><th scope="col">Created</th><th scope="col">Last used</th><th scope="col"><span style="position:absolute;left:-9999px">Actions</span></th></tr></thead>
+        <tbody>
+          <tr><td>Backup script</td><td><code>sf_k3Jd9…</code></td><td>Nov 10, 2026, 8:00 AM</td><td>Dec 11, 2026, 3:00 AM</td><td><button class="btn btn-red-outline btn-sm">Revoke</button></td></tr>
+          <tr><td>CI pipeline</td><td><code>sf_Q8mWt…</code></td><td>Dec 1, 2026, 2:22 PM</td><td class="dimmed">Never</td><td><button class="btn btn-red-outline btn-sm">Revoke</button></td></tr>
+          <tr><td class="dimmed">Old laptop</td><td><code>sf_Zp81a…</code></td><td>Nov 2, 2026, 11:30 AM</td><td>Nov 14, 2026, 6:05 PM</td><td><span class="badge">Revoked Nov 15, 2026</span></td></tr>
+        </tbody>
+      </table>
+      <div class="inline"><div class="field"><label>New key name</label><div class="desc">1 to 64 characters, for example where the key is used.</div><div class="input">Uptime monitor</div></div><button class="btn btn-filled">Create key</button></div>
+    </section>
+  </main>
+</div>
+
+<div class="states">
+  <div class="frame"><div class="label">Key created: shown once</div>
+    <div class="overlay"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="new-key">
+      <div class="head"><h2 id="new-key">Your new API key</h2><button class="close" aria-label="Close">&times;</button></div>
+      <div class="alert alert-yellow" role="note">Copy it now. It is shown only once and cannot be shown again.</div>
+      <p class="small" style="margin:0">Uptime monitor</p>
+      <span class="code">sf_EXAMPLEonlyEXAMPLEonlyEXAMPLEonlyEXAMPLEonl</span>
+      <div class="foot"><button class="btn btn-teal" aria-live="polite">&#10003; Copied</button><button class="btn btn-default">Done</button></div>
+    </div></div></div>
+
+  <div class="frame"><div class="label">Revoke confirmation</div>
+    <div class="overlay"><div class="modal" role="alertdialog" aria-modal="true">
+      <div class="head"><h2>Revoke "Backup script"?</h2><button class="close" aria-label="Close">&times;</button></div>
+      <p class="small">Programs using this key stop working at once. The key stays in the list as revoked.</p>
+      <div class="foot"><button class="btn btn-default">Cancel</button><button class="btn btn-red">Revoke key</button></div>
+    </div></div></div>
+
+  <div class="frame"><div class="label">Wrong current password (400)</div>
+    <main class="content"><section class="paper" style="margin:0"><h2>Change password</h2>
+      <div class="field"><label>Current password</label><div class="input err" aria-invalid="true">••••••••••</div><div class="error">The current password is wrong</div></div>
+      <div class="field"><label>New password</label><div class="desc">12 to 128 characters. Your other sessions are signed out.</div><div class="input">••••••••••••••••••</div></div>
+      <button class="btn btn-filled">Change password</button></section></main></div>
+
+  <div class="frame"><div class="label">Too many wrong passwords (429)</div>
+    <main class="content"><section class="paper" style="margin:0"><h2>Change password</h2>
+      <div class="alert alert-red" role="alert">Too many attempts. Try again in 9 minutes.</div>
+      <div class="field"><label>Current password</label><div class="input"></div></div></section></main></div>
+
+  <div class="frame"><div class="label">Password changed</div>
+    <main class="content"><section class="paper" style="margin:0"><h2>Change password</h2>
+      <div class="alert alert-green" role="status">Your password was changed. Your other sessions were signed out.</div>
+      <div class="field"><label>Current password</label><div class="input"></div></div></section></main></div>
+
+  <div class="frame"><div class="label">No keys yet / loading / error</div>
+    <main class="content">
+      <section class="paper"><h2>API keys</h2><p class="small dimmed" style="margin:0">No API keys yet.</p></section>
+      <section class="paper"><h2>API keys</h2><div class="skel" aria-busy="true"></div><div class="skel" style="margin-top:10px;width:55%"></div></section>
+      <section class="paper" style="margin:0"><h2>API keys</h2><div class="alert alert-red" role="alert" style="margin:0">The keys could not be loaded. Try again later.</div></section>
+    </main></div>
+</div>
+</body>
+</html>

@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mockup: users (M2)</title>
+<style>
+/* Mantine defaults with the M2 theme: primary blue, primaryShade 8, dimmed gray.7, error red.9. */
+:root{--font:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+--primary:#1971c2;--primary-light:#e7f5ff;--red:#c92a2a;--red-filled:#e03131;--red-light:#fff5f5;--green-light:#ebfbee;
+--gray0:#f8f9fa;--gray1:#f1f3f5;--gray2:#e9ecef;--gray3:#dee2e6;--gray4:#ced4da;--dimmed:#495057;--text:#000;--radius:4px}
+*{box-sizing:border-box}body{margin:0;font-family:var(--font);font-size:16px;line-height:1.55;color:var(--text);background:#fff}
+.mock-caption{background:#212529;color:#fff;font-size:13px;padding:8px 16px}.mock-caption b{font-weight:600}
+.frame{border:1px solid var(--gray3);border-radius:8px;overflow:hidden;margin:16px;background:#fff}
+.frame>.label{font-size:12px;font-weight:600;color:var(--dimmed);background:var(--gray1);padding:6px 12px;border-bottom:1px solid var(--gray3);text-transform:uppercase;letter-spacing:.03em}
+.states{display:grid;grid-template-columns:repeat(auto-fill,minmax(460px,1fr))}
+header.shell{height:60px;border-bottom:1px solid var(--gray3);display:flex;align-items:center;gap:8px;padding:0 16px;background:#fff}
+.brand{font-weight:700;font-size:18px;margin-right:16px;color:var(--text);text-decoration:none}
+nav.main{display:flex;gap:4px;flex:1}nav.main a{font-size:14px;font-weight:500;color:var(--text);text-decoration:none;padding:6px 12px;border-radius:var(--radius)}
+nav.main a[aria-current=page]{background:var(--primary-light);color:var(--primary)}
+.usermenu{display:flex;align-items:center;gap:8px;font-size:14px;font-weight:500;padding:4px 10px;border:0;background:none;font-family:inherit}
+.avatar{width:26px;height:26px;border-radius:50%;background:var(--primary-light);color:var(--primary);display:inline-flex;align-items:center;justify-content:center;font-size:12px;font-weight:700}
+main.content{padding:24px 32px;max-width:960px}
+.row{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:16px}
+h1{font-size:28px;line-height:1.3;margin:0;font-weight:700}h2{font-size:18px;margin:0 0 12px;font-weight:700}
+p{margin:0 0 12px}.dimmed{color:var(--dimmed)}.small{font-size:14px}
+a{color:var(--primary)}
+table{width:100%;border-collapse:collapse;font-size:14px}th{text-align:left;font-weight:700;padding:8px 10px;border-bottom:1px solid var(--gray3)}td{padding:8px 10px;border-bottom:1px solid var(--gray3);vertical-align:middle}
+.tablewrap{border:1px solid var(--gray3);border-radius:8px;overflow:hidden}.tablewrap tr:last-child td{border-bottom:0}
+.btn{display:inline-flex;align-items:center;justify-content:center;height:36px;padding:0 18px;border-radius:var(--radius);font-size:14px;font-weight:600;font-family:inherit;border:1px solid transparent;cursor:pointer;text-decoration:none}
+.btn-filled{background:var(--primary);color:#fff}.btn-default{background:#fff;color:var(--text);border-color:var(--gray4)}.btn-outline{background:#fff;color:var(--primary);border-color:var(--primary)}
+.btn-red{background:var(--red-filled);color:#fff}.btn-red-outline{background:#fff;color:var(--red);border-color:var(--red)}.btn-sm{height:30px;padding:0 12px;font-size:13px}
+.actions{display:flex;gap:8px}
+.badge{display:inline-block;font-size:11px;font-weight:700;text-transform:uppercase;padding:1px 8px;border-radius:999px;background:var(--primary-light);color:var(--primary);margin-left:6px;vertical-align:1px}
+.overlay{background:rgba(0,0,0,.45);padding:40px 16px;display:flex;justify-content:center}
+.modal{background:#fff;border-radius:8px;width:420px;padding:20px;box-shadow:0 8px 24px rgba(0,0,0,.2)}
+.modal .head{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}.modal .head h2{margin:0}.close{border:0;background:none;font-size:20px;line-height:1;color:var(--dimmed)}
+.field{margin-bottom:14px}.field label{display:block;font-size:14px;font-weight:500;margin-bottom:2px}.desc{font-size:12px;color:var(--dimmed);margin-bottom:4px}
+.input{width:100%;height:36px;border:1px solid var(--gray4);border-radius:var(--radius);padding:0 12px;font-size:14px;background:#fff;display:flex;align-items:center}.input.err{border-color:var(--red);color:var(--red)}
+.error{font-size:12px;color:var(--red);margin-top:4px}
+.foot{display:flex;justify-content:flex-end;gap:8px;margin-top:8px}
+.alert{border-radius:var(--radius);padding:10px 14px;font-size:14px;margin:0 0 16px}.alert-red{background:var(--red-light);color:var(--red)}.alert-green{background:var(--green-light);color:#1b5e2b}
+.skel{height:14px;border-radius:4px;background:linear-gradient(90deg,var(--gray2),var(--gray1),var(--gray2));width:70%}
+.pager{display:flex;justify-content:space-between;align-items:center;margin-top:12px;font-size:14px}.pages{display:flex;gap:4px}.pages span{min-width:32px;height:32px;border:1px solid var(--gray4);border-radius:var(--radius);display:inline-flex;align-items:center;justify-content:center}.pages span.on{background:var(--primary);color:#fff;border-color:var(--primary)}
+code{font-family:var(--mono);font-size:13px;background:var(--gray1);padding:1px 5px;border-radius:3px}
+</style>
+</head>
+<body>
+<div class="mock-caption"><b>Mockup: users</b> · <code style="background:#343a40;color:#fff">/admin/users</code> · issue 10 (#37) · inside the shell · follows the users prototype, except that your own row has no Reset or Delete. Not functional.</div>
+
+<div class="frame">
+  <div class="label">List</div>
+  <header class="shell">
+    <a class="brand" href="#">Shortforge</a>
+    <nav class="main" aria-label="Main"><a href="#">Links</a><a href="#">Tools</a><a href="#" aria-current="page">Users</a><a href="#">Account</a><a href="#">About</a></nav>
+    <button class="usermenu"><span class="avatar" aria-hidden="true">A</span>alice <span aria-hidden="true">&#9662;</span></button>
+  </header>
+  <main class="content" id="content">
+    <div class="row"><h1>Users</h1><button class="btn btn-filled">Add user</button></div>
+    <p class="small dimmed">All users have the same rights: they manage links, users and their own API keys.</p>
+    <div class="tablewrap"><table>
+      <thead><tr><th scope="col">Username</th><th scope="col">Created</th><th scope="col">Last sign-in</th><th scope="col"><span style="position:absolute;left:-9999px">Actions</span></th></tr></thead>
+      <tbody>
+        <tr><td>alice<span class="badge">You</span></td><td>Nov 2, 2026, 10:04 AM</td><td>Dec 11, 2026, 9:12 AM</td><td><a href="#" class="small">Change your password on the Account screen</a></td></tr>
+        <tr><td>bob</td><td>Nov 20, 2026, 3:41 PM</td><td>Nov 28, 2026, 5:40 PM</td><td><div class="actions"><button class="btn btn-default btn-sm">Reset password</button><button class="btn btn-red-outline btn-sm">Delete</button></div></td></tr>
+        <tr><td>carol</td><td>Nov 25, 2026, 8:15 AM</td><td class="dimmed">Never</td><td><div class="actions"><button class="btn btn-default btn-sm">Reset password</button><button class="btn btn-red-outline btn-sm">Delete</button></div></td></tr>
+      </tbody>
+    </table></div>
+    <div class="pager"><span class="dimmed">3 users</span><div class="pages" aria-label="Pages"><span class="on" aria-current="page">1</span></div></div>
+  </main>
+</div>
+
+<div class="states">
+  <div class="frame"><div class="label">Add user dialog</div>
+    <div class="overlay"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="add-title">
+      <div class="head"><h2 id="add-title">Add user</h2><button class="close" aria-label="Close">&times;</button></div>
+      <div class="field"><label>Username</label><div class="desc">3 to 64 characters: letters, digits, dot, underscore or hyphen.</div><div class="input">dave</div></div>
+      <div class="field"><label>Password</label><div class="desc">12 to 128 characters. Give it to dave in person.</div><div class="input">••••••••••••••••</div></div>
+      <div class="foot"><button class="btn btn-default">Cancel</button><button class="btn btn-filled">Add user</button></div>
+    </div></div></div>
+
+  <div class="frame"><div class="label">Add user: username taken (409)</div>
+    <div class="overlay"><div class="modal" role="dialog" aria-modal="true">
+      <div class="head"><h2>Add user</h2><button class="close" aria-label="Close">&times;</button></div>
+      <div class="field"><label>Username</label><div class="desc">3 to 64 characters: letters, digits, dot, underscore or hyphen.</div><div class="input err" aria-invalid="true">Bob</div><div class="error">This username is taken</div></div>
+      <div class="field"><label>Password</label><div class="desc">12 to 128 characters. Give it to the user in person.</div><div class="input">••••••••••••••••</div></div>
+      <div class="foot"><button class="btn btn-default">Cancel</button><button class="btn btn-filled">Add user</button></div>
+    </div></div></div>
+
+  <div class="frame"><div class="label">Reset password dialog</div>
+    <div class="overlay"><div class="modal" role="dialog" aria-modal="true">
+      <div class="head"><h2>Reset password for bob</h2><button class="close" aria-label="Close">&times;</button></div>
+      <div class="field"><label>New password</label><div class="desc">12 to 128 characters. bob is signed out everywhere.</div><div class="input">••••••••••••••••</div></div>
+      <div class="foot"><button class="btn btn-default">Cancel</button><button class="btn btn-filled">Reset password</button></div>
+    </div></div></div>
+
+  <div class="frame"><div class="label">Delete confirmation</div>
+    <div class="overlay"><div class="modal" role="alertdialog" aria-modal="true">
+      <div class="head"><h2>Delete user bob?</h2><button class="close" aria-label="Close">&times;</button></div>
+      <p class="small">bob's sessions and API keys are deleted. bob's links stay, without a creator. This cannot be undone.</p>
+      <div class="foot"><button class="btn btn-default">Cancel</button><button class="btn btn-red">Delete user</button></div>
+    </div></div></div>
+
+  <div class="frame"><div class="label">Done (status message after an action)</div>
+    <main class="content"><div class="row"><h1>Users</h1><button class="btn btn-filled">Add user</button></div>
+      <div class="alert alert-green" role="status">The password of bob was reset. bob is signed out everywhere.</div></main></div>
+
+  <div class="frame"><div class="label">Loading</div>
+    <main class="content"><div class="row"><h1>Users</h1><button class="btn btn-filled">Add user</button></div>
+      <div class="tablewrap"><table aria-busy="true"><tbody>
+        <tr><td><div class="skel"></div></td><td><div class="skel"></div></td><td><div class="skel"></div></td></tr>
+        <tr><td><div class="skel"></div></td><td><div class="skel"></div></td><td><div class="skel"></div></td></tr>
+        <tr><td><div class="skel"></div></td><td><div class="skel"></div></td><td><div class="skel"></div></td></tr>
+      </tbody></table></div></main></div>
+
+  <div class="frame"><div class="label">Only you (the list is never empty)</div>
+    <main class="content"><div class="row"><h1>Users</h1><button class="btn btn-filled">Add user</button></div>
+      <div class="tablewrap"><table><tbody><tr><td>alice<span class="badge">You</span></td><td>Nov 2, 2026, 10:04 AM</td><td>Dec 11, 2026, 9:12 AM</td></tr></tbody></table></div>
+      <p class="small dimmed" style="margin-top:12px">You are the only user. Add a user to share the work.</p></main></div>
+
+  <div class="frame"><div class="label">Error</div>
+    <main class="content"><div class="row"><h1>Users</h1></div>
+      <div class="alert alert-red" role="alert"><b>The users could not be loaded</b><br>The server could not complete the request. Try again later. Request id: <code>9a7e1d2c-0f4b-4e8a-b6c3-51d2e7f08a14</code></div>
+      <button class="btn btn-default">Try again</button></main></div>
+</div>
+</body>
+</html>
