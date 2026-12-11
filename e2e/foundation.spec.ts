@@ -1,0 +1,58 @@
+import { expect, test } from '@playwright/test';
+
+// The image migrates the database at startup, so a healthy answer proves that the migrations
+// folder is in the image and was applied.
+test('the health check reports the version, the database and the client address', async ({
+  request,
+}) => {
+  const response = await request.get('/healthz');
+  expect(response.status()).toBe(200);
+  expect(response.headers()['cache-control']).toBe('no-store');
+  const body = (await response.json()) as Record<string, unknown>;
+  expect(body).toMatchObject({ status: 'ok', database: 'ok' });
+  expect(body['version']).toEqual(expect.stringMatching(/^\d+\.\d+\.\d+/));
+  expect(typeof body['clientAddress']).toBe('string');
+  expect(body['clientAddress']).not.toBe('unknown');
+  expect(body['viaTrustedProxy']).toBe(false);
+});
+
+test('the admin start page loads under the security policy, without a violation', async ({
+  page,
+}) => {
+  const problems: string[] = [];
+  page.on('console', (message) => {
+    if (/content security policy/i.test(message.text())) problems.push(message.text());
+  });
+  await page.addInitScript(() => {
+    document.addEventListener('securitypolicyviolation', (event) => {
+      console.error(`Content Security Policy violation: ${event.violatedDirective}`);
+    });
+  });
+  const response = await page.goto('/admin');
+  const headers = response?.headers() ?? {};
+  expect(headers['content-security-policy']).toContain("default-src 'self'");
+  expect(headers['content-security-policy']).toContain("frame-ancestors 'none'");
+  expect(headers['x-content-type-options']).toBe('nosniff');
+  expect(headers['x-request-id']).toBeTruthy();
+  await expect(page.getByRole('heading', { name: 'Shortforge' })).toBeVisible();
+  expect(problems).toEqual([]);
+});
+
+test('an unknown page shows the generic 404 page with the request id', async ({ page }) => {
+  const response = await page.goto('/no-such-page');
+  expect(response?.status()).toBe(404);
+  await expect(page.getByRole('heading', { name: 'Page not found' })).toBeVisible();
+  const requestId = response?.headers()['x-request-id'];
+  expect(requestId).toBeTruthy();
+  await expect(page.locator('code')).toHaveText(requestId ?? '');
+});
+
+test('an unknown API path answers Problem Details with the same request id', async ({
+  request,
+}) => {
+  const response = await request.get('/api/v1/no-such-path');
+  expect(response.status()).toBe(404);
+  expect(response.headers()['content-type']).toContain('application/problem+json');
+  const body = (await response.json()) as { requestId: string };
+  expect(body.requestId).toBe(response.headers()['x-request-id']);
+});
