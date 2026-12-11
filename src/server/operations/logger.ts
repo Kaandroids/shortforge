@@ -3,9 +3,9 @@ import type { LogLevel } from './config.js';
 
 export type Logger = pino.Logger;
 
-/** A JSON logger on standard output at `level`. */
-export function createLogger(level: LogLevel): Logger {
-  return pino({ level });
+/** A JSON logger at `level`, on standard output unless a `stream` is given (tests). */
+export function createLogger(level: LogLevel, stream?: pino.DestinationStream): Logger {
+  return pino({ level }, stream);
 }
 
 let current: Logger | undefined;
