@@ -51,3 +51,20 @@ test('an unknown API path answers Problem Details with the same request id', asy
   const body = (await response.json()) as { requestId: string };
   expect(body.requestId).toBe(response.headers()['x-request-id']);
 });
+
+test('the OpenAPI document is public and lists the API', async ({ request }) => {
+  const response = await request.get('/api/v1/openapi.json');
+  expect(response.status()).toBe(200);
+  expect(response.headers()['content-type']).toContain('application/json');
+  expect(response.headers()['x-ratelimit-limit']).toBeUndefined();
+  const body = (await response.json()) as {
+    openapi: string;
+    info: { version: string };
+    paths: Record<string, unknown>;
+    components: { schemas: Record<string, unknown> };
+  };
+  expect(body.openapi).toBe('3.1.0');
+  expect(body.info.version).toEqual(expect.stringMatching(/^\d+\.\d+\.\d+/));
+  expect(Object.keys(body.paths)).toContain('/openapi.json');
+  expect(body.components.schemas['Problem']).toBeDefined();
+});
