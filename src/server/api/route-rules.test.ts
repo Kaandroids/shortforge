@@ -87,7 +87,8 @@ describe('route rules', () => {
   });
 
   it('allows auth none on every listed route', async () => {
-    for (const entry of PUBLIC_ROUTES) {
+    // `GET /openapi.json` is the built-in route of the `api` feature.
+    for (const entry of PUBLIC_ROUTES.filter((route) => route !== 'GET /openapi.json')) {
       const [method, url] = entry.split(' ') as ['GET' | 'POST', string];
       expect(
         await registrationError(method.toLowerCase() as 'get' | 'post', url, {
@@ -191,18 +192,27 @@ describe('route rules', () => {
   describe('the final check', () => {
     const identify = () => Promise.resolve();
     const requireAuth = () => Promise.resolve();
-    const route = (extra: Record<string, unknown>): CheckedRoute => ({
+    const limiter = () => Promise.resolve();
+    const route = (
+      extra: Record<string, unknown>,
+      recorded: Partial<CheckedRoute> = {},
+    ): CheckedRoute => ({
       where: 'x: GET /x',
+      auth: 'required',
+      methods: ['GET'],
+      path: '/x',
       identify,
       requireAuth,
+      limiters: [limiter],
       options: {
         config: { auth: 'required' },
-        preValidation: [identify, requireAuth],
+        preValidation: [identify, limiter, requireAuth],
         ...extra,
       } as unknown as RouteOptions,
+      ...recorded,
     });
 
-    it('accepts a route that starts with identify and requireAuth', () => {
+    it('accepts a route that starts with identify, its limiters and requireAuth', () => {
       expect(() => {
         verifyRoutes([route({})]);
       }).not.toThrow();
@@ -210,7 +220,10 @@ describe('route rules', () => {
 
     it('fails a route whose preValidation was altered', () => {
       expect(() => {
-        verifyRoutes([route({ preValidation: [requireAuth, identify] })]);
+        verifyRoutes([route({ preValidation: [requireAuth, limiter, identify] })]);
+      }).toThrow(/first preValidation/);
+      expect(() => {
+        verifyRoutes([route({ preValidation: [identify, requireAuth, limiter] })]);
       }).toThrow(/first preValidation/);
       expect(() => {
         verifyRoutes([route({ preValidation: [] })]);
@@ -223,10 +236,32 @@ describe('route rules', () => {
       }).toThrow(/may not set/);
     });
 
-    it('does not check a public route', () => {
+    it('does not check a route recorded as public and listed', () => {
       expect(() => {
-        verifyRoutes([route({ config: { auth: 'none' }, preValidation: [] })]);
+        verifyRoutes([
+          route(
+            { preValidation: [] },
+            { auth: 'none', methods: ['GET', 'HEAD'], path: '/site', limiters: [] },
+          ),
+        ]);
       }).not.toThrow();
+    });
+
+    it('uses the recorded auth, not the one in the options now', () => {
+      expect(() => {
+        verifyRoutes([route({ config: { auth: 'none' }, preValidation: [] }, { path: '/site' })]);
+      }).toThrow(/first preValidation/);
+    });
+
+    it('checks a route recorded as public that is not listed', () => {
+      expect(() => {
+        verifyRoutes([route({ preValidation: [] }, { auth: 'none', path: '/private' })]);
+      }).toThrow(/first preValidation/);
+      expect(() => {
+        verifyRoutes([
+          route({ preValidation: [] }, { auth: 'none', methods: ['POST'], path: '/site' }),
+        ]);
+      }).toThrow(/first preValidation/);
     });
   });
 
