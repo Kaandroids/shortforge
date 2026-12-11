@@ -22,6 +22,8 @@ export const catalogue = {
   'config.error.LOG_LEVEL': 'LOG_LEVEL must be fatal, error, warn, info, debug or trace',
   'startup.nodeVersion': 'Shortforge needs Node.js 22; this is Node.js {version}.',
   'startup.usage': 'Usage: shortforge serve',
+  'startup.trustProxyDefault':
+    'TRUST_PROXY is not set: X-Forwarded-For is believed from every private address. Set it to the address of your proxy, or to none.',
   'startup.httpPublicUrl': 'PUBLIC_URL uses http: session cookies will not be marked secure',
   'startup.stoppedBySignal': 'startup stopped by signal',
   'startup.shuttingDown': 'shutting down',

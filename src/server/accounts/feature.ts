@@ -1,6 +1,7 @@
-import type { ApiFeature, Authenticate } from '../api/index.js';
+import { createAttemptLimit, type ApiFeature, type Authenticate } from '../api/index.js';
 import type { Config, Db } from '../operations/index.js';
 import { createAuthenticate } from './authenticate.js';
+import { LOGIN_USERNAME_LIMIT } from './limits.js';
 import { argon2Passwords, prepareDummyHash, type Passwords } from './passwords.js';
 import { meRoutes } from './routes/me.js';
 import { sessionRoutes } from './routes/session.js';
@@ -26,13 +27,16 @@ export function createAccounts({ db, config, passwords }: AccountsDeps): Account
     passwords === undefined ? prepareDummyHash().then(() => undefined) : Promise.resolve();
   // A failure is reported to whoever awaits `ready`; it must not be unhandled before that.
   ready.catch(() => undefined);
-  const deps = { db, config, passwords: passwords ?? argon2Passwords };
+  const shared = { db, config, passwords: passwords ?? argon2Passwords };
   return {
     ready,
     authenticate: createAuthenticate({ db, config }),
     feature: {
       name: 'accounts',
       routes: async (scope) => {
+        // One store per app instance, shared by sign-in and the password checks of later routes.
+        const usernameLimit = createAttemptLimit(LOGIN_USERNAME_LIMIT);
+        const deps = { ...shared, usernameLimit };
         await scope.register(sessionRoutes(deps));
         await scope.register(meRoutes(deps));
       },

@@ -353,6 +353,23 @@ describe.skipIf(skipWithoutDatabase)('the authentication matrix', () => {
   describe('a public POST (the real POST /session)', () => {
     // Wrong credentials: a request that passes the Origin rule ends in the sign-in's own 401.
     const credentials = { username: 'nobody-here', password: 'not-a-password' };
+    // Each request comes from its own address: sign-in is limited to 10 per address.
+    let next = 0;
+    const call = (
+      method: 'POST',
+      url: string,
+      headers: Record<string, string>,
+      payload: unknown,
+    ) => {
+      next += 1;
+      return app.inject({
+        method,
+        url: `/api/v1${url}`,
+        headers,
+        remoteAddress: `198.51.100.${next}`,
+        payload: payload as Record<string, unknown>,
+      });
+    };
 
     it('passes the Origin rule without Origin', async () => {
       expect((await call('POST', '/session', {}, credentials)).statusCode).toBe(401);

@@ -1,14 +1,12 @@
 import { and, eq } from 'drizzle-orm';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
-import {
-  canonicalUsernameOrUndefined,
-  loginBodySchema,
-  userRefSchema,
-} from '../../../shared/accounts.js';
+import { loginBodySchema, userRefSchema } from '../../../shared/accounts.js';
 import { problem, ProblemError } from '../../../shared/problem.js';
 import { t } from '../../../shared/strings.js';
+import type { AttemptLimit } from '../../api/index.js';
 import { audit, type Config, type Db } from '../../operations/index.js';
+import { LOGIN_ADDRESS_LIMIT, LOGIN_NETWORK_LIMIT, loginUsernameKey } from '../limits.js';
 import type { Passwords } from '../passwords.js';
 import { sessions, users } from '../schema.js';
 import {
@@ -25,15 +23,17 @@ export interface SessionRouteDeps {
   db: Db;
   config: Config;
   passwords: Passwords;
+  /** Attempts per canonical username, shared with the password checks of other routes. */
+  usernameLimit: AttemptLimit;
 }
 
 export const sessionRoutes =
-  ({ db, config, passwords }: SessionRouteDeps): FastifyPluginAsyncZod =>
+  ({ db, config, passwords, usernameLimit }: SessionRouteDeps): FastifyPluginAsyncZod =>
   (scope) => {
     scope.post(
       '/session',
       {
-        config: { auth: 'none' },
+        config: { auth: 'none', limit: [LOGIN_NETWORK_LIMIT, LOGIN_ADDRESS_LIMIT] },
         schema: {
           summary: 'Sign in',
           description:
@@ -45,7 +45,10 @@ export const sessionRoutes =
       async (request, reply) => {
         const { username, password } = request.body;
         // A name that cannot exist is verified against the dummy hash, like an unknown one.
-        const canonical = canonicalUsernameOrUndefined(username);
+        const canonical = loginUsernameKey(username);
+        // Before any lookup or hash, so a flood never reaches the hashing queue. Every attempt
+        // counts, a successful one too, and nothing is given back.
+        if (canonical !== undefined) usernameLimit.count(canonical);
         const [user] =
           canonical === undefined
             ? []

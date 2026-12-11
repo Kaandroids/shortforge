@@ -29,10 +29,18 @@ describe('defaults', () => {
       allowDuplicateUrls: false,
       keywordLength: 6,
       trustProxy: ['10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', 'fc00::/7'],
+      trustProxyIsDefault: true,
       corsOrigins: [],
       homeUrl: undefined,
       logLevel: 'info',
     });
+  });
+
+  it('marks TRUST_PROXY as default only while it is unset or blank', () => {
+    expect(config({}).trustProxyIsDefault).toBe(true);
+    expect(config({ TRUST_PROXY: '  ' }).trustProxyIsDefault).toBe(true);
+    expect(config({ TRUST_PROXY: 'none' }).trustProxyIsDefault).toBe(false);
+    expect(config({ TRUST_PROXY: '10.213.0.2' }).trustProxyIsDefault).toBe(false);
   });
 
   it('treats an empty or blank value like an unset one', () => {

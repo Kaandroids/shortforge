@@ -71,6 +71,8 @@ This needs no code, but up to 4 × 19 MiB would be allocated at once, and hashin
   - Anyone can lock a single username for up to 15 minutes with 10 wrong attempts, as the rate-limit decision accepts.
   - A flood from many networks can keep the hashing queue full, so that sign-ins and password checks get 503 while it lasts.
   - Neither exposes data, and the operator's reset command still works.
+- **Eviction is not slowed by the gate.** A sign-in counts its username before it reaches the hashing gate, so a request that then ends in 503 has still made or refreshed a username entry. A flood that fills the queue therefore evicts counters as fast as it can send requests, within the address and network limits.
+- **A partly used counter shows recent activity.** The counter of a username is also a mark of sign-in attempts in the last 15 minutes. It is held in memory and never logged or returned; only the 429 of a full counter is visible, and it is the same for names that exist and names that do not.
 - **Misconfigured proxy trust** defeats the per-address and per-network limits: forged `X-Forwarded-For` values give every request a new address. The startup warning and the README make this visible; the per-username limit still holds.
 - **Store size.** The username store uses at most about 12 MB of memory.
 - **Restarts.** Counters reset on restart, as for every in-memory limit.

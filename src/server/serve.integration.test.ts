@@ -105,6 +105,27 @@ describe.skipIf(skipWithoutDatabase)('shortforge serve, started and stopped', ()
     expect(JSON.parse(warnings[0] ?? '{}')).toMatchObject({ level: 40 });
   }, 30_000);
 
+  it('warns once while TRUST_PROXY is unset, and not when it is set', async () => {
+    const unset = start(baseEnv);
+    await listening(unset);
+    unset.process.kill('SIGTERM');
+    await unset.exited;
+    const warnings = unset
+      .stdout()
+      .split('\n')
+      .filter((line) => line.includes('TRUST_PROXY is not set'));
+    expect(warnings).toHaveLength(1);
+    expect(JSON.parse(warnings[0] ?? '{}')).toMatchObject({ level: 40 });
+
+    for (const value of ['none', '10.213.0.2']) {
+      const child = start({ ...baseEnv, TRUST_PROXY: value });
+      await listening(child);
+      child.process.kill('SIGTERM');
+      await child.exited;
+      expect(child.stdout()).not.toContain('TRUST_PROXY is not set');
+    }
+  }, 60_000);
+
   it.each([
     'http://localhost:3000',
     'http://127.0.0.1:3000',

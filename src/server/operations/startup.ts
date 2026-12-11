@@ -83,6 +83,7 @@ export async function serve(options: ServeOptions): Promise<number> {
       if (host.protocol === 'http:' && !localHosts.has(host.hostname)) {
         logger.warn(t('startup.httpPublicUrl'));
       }
+      if (config.trustProxyIsDefault) logger.warn(t('startup.trustProxyDefault'));
       return Promise.resolve();
     },
     database: async (stepSignal) => {

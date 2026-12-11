@@ -25,7 +25,7 @@ export const denyAll: Authenticate = () => Promise.resolve(null);
 export interface RouteLimit {
   max: number;
   timeWindowMs: number;
-  key?: 'caller' | 'address' | ((request: FastifyRequest) => string | undefined);
+  key?: 'caller' | 'address' | 'network' | ((request: FastifyRequest) => string | undefined);
 }
 
 export interface ApiRouteConfig {

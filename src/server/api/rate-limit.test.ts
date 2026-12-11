@@ -5,7 +5,7 @@ import { stubAuthenticate } from '../test/auth.js';
 import { testConfig } from '../test/config.js';
 import { fixtureFeature, fixturePublicFeature } from '../test/fixture-routes.js';
 import type { Authenticate } from './index.js';
-import { routeLimitValue } from './rate-limit.js';
+import { createAttemptLimit, routeLimitValue } from './rate-limit.js';
 
 let current: TestApp | undefined;
 afterEach(async () => {
@@ -275,5 +275,99 @@ describe('the limit of an address', () => {
     }
     const health = await app.inject({ method: 'GET', url: '/healthz' });
     expect(health.statusCode).toBe(200);
+  });
+});
+
+describe('network route limit key', () => {
+  it('counts an IPv6 request by its /48 and an IPv4 one by its address', () => {
+    expect(routeLimitValue(request({ ip: '2001:db8:1:2::9' }), 'network')).toBe(
+      'network:2001:db8:1::/48',
+    );
+    expect(routeLimitValue(request({}), 'network')).toBe('network:203.0.113.7');
+  });
+});
+
+describe('createAttemptLimit', () => {
+  const WINDOW = 15 * 60_000;
+  function limit(size = 100) {
+    let time = 1_000_000;
+    const store = createAttemptLimit({ max: 3, timeWindowMs: WINDOW, size, now: () => time });
+    return {
+      store,
+      advance: (ms: number): void => {
+        time += ms;
+      },
+    };
+  }
+  function retryAfter(fn: () => void): number {
+    try {
+      fn();
+    } catch (error) {
+      return Number((error as { retryAfter?: number }).retryAfter);
+    }
+    return 0;
+  }
+
+  it('lets max attempts through and throws on the next with the seconds left', () => {
+    const { store, advance } = limit();
+    for (let i = 0; i < 3; i += 1) store.count('alice');
+    advance(60_000);
+    expect(retryAfter(() => store.count('alice'))).toBe(840);
+  });
+
+  it('starts a fresh window once the window has passed', () => {
+    const { store, advance } = limit();
+    for (let i = 0; i < 4; i += 1) retryAfter(() => store.count('alice'));
+    advance(WINDOW);
+    expect(() => {
+      store.count('alice');
+    }).not.toThrow();
+  });
+
+  it('gives one attempt back, never below zero', () => {
+    const { store } = limit();
+    for (let i = 0; i < 3; i += 1) store.count('alice');
+    store.refund('alice');
+    expect(() => {
+      store.count('alice');
+    }).not.toThrow();
+    for (let i = 0; i < 10; i += 1) store.refund('bob');
+    for (let i = 0; i < 3; i += 1) store.count('bob');
+    expect(retryAfter(() => store.count('bob'))).toBeGreaterThan(0);
+    expect(() => {
+      store.refund('nobody');
+    }).not.toThrow();
+  });
+
+  it('drops the oldest entry when the store is over its size', () => {
+    const { store } = limit(2);
+    for (let i = 0; i < 3; i += 1) store.count('a');
+    store.count('b');
+    store.count('c');
+    // `a` was the oldest and lost its counter: three fresh attempts fit again.
+    for (let i = 0; i < 3; i += 1) {
+      expect(() => {
+        store.count('a');
+      }).not.toThrow();
+    }
+  });
+
+  it('keeps an entry that was used recently', () => {
+    const { store } = limit(2);
+    for (let i = 0; i < 2; i += 1) store.count('a');
+    store.count('b');
+    store.count('a');
+    store.count('c');
+    expect(retryAfter(() => store.count('a'))).toBeGreaterThan(0);
+  });
+
+  it('normalises keys to NFC and lower case, and hashes a long key', () => {
+    const { store } = limit();
+    store.count('ÉCLAIR');
+    store.count('e\u0301clair');
+    store.count('éclair');
+    expect(retryAfter(() => store.count('Éclair'))).toBeGreaterThan(0);
+    for (let i = 0; i < 3; i += 1) store.count('x'.repeat(100));
+    expect(retryAfter(() => store.count('X'.repeat(100)))).toBeGreaterThan(0);
   });
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addressKey, createTrustCheck, normaliseAddress } from './address.js';
+import { addressKey, createTrustCheck, networkKey, normaliseAddress } from './address.js';
 
 describe('normaliseAddress', () => {
   it.each([
@@ -61,5 +61,25 @@ describe('createTrustCheck', () => {
 
   it('trusts nothing for an empty list', () => {
     expect(createTrustCheck([])('10.0.0.1')).toBe(false);
+  });
+});
+
+describe('networkKey', () => {
+  it('is an IPv4 address itself, also when it arrives IPv4-mapped', () => {
+    expect(networkKey('203.0.113.7')).toBe('203.0.113.7');
+    expect(networkKey('::ffff:203.0.113.7')).toBe('203.0.113.7');
+  });
+
+  it('gives every address of one /48 one key and another /48 another', () => {
+    const one = networkKey('2001:db8:1:2:aaaa:bbbb:cccc:dddd');
+    expect(one).toBe('2001:db8:1::/48');
+    expect(networkKey('2001:DB8:1:ffff::1')).toBe(one);
+    expect(networkKey('2001:db8:2::1')).not.toBe(one);
+  });
+
+  it('handles a prefix of zeros and an unknown address', () => {
+    expect(networkKey('::1')).toBe('::/48');
+    expect(networkKey('nope')).toBe('unknown');
+    expect(networkKey(undefined)).toBe('unknown');
   });
 });

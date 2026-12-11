@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import rateLimit, { type CreateRateLimitOptions } from '@fastify/rate-limit';
 import type { FastifyInstance, FastifyRequest, preValidationAsyncHookHandler } from 'fastify';
 import { problem } from '../../shared/problem.js';
-import { addressKey } from '../operations/index.js';
+import { addressKey, networkKey } from '../operations/index.js';
 import type { RouteLimit } from './auth.js';
 
 const MINUTE_MS = 60_000;
@@ -61,6 +61,7 @@ export function routeLimitValue(
     request.auth ? `user:${request.auth.user.id}` : `address:${addressKey(request.ip)}`;
   if (key === 'caller') return fallback();
   if (key === 'address') return `address:${addressKey(request.ip)}`;
+  if (key === 'network') return `network:${networkKey(request.ip)}`;
   let value: string | undefined;
   try {
     value = key(request);
@@ -129,6 +130,72 @@ export async function createLimiters(scope: FastifyInstance): Promise<Limiters> 
         }
         return asHook(limiter);
       });
+    },
+  };
+}
+
+export interface AttemptLimit {
+  /** Counts one attempt for `key`; throws problem.rateLimited when the count is now over `max`. */
+  count(key: string): void;
+  /** Takes back one attempt of `key`: used when a current password proves correct. */
+  refund(key: string): void;
+}
+
+/**
+ * A counter that a handler calls with its own key, for limits that need the validated body or
+ * the caller. In memory only: a fixed window per key and a least-recently-used map of `size`
+ * entries. Keys are NFC-normalised and lowercased; a key over 64 characters is replaced by its
+ * SHA-256. It never logs and never stores anything but the key and its count.
+ */
+export function createAttemptLimit(spec: {
+  max: number;
+  timeWindowMs: number;
+  size: number;
+  now?: () => number;
+}): AttemptLimit {
+  const now = spec.now ?? (() => Date.now());
+  const entries = new Map<string, { count: number; windowStart: number }>();
+
+  const normalise = (key: string): string => {
+    const normal = key.normalize('NFC').toLowerCase();
+    return normal.length > MAX_KEY_VALUE
+      ? createHash('sha256').update(normal).digest('hex')
+      : normal;
+  };
+
+  /** The live entry of `key`, moved to the newest place, or undefined. */
+  const touch = (key: string, at: number): { count: number; windowStart: number } | undefined => {
+    const entry = entries.get(key);
+    if (entry === undefined) return undefined;
+    entries.delete(key);
+    if (at - entry.windowStart >= spec.timeWindowMs) return undefined;
+    entries.set(key, entry);
+    return entry;
+  };
+
+  return {
+    count(rawKey) {
+      const key = normalise(rawKey);
+      const at = now();
+      const entry = touch(key, at) ?? { count: 0, windowStart: at };
+      entry.count += 1;
+      entries.set(key, entry);
+      while (entries.size > spec.size) {
+        const oldest = entries.keys().next();
+        if (oldest.done === true) break;
+        entries.delete(oldest.value);
+      }
+      if (entry.count > spec.max) {
+        const left = Math.min(spec.timeWindowMs, entry.windowStart + spec.timeWindowMs - at);
+        throw problem.rateLimited(Math.max(1, Math.ceil(left / 1000)));
+      }
+    },
+    refund(rawKey) {
+      const key = normalise(rawKey);
+      const entry = touch(key, now());
+      if (entry === undefined) return;
+      entry.count = Math.max(0, entry.count - 1);
+      entries.set(key, entry);
     },
   };
 }
