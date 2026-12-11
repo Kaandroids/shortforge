@@ -252,7 +252,7 @@ describe.skipIf(skipWithoutDatabase)('user functions against PostgreSQL', () => 
         actorUsername: 'operator',
         targetUserId: target.id,
         targetUsername: 'target',
-        count: 0,
+        apiKeysRevoked: 0,
       });
       expect(OPERATOR).toEqual({ id: 'operator', username: 'operator' });
     });

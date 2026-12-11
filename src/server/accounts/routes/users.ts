@@ -10,8 +10,8 @@ import { pageInfo, pagedQuerySchema, pagedResponseSchema } from '../../../shared
 import { prefixFields, problem, ProblemError } from '../../../shared/problem.js';
 import { t } from '../../../shared/strings.js';
 import type { Db } from '../../operations/index.js';
-import { reauthenticate, type ReauthDeps } from '../reauth.js';
-import { createUser, deleteUser, getUserInfo, listUsers, setPasswordById } from '../users.js';
+import { holdCaller, reauthenticate, type ReauthDeps } from '../reauth.js';
+import { addUser, deleteUser, listUsers, setPasswordById } from '../users.js';
 
 export type UserRouteDeps = ReauthDeps & { db: Db };
 
@@ -54,22 +54,21 @@ export const userRoutes =
         const caller = request.auth;
         if (caller === null) throw problem.unauthenticated();
         const { username, password, currentPassword } = request.body;
-        await reauthenticate(deps, request, currentPassword);
+        const held = await reauthenticate(deps, request, currentPassword);
         let created;
         try {
-          created = await createUser(
+          created = await addUser(
             db,
             { username, password },
             { actor: caller.user, requestId: request.id },
             passwords,
+            (tx) => holdCaller(tx, held),
           );
         } catch (error) {
           throw error instanceof ProblemError ? prefixFields(error, 'body') : error;
         }
-        const info = await getUserInfo(db, created.id);
-        if (info === undefined) throw new Error('the new user cannot be read');
         reply.code(201);
-        return info;
+        return created;
       },
     );
 
@@ -89,10 +88,10 @@ export const userRoutes =
       async (request, reply) => {
         const caller = request.auth;
         if (caller === null) throw problem.unauthenticated();
-        await reauthenticate(deps, request, request.body.currentPassword);
+        const held = await reauthenticate(deps, request, request.body.currentPassword);
         await deleteUser(
           db,
-          { callerId: caller.user.id, targetId: request.params.id },
+          { caller: held, targetId: request.params.id },
           { actor: caller.user, requestId: request.id },
         );
         return reply.code(204).send(null);
@@ -116,7 +115,7 @@ export const userRoutes =
         const caller = request.auth;
         if (caller === null) throw problem.unauthenticated();
         const { password, currentPassword, revokeApiKeys } = request.body;
-        await reauthenticate(deps, request, currentPassword);
+        const held = await reauthenticate(deps, request, currentPassword);
         if (request.params.id === caller.user.id) {
           throw problem.conflict(undefined, undefined, t('accounts.useAccountScreen'));
         }
@@ -126,6 +125,7 @@ export const userRoutes =
             { userId: request.params.id, newPassword: password, revokeApiKeys },
             { actor: caller.user, requestId: request.id },
             passwords,
+            (tx) => holdCaller(tx, held),
           );
         } catch (error) {
           throw error instanceof ProblemError ? prefixFields(error, 'body') : error;

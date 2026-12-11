@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, LightMyRequestResponse } from 'fastify';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { userSchema } from '../../shared/accounts.js';
 import { pagedResponseSchema } from '../../shared/pagination.js';
@@ -7,6 +7,7 @@ import { problemSchema } from '../../shared/problem.js';
 import { runMigrations, setLogger, type Db } from '../operations/index.js';
 import { buildTestApp } from '../test/app.js';
 import { bearerFor, createTestUser, fakePasswords, ORIGIN, signIn } from '../test/accounts.js';
+import { expectContract } from '../test/contract.js';
 import { captureLogger } from '../test/capture-logger.js';
 import { testConfig } from '../test/config.js';
 import { createTestDatabase, skipWithoutDatabase, type TestDatabase } from '../test/database.js';
@@ -106,7 +107,7 @@ describe.skipIf(skipWithoutDatabase)('user management against PostgreSQL', () =>
       await createTestUser(db, { username: 'aaron-lister', passwords });
       await createTestUser(db, { username: 'zed-lister', passwords });
       const response = await call('GET', '/users?pageSize=2', me.headers);
-      expect(response.statusCode).toBe(200);
+      expectContract(response, 200, pagedUsers);
       const body = pagedUsers.parse(response.json());
       expect(body.items.map((u) => u.username)).toEqual(['aaron-lister', 'mia-lister']);
       expect(body).toMatchObject({ page: 1, pageSize: 2, totalItems: 3, totalPages: 2 });
@@ -130,9 +131,9 @@ describe.skipIf(skipWithoutDatabase)('user management against PostgreSQL', () =>
     it('is open to a key as well as a session, and refuses a bad page', async () => {
       const me = await signedIn();
       const key = await bearerFor(db, me.id);
-      expect((await call('GET', '/users', key)).statusCode).toBe(200);
-      expect((await call('GET', '/users?page=0', me.headers)).statusCode).toBe(400);
-      expect((await call('GET', '/users')).statusCode).toBe(401);
+      expectContract(await call('GET', '/users', key), 200, pagedUsers);
+      expectContract(await call('GET', '/users?page=0', me.headers), 400);
+      expectContract(await call('GET', '/users'), 401);
     });
   });
 
@@ -147,7 +148,7 @@ describe.skipIf(skipWithoutDatabase)('user management against PostgreSQL', () =>
     it('creates the user with 201, in lower case, who can then sign in; logs user.created', async () => {
       const me = await signedIn();
       const response = await call('POST', '/users', me.headers, body());
-      expect(response.statusCode).toBe(201);
+      expectContract(response, 201, userSchema);
       const created = userSchema.parse(response.json());
       expect(created.username).toBe('new.person');
       expect(created.lastLoginAt).toBeNull();
@@ -168,7 +169,7 @@ describe.skipIf(skipWithoutDatabase)('user management against PostgreSQL', () =>
         me.headers,
         body({ username: 'a b', password: 'tiny-pw' }),
       );
-      expect(bad.statusCode).toBe(400);
+      expectContract(bad, 400);
       expect(
         bad
           .json<{ errors: { field: string }[] }>()
@@ -176,16 +177,14 @@ describe.skipIf(skipWithoutDatabase)('user management against PostgreSQL', () =>
           .sort(),
       ).toEqual(['body.password', 'body.username']);
       expect(bad.body).not.toContain('tiny-pw');
-      expect((await call('POST', '/users', me.headers, { username: 'abc' })).statusCode).toBe(400);
-      expect((await call('POST', '/users', me.headers, body({ extra: true }))).statusCode).toBe(
-        400,
-      );
+      expectContract(await call('POST', '/users', me.headers, { username: 'abc' }), 400);
+      expectContract(await call('POST', '/users', me.headers, body({ extra: true })), 400);
     });
 
     it('answers 409 on body.username for a taken name in any case', async () => {
       const me = await signedIn('taken-name');
       const response = await call('POST', '/users', me.headers, body({ username: 'TAKEN-name' }));
-      expect(response.statusCode).toBe(409);
+      expectContract(response, 409);
       expect(problemSchema.safeParse(response.json()).success).toBe(true);
       expect(response.json<{ errors: { field: string }[] }>().errors[0]?.field).toBe(
         'body.username',
@@ -200,7 +199,7 @@ describe.skipIf(skipWithoutDatabase)('user management against PostgreSQL', () =>
         me.headers,
         body({ currentPassword: wrongPassword }),
       );
-      expect(response.statusCode).toBe(400);
+      expectContract(response, 400);
       expect(response.json<{ errors: { field: string }[] }>().errors[0]?.field).toBe(
         'body.currentPassword',
       );
@@ -210,7 +209,7 @@ describe.skipIf(skipWithoutDatabase)('user management against PostgreSQL', () =>
     it('refuses a key with 403 and the fixed detail', async () => {
       const me = await signedIn();
       const response = await call('POST', '/users', await bearerFor(db, me.id), body());
-      expect(response.statusCode).toBe(403);
+      expectContract(response, 403);
       expect(response.json<{ detail: string }>().detail).toBe(SESSION_ONLY_DETAIL);
     });
   });
@@ -227,7 +226,7 @@ describe.skipIf(skipWithoutDatabase)('user management against PostgreSQL', () =>
       await bearerFor(db, me.id);
       expect(await counts()).toEqual({ users: 2, sessions: 2, apiKeys: 3 });
       const response = await del(me.headers, other.id);
-      expect(response.statusCode).toBe(204);
+      expectContract(response, 204);
       expect(await counts()).toEqual({ users: 1, sessions: 1, apiKeys: 1 });
       expect((await call('GET', '/me', other.headers)).statusCode).toBe(401);
       expect(events('user.deleted').at(-1)).toMatchObject({
@@ -240,14 +239,14 @@ describe.skipIf(skipWithoutDatabase)('user management against PostgreSQL', () =>
 
     it('answers 404 for an unknown id and 400 for a malformed one', async () => {
       const me = await signedIn();
-      expect((await del(me.headers, '2f6b1c52-8f35-4c1e-9d0a-0f4c6b2f9a11')).statusCode).toBe(404);
-      expect((await del(me.headers, 'not-an-id')).statusCode).toBe(400);
+      expectContract(await del(me.headers, '2f6b1c52-8f35-4c1e-9d0a-0f4c6b2f9a11'), 404);
+      expectContract(await del(me.headers, 'not-an-id'), 400);
     });
 
     it("answers 409 for the caller's own id and keeps the user", async () => {
       const me = await signedIn();
       const response = await del(me.headers, me.id);
-      expect(response.statusCode).toBe(409);
+      expectContract(response, 409);
       expect(response.json<{ detail: string }>().detail).toBe(
         'You cannot delete your own account.',
       );
@@ -258,12 +257,12 @@ describe.skipIf(skipWithoutDatabase)('user management against PostgreSQL', () =>
       const me = await signedIn();
       const other = await signedIn();
       const response = await del(me.headers, other.id, wrongPassword);
-      expect(response.statusCode).toBe(400);
+      expectContract(response, 400);
       expect(response.json<{ errors: { field: string }[] }>().errors[0]?.field).toBe(
         'body.currentPassword',
       );
       expect((await counts()).users).toBe(2);
-      expect((await call('DELETE', `/users/${other.id}`, me.headers)).statusCode).toBe(400);
+      expectContract(await call('DELETE', `/users/${other.id}`, me.headers), 400);
     });
 
     it('refuses a key with 403, also with an invalid body', async () => {
@@ -271,7 +270,7 @@ describe.skipIf(skipWithoutDatabase)('user management against PostgreSQL', () =>
       const other = await signedIn();
       const key = await bearerFor(db, me.id);
       const response = await call('DELETE', `/users/${other.id}`, key, { nonsense: 1 });
-      expect(response.statusCode).toBe(403);
+      expectContract(response, 403);
       expect(response.json<{ detail: string }>().detail).toBe(SESSION_ONLY_DETAIL);
       expect((await counts()).users).toBe(2);
     });
@@ -280,14 +279,16 @@ describe.skipIf(skipWithoutDatabase)('user management against PostgreSQL', () =>
       const a = await signedIn();
       const b = await signedIn();
       const [first, second] = await Promise.all([del(a.headers, b.id), del(b.headers, a.id)]);
-      expect([first.statusCode, second.statusCode].sort()).toEqual([204, 401]);
+      const [done, refused] = first.statusCode === 204 ? [first, second] : [second, first];
+      expectContract(done, 204);
+      expectContract(refused, 401);
       expect((await counts()).users).toBe(1);
     });
 
     it('lets a second user delete the first (all users are equal)', async () => {
       const a = await signedIn();
       const b = await signedIn();
-      expect((await del(b.headers, a.id)).statusCode).toBe(204);
+      expectContract(await del(b.headers, a.id), 204);
     });
   });
 
@@ -309,7 +310,7 @@ describe.skipIf(skipWithoutDatabase)('user management against PostgreSQL', () =>
       const key = await bearerFor(db, target.id);
       expect((await call('GET', '/me', key)).statusCode).toBe(200);
       const response = await reset(me.headers, target.id);
-      expect(response.statusCode).toBe(204);
+      expectContract(response, 204);
       expect((await call('GET', '/me', target.headers)).statusCode).toBe(401);
       expect((await call('GET', '/me', key)).statusCode).toBe(401);
       // The caller's own session and the target's rows are kept.
@@ -321,7 +322,7 @@ describe.skipIf(skipWithoutDatabase)('user management against PostgreSQL', () =>
         actorUsername: me.username,
         targetUserId: target.id,
         targetUsername: target.username,
-        count: 1,
+        apiKeysRevoked: 1,
       });
     });
 
@@ -330,16 +331,16 @@ describe.skipIf(skipWithoutDatabase)('user management against PostgreSQL', () =>
       const target = await signedIn();
       const key = await bearerFor(db, target.id);
       const response = await reset(me.headers, target.id, { revokeApiKeys: false });
-      expect(response.statusCode).toBe(204);
+      expectContract(response, 204);
       expect((await call('GET', '/me', target.headers)).statusCode).toBe(401);
       expect((await call('GET', '/me', key)).statusCode).toBe(200);
-      expect(events('user.password_reset').at(-1)).toMatchObject({ count: 0 });
+      expect(events('user.password_reset').at(-1)).toMatchObject({ apiKeysRevoked: 0 });
     });
 
     it("answers 409 for the caller's own id and changes nothing", async () => {
       const me = await signedIn();
       const response = await reset(me.headers, me.id);
-      expect(response.statusCode).toBe(409);
+      expectContract(response, 409);
       expect(response.json<{ detail: string }>().detail).toBe(
         'Change your own password on the account screen.',
       );
@@ -350,15 +351,13 @@ describe.skipIf(skipWithoutDatabase)('user management against PostgreSQL', () =>
     it('answers 404 for an unknown id, 400 for a bad body, and 400 for a wrong own password', async () => {
       const me = await signedIn();
       const target = await signedIn();
-      expect((await reset(me.headers, '2f6b1c52-8f35-4c1e-9d0a-0f4c6b2f9a11')).statusCode).toBe(
-        404,
-      );
+      expectContract(await reset(me.headers, '2f6b1c52-8f35-4c1e-9d0a-0f4c6b2f9a11'), 404);
       const short = await reset(me.headers, target.id, { password: 'tiny-pw' });
-      expect(short.statusCode).toBe(400);
+      expectContract(short, 400);
       expect(short.json<{ errors: { field: string }[] }>().errors[0]?.field).toBe('body.password');
-      expect((await reset(me.headers, target.id, { revokeApiKeys: 'yes' })).statusCode).toBe(400);
+      expectContract(await reset(me.headers, target.id, { revokeApiKeys: 'yes' }), 400);
       const wrong = await reset(me.headers, target.id, { currentPassword: wrongPassword });
-      expect(wrong.statusCode).toBe(400);
+      expectContract(wrong, 400);
       expect(wrong.json<{ errors: { field: string }[] }>().errors[0]?.field).toBe(
         'body.currentPassword',
       );
@@ -371,7 +370,7 @@ describe.skipIf(skipWithoutDatabase)('user management against PostgreSQL', () =>
       const target = await signedIn();
       const key = await bearerFor(db, me.id);
       const response = await call('POST', `/users/${target.id}/password`, key, {});
-      expect(response.statusCode).toBe(403);
+      expectContract(response, 403);
     });
   });
 
@@ -399,26 +398,136 @@ describe.skipIf(skipWithoutDatabase)('user management against PostgreSQL', () =>
           }),
       ];
       // The sign-in used one attempt of ten, and the second user's another belongs to its name.
-      for (let i = 0; i < 9; i++) expect((await attempt[i % 3]?.())?.statusCode).toBe(400);
+      for (let i = 0; i < 9; i++)
+        expectContract((await attempt[i % 3]?.()) as LightMyRequestResponse, 400);
       const limited = await attempt[0]?.();
-      expect(limited?.statusCode).toBe(429);
+      expectContract(limited as LightMyRequestResponse, 429);
       expect(limited?.headers['retry-after']).toBeDefined();
       expect(verify).toHaveBeenCalledTimes(9);
       expect((await counts()).users).toBe(2);
     });
   });
 
-  it('describes the four routes in the OpenAPI document, with cookie authentication on three', async () => {
-    const response = await call('GET', '/openapi.json');
-    const document = response.json<{
-      paths: Record<string, Record<string, { security?: unknown }>>;
-    }>();
-    expect(document.paths['/users']?.['get']).toBeDefined();
-    expect(document.paths['/users']?.['get']?.security).toBeUndefined();
-    expect(document.paths['/users']?.['post']?.security).toEqual([{ cookieAuth: [] }]);
-    expect(document.paths['/users/{id}']?.['delete']?.security).toEqual([{ cookieAuth: [] }]);
-    expect(document.paths['/users/{id}/password']?.['post']?.security).toEqual([
-      { cookieAuth: [] },
-    ]);
+  describe('a reset that commits while the password check is under way', () => {
+    const actorPassword = 'probe-actor-password-83c1f5aa';
+
+    // The password check of the actor is held back until a reset of the actor has committed; the
+    // action that it allowed must then be refused, and must change nothing.
+    it.each([
+      ['POST /users', 'users'],
+      ['POST /me/api-keys', 'apiKeys'],
+      ['DELETE /users/:id', 'users'],
+      ['POST /users/:id/password', 'hash'],
+    ] as const)('refuses %s with 401 and changes nothing', async (route, changed) => {
+      let armed = false;
+      let reached: () => void = () => undefined;
+      const hasReached = new Promise<void>((resolve) => {
+        reached = resolve;
+      });
+      let release: () => void = () => undefined;
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      app = await buildApp({
+        ...passwords,
+        verify: async (hash, password) => {
+          if (armed && password === actorPassword) {
+            reached();
+            await gate;
+          }
+          return hash === `$argon2id$fake$${password}`;
+        },
+      });
+      const actor = await createTestUser(db, { password: actorPassword, passwords });
+      const actorHeaders = {
+        cookie: await signIn(app, actor.username, actorPassword),
+        origin: ORIGIN,
+      };
+      const resetter = await signedIn();
+      const victim = await createTestUser(db, { password: probePassword, passwords });
+      const before = await counts();
+      log.lines.length = 0;
+      armed = true;
+      const own = { currentPassword: actorPassword };
+      const pending = {
+        'POST /users': () =>
+          call('POST', '/users', actorHeaders, {
+            username: 'made-too-late',
+            password: newPassword,
+            ...own,
+          }),
+        'POST /me/api-keys': () =>
+          call('POST', '/me/api-keys', actorHeaders, { name: 'too late', ...own }),
+        'DELETE /users/:id': () => call('DELETE', `/users/${victim.id}`, actorHeaders, own),
+        'POST /users/:id/password': () =>
+          call('POST', `/users/${victim.id}/password`, actorHeaders, {
+            password: newPassword,
+            ...own,
+          }),
+      }[route]();
+      await hasReached;
+      const reset = await call('POST', `/users/${actor.id}/password`, resetter.headers, {
+        password: newPassword,
+        currentPassword: probePassword,
+      });
+      expectContract(reset, 204);
+      release();
+      expectContract(await pending, 401);
+
+      const after = await counts();
+      if (changed === 'apiKeys') expect(after.apiKeys).toBe(before.apiKeys);
+      if (changed === 'users') expect(after.users).toBe(before.users);
+      if (changed === 'hash') {
+        expect(await signIn(app, victim.username, probePassword)).toContain('=');
+      }
+      expect(events('user.created')).toHaveLength(0);
+      expect(events('apikey.created')).toHaveLength(0);
+      expect(events('user.deleted')).toHaveLength(0);
+    });
+  });
+
+  it('answers 401 in the contract form without a credential on the four routes', async () => {
+    const id = '2f6b1c52-8f35-4c1e-9d0a-0f4c6b2f9a11';
+    expectContract(await call('GET', '/users'), 401);
+    expectContract(await call('POST', '/users', {}, {}), 401);
+    expectContract(await call('DELETE', `/users/${id}`, {}, {}), 401);
+    expectContract(await call('POST', `/users/${id}/password`, {}, {}), 401);
+  });
+
+  describe('the OpenAPI document', () => {
+    interface Operation {
+      summary?: string;
+      security?: unknown;
+      responses: Record<string, { content?: Record<string, { schema: unknown }> }>;
+    }
+    async function operations() {
+      const response = await call('GET', '/openapi.json');
+      return response.json<{ paths: Record<string, Record<string, Operation>> }>().paths;
+    }
+
+    it('describes the four routes with summaries and their answers', async () => {
+      const paths = await operations();
+      const list = paths['/users']?.['get'];
+      const add = paths['/users']?.['post'];
+      const remove = paths['/users/{id}']?.['delete'];
+      const reset = paths['/users/{id}/password']?.['post'];
+      for (const operation of [list, add, remove, reset]) {
+        expect(operation?.summary).toBeTruthy();
+      }
+      expect(list?.security).toBeUndefined();
+      for (const operation of [add, remove, reset]) {
+        expect(operation?.security).toEqual([{ cookieAuth: [] }]);
+      }
+      const paged = JSON.stringify(list?.responses['200']?.content?.['application/json']?.schema);
+      expect(paged).toContain('User');
+      expect(paged).toContain('totalPages');
+      expect(
+        JSON.stringify(add?.responses['201']?.content?.['application/json']?.schema),
+      ).toContain('User');
+      expect(remove?.responses['204']).toBeDefined();
+      expect(reset?.responses['204']).toBeDefined();
+      expect(remove?.responses['204']?.content).toBeUndefined();
+      expect(reset?.responses['204']?.content).toBeUndefined();
+    });
   });
 });

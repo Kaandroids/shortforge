@@ -8,6 +8,9 @@ import { apiKeyPrefix, randomApiKey, sha256Hex } from './tokens.js';
 /** `last_used_at` is written at most once in this time. */
 export const LAST_USED_INTERVAL_MS = 60_000;
 
+/** Runs first inside the transaction of an action; throws to refuse it. */
+export type Guard = (tx: Pick<Db, 'select'>) => Promise<void>;
+
 /** A key as the list shows it. Dates are ISO 8601 UTC strings; a missing time is null. */
 export interface ApiKeyInfo {
   id: string;
@@ -46,18 +49,24 @@ export async function createApiKey(
   db: Db,
   input: { userId: string; name: string },
   ctx: AuditContext,
+  guard?: Guard,
 ): Promise<ApiKeyInfo & { key: string }> {
   const key = randomApiKey();
-  const [row] = await db
-    .insert(apiKeys)
-    .values({
-      userId: input.userId,
-      name: input.name,
-      keyHash: sha256Hex(key),
-      keyPrefix: apiKeyPrefix(key),
-      createdAt: new Date(),
-    })
-    .returning();
+  const values = {
+    userId: input.userId,
+    name: input.name,
+    keyHash: sha256Hex(key),
+    keyPrefix: apiKeyPrefix(key),
+    createdAt: new Date(),
+  };
+  // With a guard the insert runs in a transaction that starts with it.
+  const [row] =
+    guard === undefined
+      ? await db.insert(apiKeys).values(values).returning()
+      : await db.transaction(async (tx) => {
+          await guard(tx);
+          return tx.insert(apiKeys).values(values).returning();
+        });
   if (row === undefined) throw new Error('api key insert returned no row');
   audit('apikey.created', ctx.actor, {
     requestId: ctx.requestId,
