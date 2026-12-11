@@ -95,7 +95,31 @@ jobs:
       - name: Check the Caddyfile
         run: |
           image="$(sed -n 's/^ *image: \(caddy:.*\)$/\1/p' compose.caddy.yaml)"
+          test -n "${image}"
           docker run --rm -e SHORTFORGE_DOMAIN=localhost -v "$PWD/Caddyfile:/etc/caddy/Caddyfile:ro" "${image}" caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+      - name: Check that the Caddy log holds no query, header or client address
+        # The shipped Caddyfile runs with no upstream, so that a request ends in a 502 error line.
+        # The client is a second container with a known address.
+        run: |
+          image="$(sed -n 's/^ *image: \(caddy:.*\)$/\1/p' compose.caddy.yaml)"
+          test -n "${image}"
+          docker network create --subnet 10.99.0.0/24 logcheck
+          trap 'docker rm -f logcheck-caddy >/dev/null 2>&1; docker network rm logcheck >/dev/null 2>&1' EXIT
+          docker run -d --name logcheck-caddy --network logcheck --ip 10.99.0.2 \
+            -e SHORTFORGE_DOMAIN=http://10.99.0.2:8080 \
+            -v "$PWD/Caddyfile:/etc/caddy/Caddyfile:ro" "${image}"
+          sleep 3
+          docker run --rm --network logcheck --ip 10.99.0.3 --entrypoint sh "${image}" -c \
+            "wget -q -O /dev/null --header 'Referer: https://referrer.example/r?token=refprobe456' 'http://10.99.0.2:8080/x/y?secret=probe123&callback=fn'" || true
+          sleep 1
+          docker logs logcheck-caddy > caddy.log 2>&1
+          cat caddy.log
+          grep -q '"uri":"/x/y"' caddy.log
+          if grep -e probe123 -e refprobe456 -e referrer.example -e '10\.99\.0\.3' caddy.log; then
+            echo 'the Caddy log holds a query, a header or a client address'
+            exit 1
+          fi
+          grep -q '10\.99\.0\.0' caddy.log
       - name: Check the Compose file
         # Each case runs in a fresh directory and without the job-level variables,
         # because Compose reads the shell environment before .env.
