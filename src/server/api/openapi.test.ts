@@ -83,6 +83,7 @@ describe('the OpenAPI document', () => {
         '/bad-shape',
         '/db',
         '/db-leak',
+        '/paged',
       ].sort(),
     );
     expect(document.paths['/openapi.json']?.['get']?.tags).toEqual(['api']);

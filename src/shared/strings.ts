@@ -76,6 +76,8 @@ export const catalogue = {
   'problem.unavailable.title': 'Service unavailable',
   'problem.unavailable.detail': 'The service is not available right now. Try again later.',
   'api.bodyNotAccepted': 'A body is not accepted here',
+  'api.credentialsInUrl': 'API keys and credentials are accepted only in the Authorization header',
+  'api.notInUrl': 'Not accepted in the URL',
   'api.invalidJson': 'The body is not valid JSON',
   'logger.request': 'request',
   'logger.requestFailed': 'request failed',

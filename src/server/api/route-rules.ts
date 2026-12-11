@@ -7,6 +7,7 @@ import type {
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { problem, problemSchema, ProblemError } from '../../shared/problem.js';
+import { REFUSED_QUERY_NAMES } from './credentials-in-url.js';
 import { refuseBody } from './no-body.js';
 import type { Authenticate } from './auth.js';
 import type { Limiters } from './rate-limit.js';
@@ -176,6 +177,14 @@ export function routeRules(feature: string, context: RouteContext) {
       for (const part of ['body', 'querystring'] as const) {
         if (schema[part] !== undefined && !isStrictObject(schema[part])) {
           throw new Error(`${here}: schema.${part} must be a z.strictObject`);
+        }
+      }
+      const query = schema['querystring'];
+      if (query instanceof z.ZodObject) {
+        for (const name of Object.keys(query.shape)) {
+          if (REFUSED_QUERY_NAMES.includes(name.toLowerCase())) {
+            throw new Error(`${here}: the query name "${name}" is reserved for credentials`);
+          }
         }
       }
     }

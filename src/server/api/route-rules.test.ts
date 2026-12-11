@@ -61,6 +61,18 @@ describe('route rules', () => {
     expect(await registrationError('get', '/x', { schema })).toMatch(/strictObject/);
   });
 
+  it.each(['key', 'Token', 'username', 'api_key'])(
+    'refuses the reserved query name %s',
+    async (name) => {
+      const schema = {
+        summary: 'S',
+        response: ok,
+        querystring: z.strictObject({ [name]: z.string() }),
+      };
+      expect(await registrationError('get', '/x', { schema })).toMatch(/reserved for credentials/);
+    },
+  );
+
   it('refuses config.rateLimit', async () => {
     expect(await registrationError('get', '/x', { config: { rateLimit: { max: 1 } } })).toMatch(
       /config\.limit/,

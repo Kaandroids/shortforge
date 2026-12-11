@@ -683,9 +683,9 @@ The answer is 429 `rate-limited` with `retryAfter`, and the one `Retry-After` he
 
 ### Credentials in the URL, pagination and usage log (issue 7)
 
-**Credential refusal (`api/credentials-in-url.ts`).** An `onRequest` hook in the api scope parses the raw query string with `URLSearchParams`. It refuses the request if any parameter name, lowercased, is one of `REFUSED_QUERY_NAMES` = `api_key`, `apikey`, `key`, `token`, `access_token`, `signature`, `username` or `password`, or if any value as a whole matches `/^sf_[A-Za-z0-9_-]{43}$/`. The answer is 400 `validation` with the detail "API keys and credentials are accepted only in the Authorization header" and `errors: [{ field: 'query.<name>', message: 'Not accepted in the URL' }]`. No value is echoed. The hook runs before authentication, so `authenticate` is never called. A value that merely starts with `sf_` passes.
+**Credential refusal (`api/credentials-in-url.ts`).** An `onRequest` hook in the api scope checks the query as Fastify parsed it (`request.query`, populated before `onRequest` in Fastify 5), so the hook and the routes read the same query, including what follows a `#` (fast-querystring does not stop there). It refuses the request if any parameter name, lowercased, is one of `REFUSED_QUERY_NAMES` = `api_key`, `apikey`, `api-key`, `key`, `token`, `access_token`, `access-token`, `signature`, `username` or `password`, if any parameter name contains a key (`/sf_[A-Za-z0-9_-]{43}/`, anywhere in the name), or if any value (each of an array) as a whole matches the key format `/^sf_[A-Za-z0-9_-]{43}$/`. The answer is 400 `validation` with the detail "API keys and credentials are accepted only in the Authorization header" and `errors: [{ field: 'query.<name>', message: 'Not accepted in the URL' }]`; when the parameter name contains a key, the field is `query` without the name. No value is echoed. As a second guard, the API error handler names an unknown query field that contains `sf_` only as `query`, with the generic message. The hook relies on the default query parser, which gives only strings and arrays of strings. The hook runs before authentication, so `authenticate` is never called. A value that merely starts with `sf_` passes.
 
-This reserves those eight names for every API route: no later route can use `key` or `username` as a query parameter (filters use names such as `keyword` or `user`). `route-rules` enforces it at registration.
+This reserves those ten names for every API route: no later route can use `key` or `username` as a query parameter (filters use names such as `keyword` or `user`). `route-rules` enforces it at registration.
 
 **Pagination (`shared/pagination.ts`).** Query numbers are digits only, so `1.5`, `1e2`, `+1`, ` 1`, `0x10` and an empty value are refused before conversion.
 
@@ -704,7 +704,8 @@ export function pageInfo(page: number, pageSize: number, totalItems: number):
 
 - **Extending the query.** Routes add their own fields with `pagedQuerySchema.extend({ ... })`, which stays strict.
 - **No random order.** The shared schemas offer no ordering at all. Each route's `sort` is a closed enum without `random`.
-- **Beyond the last page.** A page past the end answers 200 with empty `items`; routes compute `offset = (page - 1) * pageSize`.
+- **Beyond the last page.** A page past the end answers 200 with empty `items`; routes compute `offset = (page - 1) * pageSize` and skip the list query when the offset is past the total count.
+- **OpenAPI.** The query schemas parse digit strings, so the generated document would show a string with a pattern. An override on each field makes it `type: 'integer'`, `minimum: 1`, `default: 1` for `page` and `type: 'integer'`, `minimum: 1`, `maximum: 100`, `default: 25` for `pageSize`, with the descriptions kept. Zod leaves `default` out of query schemas, so the field metadata carries it as `x-default` and the OpenAPI `transform` renames it to `default`.
 
 **Usage log.** The API usage log is the request log line defined above (issue 4 builds the hook with its fields; issue 7 adds the level mapping and the API log-capture tests). It never holds the query string, so a refused key is never logged.
 

@@ -4,6 +4,7 @@ import { z } from 'zod';
 import type { ApiFeature } from '../api/index.js';
 import type { Db } from '../operations/index.js';
 import { problem } from '../../shared/problem.js';
+import { pageInfo, pagedQuerySchema, pagedResponseSchema } from '../../shared/pagination.js';
 
 const thing = z.object({ id: z.string(), name: z.string() });
 
@@ -24,6 +25,29 @@ export function fixtureFeature(db?: Db): ApiFeature {
         (request) => ({
           items: [{ id: '1', name: request.query.q ?? 'first', secret: 'not sent' }].slice(0, 1),
         }),
+      );
+      const all = Array.from({ length: 53 }, (_, i) => ({
+        id: String(i + 1),
+        name: `thing ${i + 1}`,
+      }));
+      scope.get(
+        '/paged',
+        {
+          schema: {
+            summary: 'List things by page',
+            querystring: pagedQuerySchema.extend({ keyword: z.string().optional() }),
+            response: { 200: pagedResponseSchema(thing) },
+          },
+        },
+        (request) => {
+          const { page, pageSize, keyword } = request.query;
+          const found = all.filter((item) => keyword === undefined || item.name.includes(keyword));
+          const offset = (page - 1) * pageSize;
+          return {
+            items: found.slice(offset, offset + pageSize),
+            ...pageInfo(page, pageSize, found.length),
+          };
+        },
       );
       scope.post(
         '/things',

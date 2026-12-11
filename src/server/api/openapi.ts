@@ -1,7 +1,8 @@
 import swagger from '@fastify/swagger';
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifySchema } from 'fastify';
 import { jsonSchemaTransform, jsonSchemaTransformObject } from 'fastify-type-provider-zod';
 import { z } from 'zod';
+import { DEFAULT_MEMBER } from '../../shared/pagination.js';
 import type { Config } from '../operations/index.js';
 import type { ApiFeature } from './route-rules.js';
 import { API_PREFIX } from './route-rules.js';
@@ -36,10 +37,28 @@ export async function registerOpenApi(
       const url = result.url.startsWith(API_PREFIX)
         ? result.url.slice(API_PREFIX.length)
         : result.url;
-      return { ...result, url };
+      return { ...result, url, schema: withDefaults(result.schema) };
     },
     transformObject: jsonSchemaTransformObject,
   });
+}
+
+type Schema = Record<string, unknown>;
+
+/** Turns `x-default` (see `DEFAULT_MEMBER`) in the query properties into `default`. */
+function withDefaults(schema: FastifySchema): FastifySchema {
+  // The transform passes a missing schema through, whatever its type says.
+  if ((schema as FastifySchema | undefined) === undefined) return schema;
+  const query = (schema as Schema)['querystring'] as
+    { properties?: Record<string, Schema> } | undefined;
+  if (query?.properties === undefined) return schema;
+  const properties = Object.fromEntries(
+    Object.entries(query.properties).map(([name, property]) => {
+      const { [DEFAULT_MEMBER]: value, ...rest } = property;
+      return [name, value === undefined ? property : { ...rest, default: value }];
+    }),
+  );
+  return { ...schema, querystring: { ...query, properties } };
 }
 
 /** The built-in feature `api`: the OpenAPI document, built on first use and kept. */
