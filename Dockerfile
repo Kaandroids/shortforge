@@ -17,9 +17,13 @@ COPY tsconfig*.json vite.config.ts ./
 COPY src ./src
 COPY scripts ./scripts
 RUN pnpm build
-# The About screen lists every production package, direct and transitive, with its licence. The
-# script fails on an empty list, so that a broken pipe cannot ship an image without it.
-RUN pnpm licenses list --prod --json | pnpm exec tsx scripts/third-party.ts > dist/third-party.json
+# The About screen lists every production package, direct and transitive, with its licence. pnpm
+# reads the package index from the store, which is a cache mount that only a RUN with the mount
+# can see; the install before it refills the store if the cache was pruned. The script fails on an
+# empty list, so that a broken pipe cannot ship an image without the list.
+RUN --mount=type=cache,id=pnpm,target=/pnpm/store \
+    pnpm install --frozen-lockfile \
+    && pnpm licenses list --prod --json | pnpm exec tsx scripts/third-party.ts > dist/third-party.json
 
 # Production dependencies only.
 FROM base AS prod-deps
