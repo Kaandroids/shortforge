@@ -1,0 +1,51 @@
+.skip-link {
+  position: absolute;
+  left: 16px;
+  top: -100px;
+  z-index: 1000;
+  padding: 8px 14px;
+  border-radius: 4px;
+  background: var(--mantine-color-body);
+  color: var(--mantine-primary-color-filled);
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.skip-link:focus {
+  top: 12px;
+  outline: 2px solid var(--mantine-primary-color-filled);
+  outline-offset: 2px;
+}
+
+.user-menu-button {
+  padding: 4px 10px;
+  border-radius: var(--mantine-radius-sm);
+}
+
+.content:focus {
+  outline: none;
+}
+
+.content h1:focus {
+  outline: none;
+}
+
+.content h1:focus-visible {
+  outline: 2px solid var(--mantine-primary-color-filled);
+  outline-offset: 2px;
+}
+
+.chevron {
+  width: 6px;
+  height: 6px;
+  margin-top: -3px;
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  transform: rotate(45deg);
+}
+
+[aria-expanded='true'] > * > .chevron {
+  margin-top: 3px;
+  transform: rotate(225deg);
+}

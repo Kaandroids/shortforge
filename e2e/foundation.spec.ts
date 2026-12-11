@@ -16,14 +16,14 @@ test('the health check reports the version, the database and the client address'
   expect(body['viaTrustedProxy']).toBe(false);
 });
 
-test('the admin start page loads under the security policy, without a violation', async ({
+test('the admin sign-in page loads under the security policy, without a violation', async ({
   page,
 }) => {
   const problems: string[] = [];
   page.on('console', (message) => {
     if (/content security policy/i.test(message.text())) problems.push(message.text());
   });
-  const response = await page.goto('/admin');
+  const response = await page.goto('/admin/login');
   const headers = response?.headers() ?? {};
   expect(headers['content-security-policy']).toContain("default-src 'self'");
   expect(headers['content-security-policy']).toContain("frame-ancestors 'none'");
