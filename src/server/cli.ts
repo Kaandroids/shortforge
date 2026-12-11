@@ -17,11 +17,12 @@ const code = await runCli(process.argv.slice(2), {
   stderr: process.stderr,
   serve: () =>
     serve({
-      createApp: ({ logger, database, version }) =>
+      createApp: ({ config, logger, database, version }) =>
         buildApp({
+          config,
           version,
           logger,
-          checkDatabase: database.check,
+          database,
           webRoot: fileURLToPath(new URL('../web', import.meta.url)),
         }),
     }),

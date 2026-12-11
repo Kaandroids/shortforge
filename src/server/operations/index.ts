@@ -23,6 +23,10 @@ export {
   type SettingValue,
 } from './settings.js';
 export { createLogger, getLogger, setLogger, type Logger } from './logger.js';
+export { audit, AUDIT_FIELDS, type AuditActor } from './audit.js';
+export { addressKey, createTrustCheck, normaliseAddress } from './http/address.js';
+export { createFrameworkErrors } from './http/errors.js';
+export { registerOperationsHttp, type OperationsHttpOptions } from './http/register.js';
 export { serve, type ServeOptions } from './startup.js';
 export { t } from '../../shared/strings.js';
 export { readVersion } from './version.js';
