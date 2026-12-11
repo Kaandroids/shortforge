@@ -46,6 +46,11 @@ export async function registerApi(app: FastifyInstance, options: ApiOptions): Pr
       await registerCors(scope, options.config.corsOrigins);
       const limiters = await createLimiters(scope);
       scope.decorateRequest('auth', null);
+      // Every answer of the API, errors and 404 included, is for one caller and not to be reused.
+      scope.addHook('onRequest', (_request, reply, done) => {
+        void reply.header('Cache-Control', 'no-store');
+        done();
+      });
       scope.addHook('onRequest', limiters.address);
       // Before authentication, which runs in the routes' `preValidation`.
       scope.addHook('onRequest', refuseCredentialsInUrl);

@@ -106,8 +106,27 @@ describe('the OpenAPI document', () => {
     expect(Object.keys(create?.responses ?? {})).toEqual(
       expect.arrayContaining(['201', '4XX', '5XX']),
     );
-    const problem = create?.responses['4XX']?.content?.['application/json']?.schema;
+    const problem = create?.responses['4XX']?.content?.['application/problem+json']?.schema;
     expect(JSON.stringify(problem)).toContain('#/components/schemas/Problem');
+  });
+
+  it('lists every error response as application/problem+json with the Problem schema', async () => {
+    const { document } = await fetchDocument();
+    let seen = 0;
+    for (const operations of Object.values(document.paths)) {
+      for (const operation of Object.values(operations)) {
+        for (const [status, response] of Object.entries(operation.responses)) {
+          if (!/^[45]/.test(status)) continue;
+          seen += 1;
+          expect(Object.keys(response.content ?? {})).toEqual(['application/problem+json']);
+          expect(JSON.stringify(response.content?.['application/problem+json']?.schema)).toContain(
+            '#/components/schemas/Problem',
+          );
+        }
+      }
+    }
+    expect(seen).toBeGreaterThan(0);
+    expect(Object.keys(document.paths['/conflict']?.['get']?.responses ?? {})).toContain('409');
   });
 
   it('marks public routes with no security and shows no request body for a body-less DELETE', async () => {

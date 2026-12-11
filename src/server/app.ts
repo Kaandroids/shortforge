@@ -38,6 +38,15 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       disableRequestLogging: true,
       requestIdLogLabel: 'requestId',
     }),
+    // A slow client cannot hold a connection open for long. These limits are the application's
+    // own and independent of Caddy's `read_body`.
+    requestTimeout: 30_000,
+    connectionTimeout: 60_000,
+    // Longer than the idle timeout of any proxy in front (Caddy keeps connections for 60 s), so
+    // that the proxy, not the application, closes an idle connection; the other order makes a
+    // proxy reuse a connection that has just been closed, and a POST fails with a 502.
+    keepAliveTimeout: 75_000,
+    http: { headersTimeout: 30_000 },
     genReqId: () => randomUUID(),
     requestIdHeader: false,
     trustProxy: config.trustProxy.length === 0 ? false : [...config.trustProxy],

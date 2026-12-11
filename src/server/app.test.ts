@@ -497,6 +497,14 @@ describe('bad URLs', () => {
     expect(lines[0]).toMatchObject({ msg: 'request', requestId: id, route: null, status: 400 });
   });
 
+  it('sends no-store with the answer to a bad URL under /api/ and not elsewhere', async () => {
+    const { app } = await build();
+    const api = await app.inject({ method: 'GET', url: '/api/v1/%zz' });
+    expect(api.headers['cache-control']).toBe('no-store');
+    const page = await app.inject({ method: 'GET', url: '/%zz' });
+    expect(page.headers['cache-control']).toBeUndefined();
+  });
+
   it('gives /admin/%zz the admin policy', async () => {
     const { app } = await build();
     const response = await app.inject({ method: 'GET', url: '/admin/%zz' });
@@ -549,5 +557,45 @@ describe('request log', () => {
     await app.inject({ method: 'GET', url: '/unmatched' });
     const routes = lines.filter((line) => line['msg'] === 'request').map((line) => line['route']);
     expect(routes).toEqual(['/things/:id', null]);
+  });
+});
+
+describe('host independence', () => {
+  it('ignores Host and the forwarded host and protocol', async () => {
+    const { app } = await build();
+    const headers = {
+      host: 'evil.example',
+      'x-forwarded-host': 'evil.example',
+      'x-forwarded-proto': 'http',
+    };
+    for (const url of ['/', '/admin', '/api/v1/openapi.json', '/healthz', '/api/v1/nothing']) {
+      const response = await app.inject({ method: 'GET', url, headers });
+      if (url === '/') {
+        expect(response.statusCode).toBe(302);
+        expect(response.headers['location']).toBe('/admin');
+      } else if (url === '/api/v1/nothing') {
+        expect(response.statusCode).toBe(404);
+      } else {
+        expect(response.statusCode).toBe(200);
+      }
+      if (url === '/api/v1/openapi.json') {
+        const servers = response.json<{ servers: { url: string }[] }>().servers;
+        expect(servers[0]?.url).toBe(`${testConfig().publicUrl}/api/v1`);
+      }
+      expect(JSON.stringify(response.headers)).not.toContain('evil.example');
+      expect(response.body).not.toContain('evil.example');
+    }
+  });
+});
+
+describe('server options', () => {
+  it('limits how long a request and a connection may take', async () => {
+    const { app } = await build();
+    await app.ready();
+    expect(app.server.requestTimeout).toBe(30_000);
+    expect(app.server.headersTimeout).toBe(30_000);
+    expect(app.server.keepAliveTimeout).toBe(75_000);
+    expect(app.server.timeout).toBe(60_000);
+    expect(app.server.headersTimeout).toBeLessThanOrEqual(app.server.requestTimeout);
   });
 });

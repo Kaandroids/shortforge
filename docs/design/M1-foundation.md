@@ -404,6 +404,14 @@ export const AUDIT_FIELDS = [
 
 Every other answer goes through `onSend`. Route code must not use `reply.hijack()` or write to `reply.raw` (lint rule above). `buildApp` sets Fastify's constructor option `frameworkErrors` so that its bad-URL and constraint errors (`FST_ERR_BAD_URL`, `FST_ERR_ASYNC_CONSTRAINT`) never get Fastify's raw answer, which echoes the path. Fastify builds the request and reply for these errors on a separate context that may not carry the root error handler or the root `onSend` and `onResponse` hooks, so `frameworkErrors` does not rely on `reply.send(error)` being routed: it calls the catch-all's responder directly (the same function the root error handler uses, choosing the Problem or HTML form by path), applies the request-id and security headers through the same function the `onSend` hooks use, and writes the request log line itself. The `/%zz` and `/api/v1/%zz` tests assert the status, the form, `X-Request-Id`, the CSP header and one request log line.
 
+### Timeouts
+
+`buildApp` sets `requestTimeout: 30_000`, `headersTimeout: 30_000` (never above the request timeout), `connectionTimeout: 60_000` and `keepAliveTimeout: 75_000`. These limits are the application's own; Caddy's `read_body 30s` is independent of them.
+
+**Rule: the proxy's idle timeout towards the application is shorter than the application's `keepAliveTimeout`.** Otherwise the proxy reuses a connection that the application has just closed, and a POST fails with a 502. The `Caddyfile` sets `keepalive 60s` on the upstream transport; for another proxy, nginx `keepalive_timeout` and the 60 s default of an AWS load balancer fit.
+
+Caddy's access log is off. The `Caddyfile`'s global `log` filters Caddy's own lines (errors, TLS): client addresses are masked to IPv4 /16 and IPv6 /32 (`request>remote_ip`, `request>client_ip`, `remote_ip`, `remote`), the query is cut from `request>uri` and `request>headers` is deleted. `debug` must stay off, because it writes raw addresses into message text, and a site-level `log` block must repeat the same `format filter`. CI runs the shipped Caddyfile against the pinned image with no upstream and checks that the 502 error line holds the path only.
+
 ### Client address (`operations/http/address.ts`)
 
 ```ts
@@ -510,7 +518,7 @@ In M1, `cli.ts` passes `authenticate: denyAll`, so every authenticated route ans
 1. `setValidatorCompiler(validatorCompiler)` and `setSerializerCompiler(serializerCompiler)` from `fastify-type-provider-zod`. The content-type parsers are reduced to `application/json` only (`removeAllContentTypeParsers()`, then JSON again), so `text/plain` and every other type get 415.
 2. The CORS plugin (issue 6), only when `config.corsOrigins` is not empty. It answers preflights in its own `onRequest`, before `limitAddress`, so preflights are not rate limited; they are cheap and carry no credentials. `strictPreflight` is `false`: with `true`, an `OPTIONS` of a listed origin without `Access-Control-Request-Method` would get a plain-text 400; with `false` it gets the 204 preflight answer. An `OPTIONS` without a listed origin falls through to the 404/405 handler and gets a Problem.
 3. `await scope.register(rateLimit, { global: false })` (`@fastify/rate-limit`), which provides the `createRateLimit` decorator the limiters below are built from (issue 6); then `decorateRequest('auth', null)`.
-4. `onRequest`: `limitAddress`, the cheap per-address limit on the whole scope (issue 6).
+4. `onRequest`: sets `Cache-Control: no-store` on every answer of the scope (success, Problem and 404); then `limitAddress`, the cheap per-address limit on the whole scope (issue 6).
 5. `onRequest`: the credential refusal (issue 7).
 6. `onRequest`: `refuseBodyOnRead` (`no-body.ts`): a `GET` or `HEAD` request with `Content-Length` greater than 0 or any `Transfer-Encoding` header is refused with 400 `validation`, `errors: [{ field: 'body', message: 'A body is not accepted here' }]`. Fastify does not parse bodies on these methods, so without this hook the body would be ignored silently.
 7. `@fastify/swagger` (issue 6), and an `onRoute` hook (`not-found.ts`) that records `{ method, url }` of every route of the scope except the CORS `OPTIONS *` route.
@@ -526,7 +534,7 @@ In M1, `cli.ts` passes `authenticate: denyAll`, so every authenticated route ans
 - after all features have registered, `verifyRoutes` checks every route, public ones too: the `preValidation` of a public route starts with its recorded limiters, that of any other route with `identify`, its limiters and `requireAuth`, and neither has `onRequest` or `preParsing`;
 - it sets `schema.querystring` to `z.strictObject({})` when absent;
 - it sets `bodyLimit: 65536`;
-- it adds `'4xx'` and `'5xx'` responses of `problemSchema` when not named, sets `schema.tags` to `[feature.name]`, and sets `schema.security = []` for public routes;
+- it adds `'4xx'` and `'5xx'` responses of `problemSchema` under the content type `application/problem+json` when not named (the document lists errors under that type only), sets `schema.tags` to `[feature.name]`, and sets `schema.security = []` for public routes;
 - it prepends route-level `preValidation` hooks, in this order: for `auth: 'required'`: `identify` (calls `authenticate`, sets `request.auth`, or remembers the 401), then `limitCaller`, then the route's own limiters if any, then `requireAuth` (throws the remembered 401); for `auth: 'none'`: `limitPublic`, then the route's own limiters if any. Last, for a `POST`, `PUT`, `PATCH` or `DELETE` route without `schema.body`: `refuseBody`, which throws 400 `validation` with `errors: [{ field: 'body', message: 'A body is not accepted here' }]` unless `request.body === undefined`. "No body allowed" is this check, not a `schema.body`, so the OpenAPI document shows no request body for these routes.
 
 ```ts

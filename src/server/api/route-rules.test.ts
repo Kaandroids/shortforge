@@ -51,6 +51,14 @@ describe('route rules', () => {
     expect(await registrationError('get', '/x', { schema })).toMatch(/2xx/);
   });
 
+  it('refuses a named error response in another content type', async () => {
+    const schema = {
+      summary: 'S',
+      response: { ...ok, 404: { content: { 'application/json': { schema: z.object({}) } } } },
+    };
+    expect(await registrationError('get', '/x', { schema })).toMatch(/problem\+json/);
+  });
+
   it('refuses a body schema that is not strict', async () => {
     const schema = { summary: 'S', response: ok, body: z.object({ a: z.string() }) };
     expect(await registrationError('post', '/x', { schema })).toMatch(/strictObject/);
