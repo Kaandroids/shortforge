@@ -211,7 +211,12 @@ describe.skipIf(skipWithoutDatabase)('runMigrations against PostgreSQL', () => {
     );
     expect((count.rows[0] as { name: string | null }).name).toBeNull();
     const logged = lines.find((line) => line['msg'] === 'migration failed');
-    expect(logged).toMatchObject({ migration: '0001_broken', code: '42P01' });
+    expect(logged).toMatchObject({
+      migration: '0001_broken',
+      err: { type: 'DatabaseError', code: '42P01' },
+    });
+    expect((logged?.['err'] as { stack?: string }).stack).toContain('    at ');
+    expect(logged?.['err']).not.toHaveProperty('message');
     expect(JSON.stringify(lines)).not.toContain('no_such_table_probe');
   });
 

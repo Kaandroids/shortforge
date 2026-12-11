@@ -6,7 +6,7 @@ Shortforge is an unofficial rewrite of [YOURLS](https://yourls.org) in TypeScrip
 
 ## Status
 
-Under construction. Only the project skeleton exists: a health endpoint and an empty admin start page. There are no releases yet.
+Under construction. Only the foundation exists: configuration, migrations, logging, security headers, a health endpoint and an empty admin start page. There are no releases yet.
 
 ## Quick start with Compose
 
@@ -25,7 +25,7 @@ docker compose pull
 docker compose up -d
 ```
 
-Set `SHORTFORGE_VERSION` in `.env` to run a specific release (the default is `latest`). The application listens on <http://127.0.0.1:3000>, on this machine only; PostgreSQL is not published. `/admin` is the admin app and `GET /healthz` reports the version and the database state.
+Set `SHORTFORGE_VERSION` in `.env` to run a specific release (the default is `latest`). The application listens on <http://127.0.0.1:3000>, on this machine only; PostgreSQL is not published. `/admin` is the admin app and `GET /healthz` reports the version, the database state and the client address as the application sees it.
 
 To serve a domain with automatic TLS, set `SHORTFORGE_DOMAIN` in `.env`, point the domain at your machine and add the Caddy override. Only Caddy listens publicly, on ports 80 and 443:
 
@@ -34,6 +34,23 @@ docker compose -f compose.yaml -f compose.caddy.yaml up -d
 ```
 
 Back up the database with `docker compose exec db pg_dump -U shortforge shortforge > backup.sql` (use your `POSTGRES_USER` and `POSTGRES_DB`).
+
+## Running behind a proxy
+
+The application learns a visitor's address from the `X-Forwarded-For` header, but only when the connection comes from a proxy listed in `TRUST_PROXY`. The address is used for rate limits and is never stored or logged.
+
+- **With the Caddy override** (`compose.caddy.yaml`), Caddy has the fixed address `10.213.0.2` on its own `proxy` network, and the override sets `TRUST_PROXY=10.213.0.2`. Caddy is the only proxy the application trusts. Host processes reach the application from the bridge gateway `10.213.0.1`, which is not trusted, so they cannot pretend to be someone else. If `10.213.0.0/29` collides with a network of yours, change the subnet, the address and `TRUST_PROXY` together.
+- **With another proxy**, set `TRUST_PROXY` to that proxy's address or range, as narrow as you can. The default (`10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fc00::/7`) trusts every private network, which suits a setup where only your proxy can reach the application and nothing else does. `none` trusts no proxy, and the wildcards `*` and `true` are refused.
+- **Check it.** `GET /healthz` shows the address the application resolved for your request, and whether it came through a trusted proxy:
+
+  ```sh
+  curl -s https://links.example.com/healthz
+  # {"status":"ok","version":"...","database":"ok","clientAddress":"203.0.113.7","viaTrustedProxy":true}
+  ```
+
+  `clientAddress` should be your own public address and `viaTrustedProxy` should be `true`. If you see the proxy's address instead, `TRUST_PROXY` does not include the proxy, and every visitor shares one rate limit counter. If `viaTrustedProxy` is `false` while a proxy is in front, the proxy is not sending `X-Forwarded-For` or is not trusted.
+
+- **Do not trust more than you need.** A wide `TRUST_PROXY` lets anyone who can reach the application through a trusted range send a made-up `X-Forwarded-For` and choose the address that is counted: they can dodge the rate limits or use up someone else's. Never publish the application's own port on a public interface while a wide range is trusted; the Compose files publish it on `127.0.0.1` only.
 
 ## Development
 

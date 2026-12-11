@@ -28,10 +28,11 @@ const poolSize = 10;
 
 export function createDatabase(url: string): Database {
   const pool = new pg.Pool({ connectionString: url, max: poolSize, connectionTimeoutMillis: 2000 });
-  // An idle client error must not crash the process; only its code is logged.
+  // An idle client error must not crash the process; it is logged through the `err` serializer,
+  // which keeps its class, code and stack and never its message.
   pool.on('error', (err: Error) => {
     try {
-      getLogger().warn({ code: errorCode(err) }, 'database connection error');
+      getLogger().warn({ err }, t('database.connectionError'));
     } catch {
       // No logger yet: nothing to report to.
     }
@@ -45,7 +46,11 @@ export function createDatabase(url: string): Database {
         timer = setTimeout(() => reject(new DatabaseTimeoutError()), timeoutMs);
       });
       try {
-        await Promise.race([pool.query('SELECT 1'), timeout]);
+        // `query_timeout` also releases the pool client when the database stops answering.
+        await Promise.race([
+          pool.query({ text: 'SELECT 1', query_timeout: timeoutMs } as pg.QueryConfig),
+          timeout,
+        ]);
       } finally {
         clearTimeout(timer);
       }

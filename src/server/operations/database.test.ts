@@ -140,3 +140,27 @@ describe('getDb', () => {
     expect(typeof setDb).toBe('function');
   });
 });
+
+describe('pool errors', () => {
+  it('logs an idle client error through the err serializer: class, code and stack, no message', async () => {
+    const { captureLogger } = await import('../test/capture-logger.js');
+    const { setLogger } = await import('./logger.js');
+    const { createDatabase } = await import('./database.js');
+    const { logger, lines } = captureLogger();
+    setLogger(logger);
+    const database = createDatabase('postgres://127.0.0.1:1/unused');
+    const failure = Object.assign(new Error('terminating connection leak-probe'), {
+      severity: 'FATAL',
+      code: '57P01',
+    });
+    database.pool.emit('error', failure);
+    await database.close();
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toMatchObject({
+      level: 40,
+      msg: 'database connection error',
+      err: { type: 'Error', code: '57P01' },
+    });
+    expect(JSON.stringify(lines)).not.toContain('leak-probe');
+  });
+});
