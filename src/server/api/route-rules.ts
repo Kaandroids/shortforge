@@ -68,6 +68,9 @@ const FORBIDDEN_SCOPE_CALLS = [
   'setNotFoundHandler',
 ] as const;
 
+/** The only keys a route may set in `config`. */
+const CONFIG_KEYS: readonly string[] = ['auth', 'limit'];
+
 const bodyMethods = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
 function isStrictObject(schema: unknown): boolean {
@@ -137,9 +140,17 @@ export function routeRules(feature: string, context: RouteContext) {
     if (auth !== 'required' && auth !== 'none') {
       throw new Error(`${where}: config.auth must be 'required' or 'none'`);
     }
-    // First: the rate-limit plugin's own route hook has already added a hook to such a route.
-    if ((config as { rateLimit?: unknown }).rateLimit !== undefined) {
-      throw new Error(`${where}: use config.limit, not config.rateLimit`);
+    // First: the rate-limit plugin's own route hook has already added a hook to such a route, and
+    // the CORS plugin merges `config.cors` over its own options.
+    for (const key of Object.keys(config)) {
+      if (key === 'rateLimit') {
+        throw new Error(`${where}: use config.limit, not config.rateLimit`);
+      }
+      if (!CONFIG_KEYS.includes(key)) {
+        throw new Error(
+          `${where}: config.${key} is not allowed; a route may set only auth and limit`,
+        );
+      }
     }
     for (const hook of FORBIDDEN_HOOKS) {
       if ((routeOptions as unknown as Record<string, unknown>)[hook] !== undefined) {
@@ -191,7 +202,7 @@ export function routeRules(feature: string, context: RouteContext) {
     context.checked?.push({
       where,
       auth,
-      methods,
+      methods: [...methods],
       path,
       options: routeOptions,
       identify,
@@ -202,25 +213,30 @@ export function routeRules(feature: string, context: RouteContext) {
 }
 
 /**
- * The final check, after every feature has registered: a route is skipped only when `routeRules`
- * recorded `auth: 'none'` for it and its `METHOD path` is public. Every other route still starts
- * its `preValidation` with `identify`, its limiters and `requireAuth`, and has no hook that runs
- * before them.
+ * The final check, after every feature has registered. A public route (`routeRules` recorded
+ * `auth: 'none'` and its `METHOD path` is public) must start its `preValidation` with its
+ * limiters; every other route with `identify`, its limiters and `requireAuth`. No route has a
+ * hook that runs before them.
  */
 export function verifyRoutes(routes: readonly CheckedRoute[]): void {
   for (const { where, auth, methods, path, options, identify, requireAuth, limiters } of routes) {
-    const public_ = methods.every((method) =>
-      (PUBLIC_ROUTES as readonly string[]).includes(
-        `${method === 'HEAD' ? 'GET' : method} ${path}`,
-      ),
-    );
-    if (auth === 'none' && public_) continue;
+    const public_ =
+      auth === 'none' &&
+      methods.every((method) =>
+        (PUBLIC_ROUTES as readonly string[]).includes(
+          `${method === 'HEAD' ? 'GET' : method} ${path}`,
+        ),
+      );
     const record = options as unknown as Record<string, unknown>;
     const pre = record['preValidation'];
-    const expected = [identify, ...limiters, requireAuth];
+    const expected = public_ ? [...limiters] : [identify, ...limiters, requireAuth];
     const first = Array.isArray(pre) ? (pre as unknown[]).slice(0, expected.length) : [];
     if (first.length !== expected.length || expected.some((hook, index) => first[index] !== hook)) {
-      throw new Error(`${where}: authentication is not the first preValidation step`);
+      throw new Error(
+        public_
+          ? `${where}: the rate limits are not the first preValidation step`
+          : `${where}: authentication is not the first preValidation step`,
+      );
     }
     for (const hook of ['onRequest', 'preParsing']) {
       if (record[hook] !== undefined) {

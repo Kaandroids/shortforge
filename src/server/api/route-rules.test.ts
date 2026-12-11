@@ -67,6 +67,19 @@ describe('route rules', () => {
     );
   });
 
+  it('refuses config.cors', async () => {
+    const error = await registrationError('get', '/x', {
+      config: { cors: { origin: true, credentials: true } },
+    });
+    expect(error).toMatch(/config\.cors is not allowed/);
+  });
+
+  it('refuses an unknown config key', async () => {
+    expect(await registrationError('get', '/x', { config: { other: 1 } })).toMatch(
+      /config\.other is not allowed/,
+    );
+  });
+
   it.each(['/things/:id(\\d+)', '/things/:a-:b', '/things/file.:ext'])(
     'refuses the path %s',
     async (url) => {
@@ -236,7 +249,7 @@ describe('route rules', () => {
       }).toThrow(/may not set/);
     });
 
-    it('does not check a route recorded as public and listed', () => {
+    it('accepts a route recorded as public and listed that starts with its limiters', () => {
       expect(() => {
         verifyRoutes([
           route(
@@ -245,6 +258,28 @@ describe('route rules', () => {
           ),
         ]);
       }).not.toThrow();
+    });
+
+    it('fails a public route whose limiter was removed after registration', () => {
+      expect(() => {
+        verifyRoutes([
+          route(
+            { preValidation: [] },
+            { auth: 'none', methods: ['GET', 'HEAD'], path: '/site', limiters: [limiter] },
+          ),
+        ]);
+      }).toThrow(/first preValidation/);
+    });
+
+    it('fails a public route that gained an onRequest hook', () => {
+      expect(() => {
+        verifyRoutes([
+          route(
+            { preValidation: [limiter], onRequest: [() => undefined] },
+            { auth: 'none', methods: ['GET', 'HEAD'], path: '/site', limiters: [limiter] },
+          ),
+        ]);
+      }).toThrow(/may not set onRequest/);
     });
 
     it('uses the recorded auth, not the one in the options now', () => {
