@@ -78,6 +78,9 @@ function isStrictObject(schema: unknown): boolean {
   return schema instanceof z.ZodObject && schema.def.catchall instanceof z.ZodNever;
 }
 
+/** Errors are sent as `application/problem+json`, and the document says so. */
+const problemResponse = { content: { 'application/problem+json': { schema: problemSchema } } };
+
 function hasSuccessResponse(response: unknown): boolean {
   if (typeof response !== 'object' || response === null) return false;
   return Object.keys(response).some((key) => /^2(\d\d|xx)$/i.test(key));
@@ -191,8 +194,8 @@ export function routeRules(feature: string, context: RouteContext) {
 
     schema['querystring'] ??= z.strictObject({});
     const response = schema['response'] as Record<string, unknown>;
-    response['4xx'] ??= problemSchema;
-    response['5xx'] ??= problemSchema;
+    response['4xx'] ??= problemResponse;
+    response['5xx'] ??= problemResponse;
     schema['tags'] = [feature];
     if (auth === 'none') schema['security'] = [];
     routeOptions.bodyLimit = BODY_LIMIT;
