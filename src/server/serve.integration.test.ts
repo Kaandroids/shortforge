@@ -1,14 +1,11 @@
 import { spawn, type ChildProcess } from 'node:child_process';
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { createTestDatabase, skipWithoutDatabase, type TestDatabase } from './test/database.js';
 
 // Runs the production `serve` in a child process (src/server/test/serve-fixture.ts) on a free
-// port. The database is never reached: the pool connects only when a query runs.
-const baseEnv = {
-  PATH: process.env['PATH'] ?? '',
-  PUBLIC_URL: 'http://localhost:3000',
-  DATABASE_URL: 'postgres://127.0.0.1:1/shortforge',
-  LOG_LEVEL: 'info',
-};
+// port, against a database of its own that startup migrates.
+let testDb: TestDatabase;
+let baseEnv: Record<string, string>;
 
 interface Child {
   process: ChildProcess;
@@ -51,7 +48,21 @@ async function listening(child: Child): Promise<number> {
   throw new Error(`the server did not start: ${child.stdout()} ${child.stderr()}`);
 }
 
-describe('shortforge serve, started and stopped', () => {
+describe.skipIf(skipWithoutDatabase)('shortforge serve, started and stopped', () => {
+  beforeAll(async () => {
+    testDb = await createTestDatabase();
+    baseEnv = {
+      PATH: process.env['PATH'] ?? '',
+      PUBLIC_URL: 'http://localhost:3000',
+      DATABASE_URL: testDb.url,
+      LOG_LEVEL: 'info',
+    };
+  });
+
+  afterAll(async () => {
+    await testDb.drop();
+  });
+
   it('answers, then on SIGTERM refuses new connections, finishes a request in flight and exits 0', async () => {
     const child = start(baseEnv);
     const port = await listening(child);
@@ -129,5 +140,78 @@ describe('shortforge serve, started and stopped', () => {
     expect(output).not.toContain(secret);
     expect(output).not.toContain('listening');
     expect(child.stdout()).toBe('');
+  }, 30_000);
+
+  it('applies the migrations at startup and logs each file with its duration', async () => {
+    const own = await createTestDatabase();
+    try {
+      const child = start({ ...baseEnv, DATABASE_URL: own.url });
+      await listening(child);
+      child.process.kill('SIGTERM');
+      await child.exited;
+      const line = child
+        .stdout()
+        .split('\n')
+        .find((text) => text.includes('migration applied'));
+      expect(JSON.parse(line ?? '{}')).toMatchObject({ level: 30, migration: '0000_settings' });
+      const rows = await own.database.pool.query('SELECT 1 FROM settings');
+      expect(rows.rowCount).toBe(0);
+    } finally {
+      await own.drop();
+    }
+  }, 30_000);
+
+  it('stops before listening, naming the key, when settings hold an unknown key', async () => {
+    const own = await createTestDatabase();
+    try {
+      const first = start({ ...baseEnv, DATABASE_URL: own.url });
+      await listening(first);
+      first.process.kill('SIGTERM');
+      await first.exited;
+      await own.database.pool.query(
+        `INSERT INTO settings (key, value) VALUES ('mystery', '"x"'::jsonb)`,
+      );
+      const child = start({ ...baseEnv, DATABASE_URL: own.url });
+      const exit = await child.exited;
+      expect(exit.code).toBe(1);
+      expect(child.stdout()).toContain('Setting \\"mystery\\" is not known to this version.');
+      expect(child.stdout()).not.toContain('listening');
+    } finally {
+      await own.drop();
+    }
+  }, 40_000);
+
+  it('stops before listening with the newer-image message when the database knows more', async () => {
+    const own = await createTestDatabase();
+    try {
+      const first = start({ ...baseEnv, DATABASE_URL: own.url });
+      await listening(first);
+      first.process.kill('SIGTERM');
+      await first.exited;
+      await own.database.pool.query(
+        `INSERT INTO drizzle.__drizzle_migrations (hash, created_at) VALUES ('x', 4102444800000)`,
+      );
+      const child = start({ ...baseEnv, DATABASE_URL: own.url });
+      const exit = await child.exited;
+      expect(exit.code).toBe(1);
+      expect(child.stdout()).toContain('run the newer image');
+      expect(child.stdout()).not.toContain('listening');
+    } finally {
+      await own.drop();
+    }
+  }, 40_000);
+
+  it('exits 143 within a second of SIGTERM while waiting for an unreachable database', async () => {
+    const secret = 'unreachable-secret-probe';
+    const url = ['postgres', '://', 'u', ':', secret, '@', '127.0.0.1:1/none'].join('');
+    const child = start({ ...baseEnv, DATABASE_URL: url });
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    expect(child.stdout()).toContain('database not reachable (attempt 1 of 10)');
+    child.process.kill('SIGTERM');
+    const exit = await child.exited;
+    expect(exit.code).toBe(143);
+    expect(exit.after).toBeLessThan(1000);
+    expect(child.stdout()).not.toContain(secret);
+    expect(child.stdout()).not.toContain('attempt 3 of 10');
   }, 30_000);
 });

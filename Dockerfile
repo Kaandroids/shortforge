@@ -28,6 +28,7 @@ ENV TZ=UTC
 WORKDIR /app
 COPY --from=prod-deps /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
+COPY drizzle ./drizzle
 COPY package.json ./
 COPY --chmod=0755 bin/shortforge /usr/local/bin/shortforge
 USER node

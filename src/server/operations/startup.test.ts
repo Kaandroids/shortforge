@@ -2,6 +2,20 @@ import type { FastifyInstance } from 'fastify';
 import { describe, expect, it, vi } from 'vitest';
 import { runStartup, serve, startupOrder, StartupAborted, type StartupSteps } from './startup.js';
 
+// The shutdown test needs no database: the steps that would reach one are replaced.
+vi.mock('./database.js', () => ({
+  createDatabase: () => ({
+    pool: {},
+    db: {},
+    check: () => Promise.resolve(),
+    close: () => Promise.resolve(),
+  }),
+  setDb: () => undefined,
+  connectWithRetry: () => Promise.resolve(),
+}));
+vi.mock('./migrations.js', () => ({ runMigrations: () => Promise.resolve({ applied: [] }) }));
+vi.mock('./settings.js', () => ({ validateAllSettings: () => Promise.resolve() }));
+
 function fakeSteps(calls: string[], onStep?: (name: string) => void): StartupSteps {
   return Object.fromEntries(
     startupOrder.map((name) => [
