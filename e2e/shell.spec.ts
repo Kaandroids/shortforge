@@ -1,20 +1,10 @@
 import AxeBuilder from '@axe-core/playwright';
 import { randomBytes } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
+import { adminUsername } from './admin.js';
+import { adminStorageState } from './session.js';
 
 const WCAG = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
-
-const me = {
-  id: '3f0c7d3e-5b0a-4a52-9a41-0e6a3f6e8a11',
-  username: 'alice',
-  createdAt: '2026-11-01T10:00:00.000Z',
-  lastLoginAt: null,
-};
-
-/** Answers `GET /api/v1/me` as a signed-in user: the shell tests do not depend on a user's password. */
-async function signedInAs(page: Page): Promise<void> {
-  await page.route('**/api/v1/me', (route) => route.fulfill({ json: me }));
-}
 
 function cspViolations(page: Page): string[] {
   const problems: string[] = [];
@@ -36,7 +26,7 @@ async function expectNoViolations(page: Page): Promise<void> {
 
 // An address of its own per run, in the documentation range 2001:db8::/32, so that the failed
 // sign-in here shares no sign-in limit with other specs or earlier runs.
-const runAddress = `2001:db8:${randomBytes(2).toString('hex')}::1`;
+const runAddress = `2001:db8:4:${randomBytes(2).toString('hex')}::1`;
 test.use({ extraHTTPHeaders: { 'X-Forwarded-For': runAddress } });
 
 test.describe('signed out', () => {
@@ -62,15 +52,6 @@ test.describe('signed out', () => {
     await expect(page.getByRole('status')).toHaveCount(0);
   });
 
-  test('a wrong password shows one error and keeps the username', async ({ page }) => {
-    await page.goto('/admin/login');
-    await page.getByLabel('Username').fill('nobody');
-    await page.getByLabel('Password', { exact: true }).fill('not-a-real-password');
-    await page.getByRole('button', { name: 'Sign in' }).click();
-    await expect(page.getByRole('alert')).toHaveText('Invalid username or password');
-    await expect(page.getByLabel('Username')).toHaveValue('nobody');
-  });
-
   test('the sign-in page has no accessibility violation', async ({ page }) => {
     await page.goto('/admin/login');
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
@@ -85,24 +66,26 @@ test.describe('signed out', () => {
   });
 });
 
-test.describe('the shell, behind the redirect', () => {
+test.describe('the shell, signed in', () => {
+  // The session of the one sign-in of the run; the sign-out flow is tested in login.spec.ts, on a
+  // session of its own.
+  test.use({ storageState: adminStorageState });
+
   test('shows the layout, the navigation and the user menu', async ({ page }) => {
     const problems = cspViolations(page);
-    await signedInAs(page);
     await page.goto('/admin');
     await expect(page.getByRole('heading', { level: 1, name: 'Links' })).toBeVisible();
     const nav = page.getByRole('navigation', { name: 'Main' });
     await expect(nav.getByRole('link')).toHaveText(['Links', 'Tools']);
     await expect(nav.getByRole('link', { name: 'Links' })).toHaveAttribute('aria-current', 'page');
     await expect(page.getByRole('banner').getByRole('link', { name: 'Shortforge' })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'alice' })).toBeVisible();
+    await expect(page.getByRole('button', { name: adminUsername })).toBeVisible();
     await expect(page.getByRole('main')).toContainText('Link management is not available yet.');
     await expect(page).toHaveTitle('Links · Shortforge');
     expect(problems).toEqual([]);
   });
 
   test('moves between Links and Tools', async ({ page }) => {
-    await signedInAs(page);
     await page.goto('/admin');
     await page
       .getByRole('navigation', { name: 'Main' })
@@ -114,7 +97,6 @@ test.describe('the shell, behind the redirect', () => {
   });
 
   test('the skip link is the first stop and moves focus to the content', async ({ page }) => {
-    await signedInAs(page);
     await page.goto('/admin');
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
     await page.keyboard.press('Tab');
@@ -126,13 +108,12 @@ test.describe('the shell, behind the redirect', () => {
   });
 
   test('the user menu opens and closes with the keyboard', async ({ page }) => {
-    await signedInAs(page);
     await page.goto('/admin');
-    const button = page.getByRole('button', { name: 'alice' });
+    const button = page.getByRole('button', { name: adminUsername });
     await button.focus();
     await page.keyboard.press('Enter');
     await expect(page.getByRole('menu')).toBeVisible();
-    await expect(page.getByText('Signed in as alice')).toBeVisible();
+    await expect(page.getByText(`Signed in as ${adminUsername}`)).toBeVisible();
     await expect(page.getByRole('menuitem', { name: 'Sign out' })).toBeVisible();
     // Focus is inside the menu: the arrow keys move between its items.
     await page.keyboard.press('ArrowDown');
@@ -143,32 +124,13 @@ test.describe('the shell, behind the redirect', () => {
   });
 
   test('an unknown admin route shows "Page not found" inside the shell', async ({ page }) => {
-    await signedInAs(page);
     const response = await page.goto('/admin/no/such/page');
     expect(response?.status()).toBe(200);
     await expect(page.getByRole('heading', { level: 1, name: 'Page not found' })).toBeVisible();
     await expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible();
   });
 
-  test('Sign out sends DELETE /api/v1/session and shows the sign-in page with the notice', async ({
-    page,
-  }) => {
-    await signedInAs(page);
-    let method = '';
-    await page.route('**/api/v1/session', (route) => {
-      method = route.request().method();
-      return route.fulfill({ status: 204 });
-    });
-    await page.goto('/admin');
-    await page.getByRole('button', { name: 'alice' }).click();
-    await page.getByRole('menuitem', { name: 'Sign out' }).click();
-    await expect(page).toHaveURL(/\/admin\/login$/);
-    await expect(page.getByRole('status')).toHaveText('Logged out successfully');
-    expect(method).toBe('DELETE');
-  });
-
   test('has no accessibility violation in the light scheme', async ({ page }) => {
-    await signedInAs(page);
     await page.goto('/admin');
     await expect(page.getByRole('heading', { level: 1, name: 'Links' })).toBeVisible();
     await expectNoViolations(page);
@@ -178,7 +140,6 @@ test.describe('the shell, behind the redirect', () => {
     page,
   }) => {
     await page.emulateMedia({ colorScheme: 'dark' });
-    await signedInAs(page);
     await page.goto('/admin');
     await expect(page.getByRole('heading', { level: 1, name: 'Links' })).toBeVisible();
     await expect(page.locator('html')).toHaveAttribute('data-mantine-color-scheme', 'dark');
@@ -186,9 +147,8 @@ test.describe('the shell, behind the redirect', () => {
   });
 
   test('has no accessibility violation with the user menu open', async ({ page }) => {
-    await signedInAs(page);
     await page.goto('/admin');
-    await page.getByRole('button', { name: 'alice' }).click();
+    await page.getByRole('button', { name: adminUsername }).click();
     const menu = page.getByRole('menu');
     await expect(menu).toBeVisible();
     // Wait for the fade-in: axe would measure the contrast of half-transparent text.
@@ -200,7 +160,6 @@ test.describe('the shell, behind the redirect', () => {
     page,
   }) => {
     await page.setViewportSize({ width: 390, height: 800 });
-    await signedInAs(page);
     await page.goto('/admin');
     await page.getByRole('button', { name: 'Open navigation' }).click();
     await expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible();

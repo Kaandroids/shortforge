@@ -97,7 +97,10 @@ export function LocationProbe() {
 }
 
 /** Renders with Mantine (no transitions, no portals), a memory router and a fresh query client. */
-export function renderWithProviders(ui: ReactElement, route = '/') {
+export function renderWithProviders(
+  ui: ReactElement,
+  route: string | { pathname: string; state: unknown } = '/',
+) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const result = render(
     <MantineProvider theme={theme} cssVariablesResolver={cssVariablesResolver} env="test">

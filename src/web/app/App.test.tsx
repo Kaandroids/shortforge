@@ -1,10 +1,6 @@
-import { MantineProvider } from '@mantine/core';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from 'react-router';
 import { describe, expect, it } from 'vitest';
-import { LoginPage } from '../accounts/LoginPage.js';
 import { setMediaQueries } from '../test/setup.js';
 import {
   alice,
@@ -138,8 +134,11 @@ describe('the layout', () => {
   });
 
   it('renders the login and setup routes without the layout', async () => {
-    mockApi({ 'GET /site': json(200, site), 'GET /setup': json(200, { required: true }) });
-    for (const route of ['/login', '/setup']) {
+    for (const [route, required] of [
+      ['/login', false],
+      ['/setup', true],
+    ] as const) {
+      mockApi({ 'GET /site': json(200, site), 'GET /setup': json(200, { required }) });
       const { unmount } = renderWithProviders(<AppRoutes />, route);
       expect(await screen.findByRole('heading', { level: 1 })).toBeTruthy();
       expect(screen.getByRole('main')).toBeTruthy();
@@ -370,91 +369,6 @@ describe('sign out', () => {
     expect((await screen.findByRole('alert')).textContent).toBe('Signing out failed. Try again.');
     expect(location().path).toBe('/');
     expect(screen.getByRole('banner')).toBeTruthy();
-  });
-});
-
-describe('the login placeholder', () => {
-  it('shows the heading with the site name, the notices and a plain form', async () => {
-    mockApi({ 'GET /site': json(200, site) });
-    renderWithProviders(<AppRoutes />, '/login');
-    expect(await screen.findByRole('heading', { level: 1, name: 'My links' })).toBeTruthy();
-    expect(screen.getByText('Sign in to the admin area')).toBeTruthy();
-    expect(screen.getByLabelText('Username')).toBeTruthy();
-    expect(screen.getByLabelText('Password')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Sign in' })).toBeTruthy();
-    expect(screen.queryByRole('status')).toBeNull();
-    expect(document.title).toBe('Sign in · My links');
-  });
-
-  it('signs in and returns to the requested route', async () => {
-    const calls = mockApi({
-      ...signedIn,
-      'POST /session': json(201, { id: alice.id, username: 'alice' }),
-    });
-    const user = userEvent.setup();
-    renderWithProviders(<AppRoutes />, '/login?next=%2Ftools');
-    await user.type(await screen.findByLabelText('Username'), 'alice');
-    await user.type(screen.getByLabelText('Password'), 'correct horse battery');
-    await user.click(screen.getByRole('button', { name: 'Sign in' }));
-    expect(await screen.findByRole('heading', { level: 1, name: 'Tools' })).toBeTruthy();
-    expect(location().path).toBe('/tools');
-    expect(calls.find((call) => call.method === 'POST')?.body).toEqual({
-      username: 'alice',
-      password: 'correct horse battery',
-    });
-  });
-
-  it.each([
-    ['an address on another site', '//evil.example/x'],
-    ['an address with a scheme', 'https://evil.example'],
-    ['a backslash', '/\\evil.example'],
-    ['a control character', '/a%0Ab'],
-    ['the login route', '/login'],
-  ])('returns to the start page for %s', async (_name, next) => {
-    mockApi({
-      ...signedIn,
-      'POST /session': json(201, { id: alice.id, username: 'alice' }),
-    });
-    const user = userEvent.setup();
-    renderWithProviders(<AppRoutes />, `/login?next=${encodeURIComponent(next)}`);
-    await user.type(await screen.findByLabelText('Username'), 'alice');
-    await user.type(screen.getByLabelText('Password'), 'correct horse battery');
-    await user.click(screen.getByRole('button', { name: 'Sign in' }));
-    expect(await screen.findByRole('heading', { level: 1, name: 'Links' })).toBeTruthy();
-    expect(location().path).toBe('/');
-  });
-
-  it('shows one error for a wrong password, keeps the username and does not redirect', async () => {
-    mockApi({
-      'GET /site': json(200, site),
-      'POST /session': problem(401, 'unauthenticated', 'Invalid username or password'),
-    });
-    const user = userEvent.setup();
-    renderWithProviders(<AppRoutes />, '/login?next=%2Ftools');
-    await user.type(await screen.findByLabelText('Username'), 'alice');
-    await user.type(screen.getByLabelText('Password'), 'wrong');
-    await user.click(screen.getByRole('button', { name: 'Sign in' }));
-    expect((await screen.findByRole('alert')).textContent).toBe('Invalid username or password');
-    expect(screen.getByLabelText<HTMLInputElement>('Username').value).toBe('alice');
-    expect(location().path).toBe('/login?next=%2Ftools');
-  });
-
-  it.each([
-    ['loggedOut', 'Logged out successfully'],
-    ['setupDone', 'Setup complete. Sign in.'],
-    ['sessionEnded', 'Your session has ended. Sign in again.'],
-  ])('shows the notice %s', async (notice, text) => {
-    mockApi({ 'GET /site': json(200, site) });
-    render(
-      <MantineProvider env="test">
-        <QueryClientProvider client={new QueryClient()}>
-          <MemoryRouter initialEntries={[{ pathname: '/login', state: { notice } }]}>
-            <LoginPage />
-          </MemoryRouter>
-        </QueryClientProvider>
-      </MantineProvider>,
-    );
-    expect((await screen.findByRole('status')).textContent).toBe(text);
   });
 });
 

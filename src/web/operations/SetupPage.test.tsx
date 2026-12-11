@@ -80,9 +80,15 @@ describe('the setup screen', () => {
   });
 
   it('sends the form, then shows sign-in with the notice', async () => {
+    let done = false;
     const calls = mockApi({
       ...open,
-      'POST /setup': json(201, { username: 'alice' }),
+      // Once the first user exists, the sign-in screen finds setup closed.
+      'GET /setup': () => json(200, { required: !done }),
+      'POST /setup': () => {
+        done = true;
+        return json(201, { username: 'alice' });
+      },
     });
     const user = userEvent.setup();
     renderWithProviders(<AppRoutes />, '/setup');
@@ -92,7 +98,7 @@ describe('the setup screen', () => {
     await waitFor(() => {
       expect(location().path).toBe('/login');
     });
-    expect(location().state).toEqual({ notice: 'setupDone' });
+    expect(await screen.findByText('Setup complete. Sign in.')).toBeTruthy();
     expect(posts(calls)[0]?.body).toEqual({
       token: 'the-token',
       siteName: 'My links',

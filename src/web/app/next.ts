@@ -28,7 +28,10 @@ export function safeNext(next: string | null | undefined): string {
 
 export type LoginNotice = 'loggedOut' | 'setupDone' | 'sessionEnded';
 
-/** The router state that carries a notice to the login route, so that a reload does not repeat it. */
+/**
+ * The router state that carries a notice to the login route. The login screen keeps the notice
+ * and removes it from the history entry once read, so that a reload does not repeat it.
+ */
 export interface LoginState {
   notice?: LoginNotice;
 }
