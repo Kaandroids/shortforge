@@ -42,7 +42,7 @@ export default defineConfig({
       name: 'about',
       testMatch: 'about.spec.ts',
       dependencies: ['chromium'],
-      use: { ...devices['Desktop Chrome'] },
+      use: { ...devices['Desktop Chrome'], trace: 'off' },
     },
   ],
 });
