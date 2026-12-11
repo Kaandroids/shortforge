@@ -7,6 +7,6 @@ export default defineConfig({
   plugins: [react()],
   build: { outDir: '../../dist/web', emptyOutDir: true },
   server: {
-    proxy: { '/healthz': 'http://localhost:3000' },
+    proxy: { '/healthz': 'http://localhost:3000', '/api': 'http://localhost:3000' },
   },
 });

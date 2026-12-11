@@ -48,6 +48,49 @@ function importRule(files, patterns, ignores = []) {
 const testFiles = ['src/**/*.test.ts', 'src/**/*.test.tsx'];
 const productionIgnores = [...testFiles, 'src/server/test/**'];
 
+// Every visible text of the admin app comes from the string catalogue (src/shared/strings.ts), and
+// the app navigates through the router only (docs/design/M2-accounts-and-setup.md, "Screens").
+const visibleAttributes =
+  '/^(label|placeholder|title|alt|description|error|content|aria-label|aria-description|aria-roledescription)$/';
+const inlineTextMessage =
+  'Visible text comes from the string catalogue: use t() from src/shared/strings.ts.';
+const inlineText = [
+  // <p>Some text</p>
+  { selector: 'JSXText[value=/\\S/]', message: inlineTextMessage },
+  // <p>{'Some text'}</p> and <p>{`Some ${text}`}</p>
+  {
+    selector: ':matches(JSXElement, JSXFragment) > JSXExpressionContainer > Literal[value=/\\S/]',
+    message: inlineTextMessage,
+  },
+  {
+    selector: ':matches(JSXElement, JSXFragment) > JSXExpressionContainer > TemplateLiteral',
+    message: inlineTextMessage,
+  },
+  // <TextInput label="Name" />, label={'Name'} and label={`Name`}
+  {
+    selector: `JSXAttribute[name.name=${visibleAttributes}] > Literal[value=/\\S/]`,
+    message: inlineTextMessage,
+  },
+  {
+    selector: `JSXAttribute[name.name=${visibleAttributes}] > JSXExpressionContainer > :matches(Literal[value=/\\S/], TemplateLiteral)`,
+    message: inlineTextMessage,
+  },
+  {
+    selector: "AssignmentExpression[left.object.name='window'][left.property.name='location']",
+    message: 'Navigate through the router (useNavigate), not window.location.',
+  },
+  {
+    selector:
+      "AssignmentExpression[left.property.name='href'][left.object.property.name='location']",
+    message: 'Navigate through the router (useNavigate), not window.location.',
+  },
+  {
+    selector:
+      ":matches(CallExpression[callee.object.name='location'], CallExpression[callee.object.property.name='location'])[callee.property.name=/^(assign|replace|reload)$/]",
+    message: 'Navigate through the router (useNavigate), not window.location.',
+  },
+];
+
 const boundaryConfigs = [
   // Catch-alls first, so that a new module folder such as src/server/links is covered without
   // editing this file; the specific blocks below override them for their own files.
@@ -84,6 +127,11 @@ const boundaryConfigs = [
   ),
   importRule(['src/shared/**/*.ts'], [testCode, serverFromShared], testFiles),
   importRule(['src/web/**/*.{ts,tsx}'], [testCode, serverFromWeb], testFiles),
+  {
+    files: ['src/web/**/*.{ts,tsx}'],
+    ignores: testFiles,
+    rules: { 'no-restricted-syntax': ['error', ...inlineText] },
+  },
   // Test files may import test code, but still not the inside of another module.
   importRule(['src/server/operations/**/*.test.ts'], [apiModule, accountsModule]),
   importRule(['src/server/api/**/*.test.ts'], [operationsModule, accountsModule]),
