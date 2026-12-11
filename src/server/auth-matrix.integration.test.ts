@@ -394,6 +394,85 @@ describe.skipIf(skipWithoutDatabase)('the authentication matrix', () => {
     });
   });
 
+  describe.each([[0], [1]])('the user routes, signed in as user %i', (index) => {
+    const own = () => ({ cookie: cookies[index] ?? '' });
+    const withOrigin = () => ({ ...own(), origin: ORIGIN });
+    const password = () => users[index]?.password ?? '';
+    const unknown = '2f6b1c52-8f35-4c1e-9d0a-0f4c6b2f9a11';
+    let made = 0;
+    const rows = [
+      ['GET', '/users', false],
+      ['POST', '/users', true],
+      ['DELETE', `/users/${unknown}`, true],
+      ['POST', `/users/${unknown}/password`, true],
+    ] as const;
+
+    describe.each(rows)('%s %s', (method, url, sessionOnly) => {
+      const payload = () => {
+        if (method === 'GET') return undefined;
+        if (url === '/users') {
+          made += 1;
+          return {
+            username: `matrix-made-${index}-${made}`,
+            password: 'a-long-enough-password',
+            currentPassword: password(),
+          };
+        }
+        if (method === 'DELETE') return { currentPassword: password() };
+        return { password: 'a-long-enough-password', currentPassword: password() };
+      };
+      // A passing request: 200 for the list, 201 for a creation, 404 for the unknown user id.
+      const passing = method === 'GET' ? 200 : url === '/users' ? 201 : 404;
+
+      it('answers 401 without a credential', async () => {
+        const response = await call(method, url, { origin: 'https://evil.example' }, payload());
+        expect(response.statusCode).toBe(401);
+        expect(response.headers['www-authenticate']).toBe('Bearer');
+      });
+
+      it('lets a session with the site Origin through', async () => {
+        const response = await call(method, url, withOrigin(), payload());
+        expect(response.statusCode).toBe(passing);
+      });
+
+      it('refuses a session without Origin or with a foreign one on a state change', async () => {
+        if (method === 'GET') return;
+        expect((await call(method, url, own(), payload())).statusCode).toBe(403);
+        const foreign = { ...own(), origin: 'https://evil.example' };
+        expect((await call(method, url, foreign, payload())).statusCode).toBe(403);
+      });
+
+      it(
+        sessionOnly
+          ? 'refuses a valid key with 403 and the fixed detail, also with an invalid body'
+          : 'lets a valid key through without Origin',
+        async () => {
+          const bearer = await bearerFor(db, users[index]?.id ?? '');
+          const response = await call(method, url, bearer, sessionOnly ? { bad: 1 } : undefined);
+          if (!sessionOnly) return expect(response.statusCode).toBe(200);
+          expect(response.statusCode).toBe(403);
+          expect(response.json<{ detail: string }>().detail).toBe(SESSION_ONLY_DETAIL);
+        },
+      );
+
+      it('answers 401 for a revoked or unknown key, even with a valid cookie', async () => {
+        const bad = method === 'GET' ? undefined : {};
+        expect((await call(method, url, revokedKey, bad)).statusCode).toBe(401);
+        expect((await call(method, url, { ...withOrigin(), ...revokedKey }, bad)).statusCode).toBe(
+          401,
+        );
+        expect((await call(method, url, { ...withOrigin(), ...unknownKey }, bad)).statusCode).toBe(
+          401,
+        );
+      });
+
+      it('lets the cookie decide when Authorization has another scheme', async () => {
+        const headers = { ...withOrigin(), authorization: 'Basic dXNlcjpwdw==' };
+        expect((await call(method, url, headers, payload())).statusCode).toBe(passing);
+      });
+    });
+  });
+
   describe('the key restriction comes before validation', () => {
     it.each(['POST', 'PATCH', 'DELETE'] as const)(
       'gives a key 403 on %s /only-session with an invalid body',

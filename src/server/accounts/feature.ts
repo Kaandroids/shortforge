@@ -5,6 +5,7 @@ import { LOGIN_USERNAME_LIMIT } from './limits.js';
 import { argon2Passwords, prepareDummyHash, type Passwords } from './passwords.js';
 import { meRoutes } from './routes/me.js';
 import { sessionRoutes } from './routes/session.js';
+import { userRoutes } from './routes/users.js';
 
 export interface AccountsDeps {
   db: Db;
@@ -39,6 +40,7 @@ export function createAccounts({ db, config, passwords }: AccountsDeps): Account
         const deps = { ...shared, usernameLimit };
         await scope.register(sessionRoutes(deps));
         await scope.register(meRoutes(deps));
+        await scope.register(userRoutes(deps));
       },
     },
   };

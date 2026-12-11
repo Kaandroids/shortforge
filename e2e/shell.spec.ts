@@ -76,7 +76,7 @@ test.describe('the shell, signed in', () => {
     await page.goto('/admin');
     await expect(page.getByRole('heading', { level: 1, name: 'Links' })).toBeVisible();
     const nav = page.getByRole('navigation', { name: 'Main' });
-    await expect(nav.getByRole('link')).toHaveText(['Links', 'Tools', 'About']);
+    await expect(nav.getByRole('link')).toHaveText(['Links', 'Tools', 'Users', 'About']);
     await expect(nav.getByRole('link', { name: 'Links' })).toHaveAttribute('aria-current', 'page');
     await expect(page.getByRole('banner').getByRole('link', { name: 'Shortforge' })).toBeVisible();
     await expect(page.getByRole('button', { name: adminUsername })).toBeVisible();

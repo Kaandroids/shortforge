@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
-import { meSchema } from '../../shared/accounts.js';
+import { meSchema, userSchema } from '../../shared/accounts.js';
+import { pagedResponseSchema } from '../../shared/pagination.js';
 import { aboutSchema, setupStatusSchema, siteSchema } from '../../shared/site.js';
 import { t } from '../../shared/strings.js';
 import { api } from './client.js';
@@ -8,6 +9,7 @@ export const queryKeys = {
   me: ['me'] as const,
   site: ['site'] as const,
   setup: ['setup'] as const,
+  users: ['users'] as const,
   about: ['about'] as const,
 };
 
@@ -55,6 +57,16 @@ export function useSetupStatus() {
     staleTime: 0,
     gcTime: 0,
     retry: false,
+  });
+}
+
+const pagedUsersSchema = pagedResponseSchema(userSchema);
+
+/** One page of users, ordered by username. */
+export function useUsers(page: number) {
+  return useQuery({
+    queryKey: [...queryKeys.users, page],
+    queryFn: () => api('GET', `/users?page=${page}`, { schema: pagedUsersSchema }),
   });
 }
 

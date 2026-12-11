@@ -27,6 +27,7 @@ export const AUDIT_FIELDS = [
   'keyword',
   'previousKeyword',
   'count',
+  'apiKeysRevoked',
   'reason',
   // importer
   'dryRun',

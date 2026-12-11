@@ -10,7 +10,7 @@ import {
 import { problem } from '../../../shared/problem.js';
 import type { Db } from '../../operations/index.js';
 import { createApiKey, listApiKeys, revokeApiKey } from '../api-keys.js';
-import { reauthenticate, type ReauthDeps } from '../reauth.js';
+import { holdCaller, reauthenticate, type ReauthDeps } from '../reauth.js';
 import { users } from '../schema.js';
 
 export type MeRouteDeps = ReauthDeps & { db: Db };
@@ -80,11 +80,12 @@ export const meRoutes =
       async (request, reply) => {
         const caller = request.auth;
         if (caller === null) throw problem.unauthenticated();
-        await reauthenticate(deps, request, request.body.currentPassword);
+        const held = await reauthenticate(deps, request, request.body.currentPassword);
         const created = await createApiKey(
           db,
           { userId: caller.user.id, name: request.body.name },
           { actor: caller.user, requestId: request.id },
+          (tx) => holdCaller(tx, held),
         );
         reply.code(201);
         return created;

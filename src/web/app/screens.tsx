@@ -1,5 +1,6 @@
 import type { ReactElement } from 'react';
 import type { StringKey } from '../../shared/strings.js';
+import { UsersPage } from '../accounts/UsersPage.js';
 import { LoginPage } from '../accounts/LoginPage.js';
 import { LinksPage } from '../links/LinksPage.js';
 import { ToolsPage } from '../links/ToolsPage.js';
@@ -29,6 +30,12 @@ export const screens: ScreenDef[] = [
     element: <ToolsPage />,
     layout: 'shell',
     nav: { label: 'web.nav.tools', order: 20 },
+  },
+  {
+    path: '/users',
+    element: <UsersPage />,
+    layout: 'shell',
+    nav: { label: 'web.nav.users', order: 30 },
   },
   {
     path: '/about',

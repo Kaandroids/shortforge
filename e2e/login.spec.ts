@@ -1,8 +1,9 @@
 import AxeBuilder from '@axe-core/playwright';
 import { randomBytes } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
-import { adminPassword, adminUsername } from './admin.js';
+import { adminUsername } from './admin.js';
 import { failOnLimit } from './session.js';
+import { createUser, type TestUser } from './users.js';
 
 const WCAG = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
 
@@ -19,9 +20,9 @@ const usernameField = (page: Page) => page.getByLabel('Username');
 const passwordField = (page: Page) => page.getByLabel('Password', { exact: true });
 const signInButton = (page: Page) => page.getByRole('button', { name: 'Sign in' });
 
-async function signIn(page: Page): Promise<void> {
-  await usernameField(page).fill(adminUsername);
-  await passwordField(page).fill(adminPassword);
+async function signIn(page: Page, user: TestUser): Promise<void> {
+  await usernameField(page).fill(user.username);
+  await passwordField(page).fill(user.password);
   const [response] = await Promise.all([
     page.waitForResponse(
       (r) => r.request().method() === 'POST' && r.url().endsWith('/api/v1/session'),
@@ -41,9 +42,20 @@ async function expectNoViolations(page: Page): Promise<void> {
   ).toEqual([]);
 }
 
+// The users of the tests that sign in, created once per worker.
+let users: TestUser[] = [];
+test.beforeAll(async ({ playwright }) => {
+  // One after the other, so that few password checks of the admin are in flight at once.
+  users = [];
+  for (let n = 0; n < 3; n += 1) users.push(await createUser(playwright, runAddress));
+});
+
+// Every test that signs in has a user of its own, so that no test depends on another's password or
+// sign-in counter, and the e2e admin's limit of ten stays for the specs that reuse its session.
 test('a signed-out visit leads to sign-in and, after it, back to the requested page', async ({
   page,
 }) => {
+  const user = users[0] as TestUser;
   await page.goto('/admin/tools');
   await expect(page).toHaveURL(/\/admin\/login\?next=%2Ftools$/);
   // Visiting a page nobody was signed in on shows no "session ended" notice.
@@ -54,29 +66,31 @@ test('a signed-out visit leads to sign-in and, after it, back to the requested p
       posted = { type: request.headers()['content-type'], body: request.postDataJSON() as unknown };
     }
   });
-  await signIn(page);
+  await signIn(page, user);
   await expect(page).toHaveURL(/\/admin\/tools$/);
   await expect(page.getByRole('heading', { level: 1, name: 'Tools' })).toBeVisible();
   // The form sent JSON and no page post.
   expect(posted).toEqual({
     type: 'application/json',
-    body: { username: adminUsername, password: adminPassword },
+    body: user,
   });
 });
 
 test('a next address that leaves the site lands on the start page', async ({ page }) => {
+  const user = users[1] as TestUser;
   await page.goto('/admin/login?next=%2F%2Fevil.example%2Fx');
-  await signIn(page);
+  await signIn(page, user);
   await expect(page).toHaveURL(/\/admin\/?$/);
   await expect(page.getByRole('heading', { level: 1, name: 'Links' })).toBeVisible();
 });
 
 test('the user menu shows the signed-in user and Sign out shows the notice', async ({ page }) => {
+  const user = users[2] as TestUser;
   await page.goto('/admin/login');
-  await signIn(page);
+  await signIn(page, user);
   await expect(page.getByRole('heading', { level: 1, name: 'Links' })).toBeVisible();
-  await page.getByRole('button', { name: adminUsername }).click();
-  await expect(page.getByText(`Signed in as ${adminUsername}`)).toBeVisible();
+  await page.getByRole('button', { name: user.username }).click();
+  await expect(page.getByText(`Signed in as ${user.username}`)).toBeVisible();
   const deleted = page.waitForRequest(
     (request) => request.method() === 'DELETE' && request.url().endsWith('/api/v1/session'),
   );

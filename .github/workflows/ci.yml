@@ -73,6 +73,7 @@ jobs:
         env:
           NO_COLOR: '1'
         run: |
+          set -o pipefail
           pnpm exec vitest run --coverage --coverage.reporter=text-summary | tee coverage-summary.txt
           {
             echo '### Coverage'
