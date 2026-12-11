@@ -83,7 +83,7 @@ function UserMenu({
 
   return (
     <>
-      <Menu position="bottom-end" withinPortal>
+      <Menu position="bottom-end" withinPortal withInitialFocusPlaceholder={false}>
         <Menu.Target>
           <UnstyledButton className="user-menu-button">
             <Group gap="xs">

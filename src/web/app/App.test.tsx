@@ -165,6 +165,10 @@ describe('keyboard use', () => {
     expect(within(menu).getByText('Signed in as alice')).toBeTruthy();
     expect(within(menu).getByRole('menuitem', { name: 'Sign out' })).toBeTruthy();
     expect(button.getAttribute('aria-expanded')).toBe('true');
+    // Focus is inside the menu, so that the arrow keys work.
+    await waitFor(() => {
+      expect(menu.contains(document.activeElement)).toBe(true);
+    });
 
     await user.keyboard('{Escape}');
     await waitFor(() => {

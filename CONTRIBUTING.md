@@ -19,12 +19,14 @@ docker compose -f compose.yaml -f compose.dev.yaml up -d db   # PostgreSQL for d
 pnpm dev                        # server and admin app with reload; reads .env
 ```
 
+With `pnpm dev`, set `PUBLIC_URL=http://localhost:5173` in `.env`, so that the `Origin` check matches the Vite server; `vite.config.ts` proxies `/api` and `/healthz` to the server on port 3000.
+
 The checks CI runs ([ADR 0024](docs/adr/0024-ci-checks.md)):
 
 ```sh
 pnpm lint          # ESLint and Prettier check
 pnpm typecheck     # tsc --noEmit
-pnpm test          # Vitest unit and integration tests (needs the db service and .env)
+pnpm test          # Vitest unit, integration and component tests (needs the db service and .env)
 pnpm e2e           # Playwright against the built image under Compose
 ```
 
@@ -41,6 +43,7 @@ pnpm e2e           # Playwright against the built image under Compose
 ## Code guidelines
 
 - **Language:** TypeScript in strict mode, ES modules. Server code is in `src/server`, the admin app in `src/web`, and shared schemas in `src/shared`.
+- **Texts:** every visible text of the admin app comes from the string catalogue in `src/shared/strings.ts` (`t('key')`); ESLint refuses text written inline in a component.
 - **Validation:** validate every input with the route's Zod schema. Return errors as Problem Details, and never return internal details.
 - **Personal data:** no IP addresses, user agents, cookies, tokens or long URLs in logs or the database beyond what the ADRs allow.
 - **Dependencies:** add one only with a reason in the pull request, and only with a licence compatible with MIT.
