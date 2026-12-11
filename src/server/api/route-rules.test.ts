@@ -1,0 +1,107 @@
+import { describe, expect, it } from 'vitest';
+import { z } from 'zod';
+import { buildTestApp } from '../test/app.js';
+import type { ApiFeature } from './index.js';
+import { PUBLIC_ROUTES } from './index.js';
+
+const ok = { 200: z.object({ ok: z.boolean() }) };
+
+/** Registers one route in a feature and returns the error that building the app raises, if any. */
+async function registrationError(
+  method: 'get' | 'post' | 'delete',
+  url: string,
+  options: Record<string, unknown>,
+): Promise<string | undefined> {
+  const feature: ApiFeature = {
+    name: 'rules',
+    // Inside a promise, so that a refusal at registration rejects `ready()`.
+    routes: (scope) =>
+      Promise.resolve().then(() => {
+        (scope as unknown as Record<string, (...args: unknown[]) => void>)[method]?.(
+          url,
+          { schema: { summary: 'Rule', response: ok }, ...options },
+          () => ({ ok: true }),
+        );
+      }),
+  };
+  try {
+    const { app } = await buildTestApp({ features: [feature] });
+    await app.ready();
+    await app.close();
+    return undefined;
+  } catch (error) {
+    return error instanceof Error ? error.message : String(error);
+  }
+}
+
+describe('route rules', () => {
+  it('accepts a route that follows every rule', async () => {
+    expect(await registrationError('get', '/fine', {})).toBeUndefined();
+  });
+
+  it('refuses a route without a summary', async () => {
+    expect(await registrationError('get', '/x', { schema: { response: ok } })).toMatch(/summary/);
+  });
+
+  it('refuses a route without a 2xx response', async () => {
+    const schema = { summary: 'S', response: { 404: z.object({}) } };
+    expect(await registrationError('get', '/x', { schema })).toMatch(/2xx/);
+  });
+
+  it('refuses a body schema that is not strict', async () => {
+    const schema = { summary: 'S', response: ok, body: z.object({ a: z.string() }) };
+    expect(await registrationError('post', '/x', { schema })).toMatch(/strictObject/);
+  });
+
+  it('refuses a query schema that is not strict', async () => {
+    const schema = { summary: 'S', response: ok, querystring: z.object({ a: z.string() }) };
+    expect(await registrationError('get', '/x', { schema })).toMatch(/strictObject/);
+  });
+
+  it('refuses config.rateLimit', async () => {
+    expect(await registrationError('get', '/x', { config: { rateLimit: { max: 1 } } })).toMatch(
+      /config\.limit/,
+    );
+  });
+
+  it.each(['/things/:id(\\d+)', '/things/:a-:b', '/things/file.:ext'])(
+    'refuses the path %s',
+    async (url) => {
+      expect(await registrationError('get', url, {})).toMatch(/path may use only/);
+    },
+  );
+
+  it('refuses auth none outside the public list', async () => {
+    expect(await registrationError('get', '/private', { config: { auth: 'none' } })).toMatch(
+      /PUBLIC_ROUTES/,
+    );
+  });
+
+  it('refuses auth none on a listed path with another method', async () => {
+    expect(await registrationError('post', '/site', { config: { auth: 'none' } })).toMatch(
+      /PUBLIC_ROUTES/,
+    );
+  });
+
+  it('allows auth none on every listed route', async () => {
+    for (const entry of PUBLIC_ROUTES) {
+      const [method, url] = entry.split(' ') as ['GET' | 'POST', string];
+      expect(
+        await registrationError(method.toLowerCase() as 'get' | 'post', url, {
+          config: { auth: 'none' },
+        }),
+      ).toBeUndefined();
+    }
+  });
+
+  it('keeps the list of public routes as agreed', () => {
+    expect([...PUBLIC_ROUTES]).toEqual([
+      'POST /session',
+      'GET /setup',
+      'POST /setup',
+      'GET /site',
+      'GET /openapi.json',
+      'GET /public/stats/:keyword',
+    ]);
+  });
+});
