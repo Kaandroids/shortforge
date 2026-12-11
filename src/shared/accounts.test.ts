@@ -45,6 +45,9 @@ describe('canonical username', () => {
     expect(canonicalUsernameOrUndefined('ALICE')).toBe('alice');
     expect(canonicalUsernameOrUndefined('al')).toBeUndefined();
     expect(canonicalUsernameOrUndefined('al ice')).toBeUndefined();
+    // U+212A KELVIN SIGN lower-cases to ASCII k, so it must never reach a lookup.
+    expect('\u212Aaan'.toLowerCase()).toBe('kaan');
+    expect(canonicalUsernameOrUndefined('\u212Aaan')).toBeUndefined();
   });
 });
 

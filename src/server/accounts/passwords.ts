@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { hash as argonHash, verify as argonVerify, type Algorithm } from '@node-rs/argon2';
-import { normalisePassword } from '../../shared/accounts.js';
+import { normalisePassword, PASSWORD_INPUT_LIMIT } from '../../shared/accounts.js';
 import { ProblemError } from '../../shared/problem.js';
 import { createHashingGate } from './hashing-gate.js';
 
@@ -29,7 +29,10 @@ export const hashingGate = createHashingGate({ concurrency: 2, queue: 32 });
 
 let dummyHash: Promise<string> | undefined;
 
-/** Starts computing the dummy hash (once per process) and returns it. */
+/**
+ * Starts computing the dummy hash (once per process) and returns it. Startup awaits it before
+ * the server listens, so the first unknown-user sign-in costs the same as any other.
+ */
 export function prepareDummyHash(): Promise<string> {
   dummyHash ??= hashingGate.run(() => argonHash(randomBytes(32).toString('base64'), { ...ARGON2 }));
   // A failure must not stay cached, and must not be left unhandled when nobody awaits yet.
@@ -40,6 +43,8 @@ export function prepareDummyHash(): Promise<string> {
 }
 
 async function verify(hash: string, password: string): Promise<boolean> {
+  // The input cap holds whatever the route did: no work for an oversized string.
+  if (password.length > PASSWORD_INPUT_LIMIT) return false;
   if (!hash.startsWith(PHC_PREFIX)) return false;
   try {
     return await hashingGate.run(() => argonVerify(hash, normalisePassword(password)));

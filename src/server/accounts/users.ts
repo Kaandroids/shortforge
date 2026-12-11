@@ -1,5 +1,10 @@
 import { eq, sql } from 'drizzle-orm';
-import { canonicalUsername, passwordSchema, usernameSchema } from '../../shared/accounts.js';
+import {
+  canonicalUsername,
+  canonicalUsernameOrUndefined,
+  passwordSchema,
+  usernameSchema,
+} from '../../shared/accounts.js';
 import { problem, type FieldError } from '../../shared/problem.js';
 import { t } from '../../shared/strings.js';
 import { audit, type AuditActor, type AuditContext, type Db } from '../operations/index.js';
@@ -75,10 +80,13 @@ export async function hasUsers(db: Db): Promise<boolean> {
 
 /** Finds a user by username in any case; never selects the hash. */
 export async function findUserByUsername(db: Db, username: string): Promise<UserRef | undefined> {
+  // Only a name that fits the username rule can exist: lower-casing alone would map U+212A to k.
+  const canonical = canonicalUsernameOrUndefined(username);
+  if (canonical === undefined) return undefined;
   const rows = await db
     .select({ id: users.id, username: users.username })
     .from(users)
-    .where(eq(users.username, canonicalUsername(username)));
+    .where(eq(users.username, canonical));
   return rows[0];
 }
 
@@ -94,12 +102,14 @@ export async function resetPassword(
 ): Promise<void> {
   const checked = checkPassword(newPassword);
   if ('error' in checked) throw problem.validation([checked.error]);
+  const canonical = canonicalUsernameOrUndefined(username);
   const passwordHash = await passwords.hash(checked.password);
+  if (canonical === undefined) throw problem.notFound(t('accounts.userNotFound'));
   const target = await db.transaction(async (tx) => {
     const [updated] = await tx
       .update(users)
       .set({ passwordHash })
-      .where(eq(users.username, canonicalUsername(username)))
+      .where(eq(users.username, canonical))
       .returning({ id: users.id, username: users.username });
     if (updated === undefined) return undefined;
     await tx.delete(sessions).where(eq(sessions.userId, updated.id));
@@ -109,5 +119,6 @@ export async function resetPassword(
   audit('user.password_reset', OPERATOR, {
     targetUserId: target.id,
     targetUsername: target.username,
+    count: 0,
   });
 }

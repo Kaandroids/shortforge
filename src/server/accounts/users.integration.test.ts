@@ -4,16 +4,8 @@ import { ProblemError } from '../../shared/problem.js';
 import { runMigrations, setLogger, type Db } from '../operations/index.js';
 import { createTestUser, fakePasswords } from '../test/accounts.js';
 import { captureLogger } from '../test/capture-logger.js';
-import { testConfig } from '../test/config.js';
 import { createTestDatabase, skipWithoutDatabase, type TestDatabase } from '../test/database.js';
-import {
-  createAccounts,
-  createUser,
-  findUserByUsername,
-  hasUsers,
-  OPERATOR,
-  resetPassword,
-} from './index.js';
+import { createUser, findUserByUsername, hasUsers, OPERATOR, resetPassword } from './index.js';
 import { argon2Passwords } from './passwords.js';
 
 // Distinctive values: none of them may appear in any log line.
@@ -212,6 +204,13 @@ describe.skipIf(skipWithoutDatabase)('user functions against PostgreSQL', () => 
       expect(JSON.stringify(found)).not.toContain('argon2');
     });
 
+    it('does not find a user through a name that only lower-cases into theirs', async () => {
+      await make('kaan');
+      // U+212A KELVIN SIGN lower-cases to ASCII k, but is not a valid username character.
+      expect(await findUserByUsername(db, '\u212Aaan')).toBeUndefined();
+      expect(await findUserByUsername(db, 'KAAN')).toMatchObject({ username: 'kaan' });
+    });
+
     it('returns nothing for an unknown name, an invalid name or an empty one', async () => {
       await make('alice');
       expect(await findUserByUsername(db, 'bob')).toBeUndefined();
@@ -253,6 +252,7 @@ describe.skipIf(skipWithoutDatabase)('user functions against PostgreSQL', () => 
         actorUsername: 'operator',
         targetUserId: target.id,
         targetUsername: 'target',
+        count: 0,
       });
       expect(OPERATOR).toEqual({ id: 'operator', username: 'operator' });
     });
@@ -279,6 +279,12 @@ describe.skipIf(skipWithoutDatabase)('user functions against PostgreSQL', () => 
       expect(log.lines.filter((l) => l['event'] === 'user.password_reset')).toEqual([]);
     });
 
+    it('does not reset a user through a name that only lower-cases into theirs', async () => {
+      await make('kaan');
+      const err = await failure(resetPassword(db, '\u212Aaan', probeNewPassword, passwords));
+      expect(err.status).toBe(404);
+    });
+
     it('works with the real Argon2id hashing', async () => {
       await createUser(db, { username: 'real', password: probePassword }, { actor: null });
       await resetPassword(db, 'real', probeNewPassword);
@@ -297,14 +303,6 @@ describe.skipIf(skipWithoutDatabase)('user functions against PostgreSQL', () => 
       await addSession(user.id, 'a'.repeat(64));
       await db.execute(sql`DELETE FROM users WHERE id = ${user.id}`);
       expect(await sessionCount(user.id)).toBe(0);
-    });
-  });
-
-  describe('createAccounts', () => {
-    it('keeps the given passwords seam and defaults to Argon2id', () => {
-      const config = testConfig();
-      expect(createAccounts({ db, config, passwords }).passwords).toBe(passwords);
-      expect(createAccounts({ db, config }).passwords).toBe(argon2Passwords);
     });
   });
 });

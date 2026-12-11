@@ -27,6 +27,13 @@ describe('argon2Passwords', () => {
     expect(await argon2Passwords.verify(hash, 'café café café')).toBe(true);
   });
 
+  it('refuses a password beyond the input limit without verifying it', async () => {
+    const hash = await argon2Passwords.hash('a'.repeat(512));
+    expect(await argon2Passwords.verify(hash, 'a'.repeat(512))).toBe(true);
+    expect(await argon2Passwords.verify(hash, 'a'.repeat(513))).toBe(false);
+    expect(await argon2Passwords.verifyDummy('a'.repeat(100_000))).toBe(false);
+  });
+
   it('refuses every hash that is not Argon2id', async () => {
     expect(
       await argon2Passwords.verify(

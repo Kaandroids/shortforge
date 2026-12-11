@@ -145,6 +145,11 @@ describe('module boundaries', () => {
       "import '../operations/index.js'; import '../api/index.js';",
     ],
     [
+      'operations importing the shared account rules',
+      'src/server/operations/a.ts',
+      "import '../../shared/accounts.js';",
+    ],
+    [
       'accounts through the operations and api indexes',
       'src/server/accounts/a.ts',
       "import '../operations/index.js'; import '../api/index.js'; import './users.js';",
