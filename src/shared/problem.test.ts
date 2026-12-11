@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { PROBLEM_SLUGS, problem, problemSchema, problemSlugForStatus } from './problem.js';
+import {
+  PROBLEM_SLUGS,
+  prefixFields,
+  problem,
+  problemSchema,
+  problemSlugForStatus,
+} from './problem.js';
 
 describe('problem', () => {
   it('lists the eleven slugs', () => {
@@ -55,5 +61,28 @@ describe('problem', () => {
     expect(body.requestId).toBe('id-1');
     expect(body.title).not.toBe('');
     expect(body.detail).not.toBe('');
+  });
+
+  it('takes an optional title for forbidden and an optional detail for conflict', () => {
+    const forbidden = problem.forbidden('Not from here', 'Origin not allowed');
+    expect(forbidden.title).toBe('Origin not allowed');
+    expect(forbidden.detail).toBe('Not from here');
+    expect(problem.forbidden('Only this').title).toBe('Forbidden');
+    const conflict = problem.conflict('username', 'taken', 'Cannot do that');
+    expect(conflict.detail).toBe('Cannot do that');
+    expect(conflict.errors).toEqual([{ field: 'username', message: 'taken' }]);
+    expect(problem.conflict().detail).toBe('The request conflicts with the current state.');
+  });
+
+  it('titles a missing credential "Authentication required"', () => {
+    expect(problem.unauthenticated().title).toBe('Authentication required');
+  });
+
+  it('prefixes each field error and returns the same error', () => {
+    const error = problem.conflict('username', 'taken');
+    const result = prefixFields(error, 'body');
+    expect(result).toBe(error);
+    expect(result.errors).toEqual([{ field: 'body.username', message: 'taken' }]);
+    expect(prefixFields(problem.notFound(), 'params').errors).toBeUndefined();
   });
 });
