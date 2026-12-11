@@ -38,6 +38,7 @@ code,.code{font-family:var(--mono);font-size:13px;background:var(--gray1);paddin
 .modal{background:#fff;border-radius:8px;width:480px;padding:20px;box-shadow:0 8px 24px rgba(0,0,0,.2)}
 .modal .head{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}.modal .head h2{margin:0}.close{border:0;background:none;font-size:20px;line-height:1;color:var(--dimmed)}
 .foot{display:flex;justify-content:flex-end;gap:8px;margin-top:8px}
+.check{display:flex;gap:8px;align-items:flex-start;font-size:14px;margin-bottom:14px}.box{width:18px;height:18px;border-radius:4px;border:1px solid var(--gray4);flex:none;margin-top:2px;background:#fff}
 .alert{border-radius:var(--radius);padding:10px 14px;font-size:14px;margin:0 0 16px}.alert-red{background:var(--red-light);color:var(--red)}.alert-green{background:var(--green-light);color:#1b5e2b}.alert-yellow{background:var(--yellow-light);color:var(--yellow-text)}.alert-blue{background:var(--primary-light);color:#0b3f73}
 .skel{height:14px;border-radius:4px;background:linear-gradient(90deg,var(--gray2),var(--gray1),var(--gray2));width:70%}
 </style>
@@ -57,7 +58,8 @@ code,.code{font-family:var(--mono);font-size:13px;background:var(--gray1);paddin
     <section class="paper" aria-labelledby="pw">
       <h2 id="pw">Change password</h2>
       <div class="field"><label>Current password</label><div class="input">••••••••••••••</div></div>
-      <div class="field"><label>New password</label><div class="desc">12 to 128 characters. Your other sessions are signed out.</div><div class="input">••••••••••••••••••</div></div>
+      <div class="field"><label>New password</label><div class="desc">12 to 128 characters. Your other sessions are signed out; this one stays signed in.</div><div class="input">••••••••••••••••••</div></div>
+      <div class="check"><span class="box" role="checkbox" aria-checked="false"></span><span>Also revoke all my API keys<br><span class="desc" style="margin:0">Leave unticked to keep your keys working.</span></span></div>
       <button class="btn btn-filled">Change password</button>
     </section>
     <section class="paper" aria-labelledby="keys">
@@ -71,7 +73,8 @@ code,.code{font-family:var(--mono);font-size:13px;background:var(--gray1);paddin
           <tr><td class="dimmed">Old laptop</td><td><code>sf_Zp81a…</code></td><td>Nov 2, 2026, 11:30 AM</td><td>Nov 14, 2026, 6:05 PM</td><td><span class="badge">Revoked Nov 15, 2026</span></td></tr>
         </tbody>
       </table>
-      <div class="inline"><div class="field"><label>New key name</label><div class="desc">1 to 64 characters, for example where the key is used.</div><div class="input">Uptime monitor</div></div><button class="btn btn-filled">Create key</button></div>
+      <h3 style="font-size:16px;margin:0 0 8px">Create a key</h3>
+      <div class="inline"><div class="field"><label>Name</label><div class="desc">1 to 64 characters, for example where the key is used.</div><div class="input">Uptime monitor</div></div><div class="field"><label>Your password</label><div class="desc">Confirm with your own password.</div><div class="input">••••••••••••••</div></div><button class="btn btn-filled">Create key</button></div>
     </section>
   </main>
 </div>
@@ -106,7 +109,7 @@ code,.code{font-family:var(--mono);font-size:13px;background:var(--gray1);paddin
 
   <div class="frame"><div class="label">Password changed</div>
     <main class="content"><section class="paper" style="margin:0"><h2>Change password</h2>
-      <div class="alert alert-green" role="status">Your password was changed. Your other sessions were signed out.</div>
+      <div class="alert alert-green" role="status">Your password was changed. Your other sessions were signed out; your API keys were kept.</div>
       <div class="field"><label>Current password</label><div class="input"></div></div></section></main></div>
 
   <div class="frame"><div class="label">No keys yet / loading / error</div>

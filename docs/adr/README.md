@@ -29,4 +29,4 @@
 | [0023](0023-delivery-workflow.md) | Every change reaches main through a pull request that merges itself once CI and the reviewer agents pass | accepted | all |
 | [0024](0024-ci-checks.md) | CI runs lint, types, unit and integration tests, browser tests against the image, the image build, a secret scan and a dependency audit | accepted | all |
 | [0025](0025-migration-runner.md) | Migrations run through a small runner of our own over drizzle-kit's files | accepted | operations |
-| [0026](0026-login-limits-and-hashing-gate.md) | Sign-in is limited per address and per canonical username, and password hashing runs at most two at a time | proposed | accounts, api |
+| [0026](0026-login-limits-and-hashing-gate.md) | Sign-in is limited per address, per IPv6 /48 and per canonical username, and password hashing runs at most two at a time | accepted | accounts, api, operations |

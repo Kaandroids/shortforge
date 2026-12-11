@@ -63,7 +63,7 @@ code{font-family:var(--mono);font-size:13px;background:var(--gray1);padding:1px 
 <div class="states">
   <div class="frame" style="position:relative">
     <div class="label">User menu open (keyboard focus on Sign out)</div>
-    <header class="shell"><a class="brand" href="#">Shortforge</a><nav class="main" aria-label="Main"><a href="#" aria-current="page">Links</a><a href="#">Tools</a></nav>
+    <header class="shell"><a class="brand" href="#">Shortforge</a><nav class="main" aria-label="Main"><a href="#" aria-current="page">Links</a><a href="#">Tools</a><a href="#">Users</a><a href="#">Account</a><a href="#">About</a></nav>
       <button class="usermenu" aria-expanded="true"><span class="avatar" aria-hidden="true">A</span>alice <span aria-hidden="true">&#9652;</span></button></header>
     <div class="menu" role="menu"><div class="lbl">Signed in as alice</div><div class="item" role="menuitem">Account</div><hr><div class="item focus" role="menuitem">Sign out</div></div>
     <main class="content" style="min-height:150px"></main>
@@ -84,14 +84,14 @@ code{font-family:var(--mono);font-size:13px;background:var(--gray1);padding:1px 
 
   <div class="frame">
     <div class="label">Unknown admin route, inside the shell</div>
-    <header class="shell"><a class="brand" href="#">Shortforge</a><nav class="main" aria-label="Main"><a href="#">Links</a><a href="#">Tools</a><a href="#">Users</a></nav></header>
+    <header class="shell"><a class="brand" href="#">Shortforge</a><nav class="main" aria-label="Main"><a href="#">Links</a><a href="#">Tools</a><a href="#">Users</a><a href="#">Account</a><a href="#">About</a></nav><button class="usermenu"><span class="avatar" aria-hidden="true">A</span>alice <span aria-hidden="true">&#9662;</span></button></header>
     <main class="content"><h1>Page not found</h1><p class="dimmed">Check the address.</p><a class="btn btn-outline" href="#">Go to links</a></main>
   </div>
 
   <div class="frame" style="position:relative">
     <div class="label">Skip link, first Tab on the page</div>
     <a class="skip" href="#content">Skip to content</a>
-    <header class="shell"><span class="brand" style="margin-left:150px">Shortforge</span></header>
+    <header class="shell"><span class="brand" style="margin-left:150px">Shortforge</span><nav class="main" aria-label="Main"><a href="#">Links</a><a href="#">Tools</a><a href="#" aria-current="page">Users</a><a href="#">Account</a><a href="#">About</a></nav></header>
     <main class="content" style="min-height:110px"><h1>Users</h1></main>
   </div>
 
@@ -103,7 +103,7 @@ code{font-family:var(--mono);font-size:13px;background:var(--gray1);padding:1px 
 
   <div class="frame">
     <div class="label">Tools placeholder (M2)</div>
-    <header class="shell"><a class="brand" href="#">Shortforge</a><nav class="main" aria-label="Main"><a href="#">Links</a><a href="#" aria-current="page">Tools</a><a href="#">Users</a></nav></header>
+    <header class="shell"><a class="brand" href="#">Shortforge</a><nav class="main" aria-label="Main"><a href="#">Links</a><a href="#" aria-current="page">Tools</a><a href="#">Users</a><a href="#">Account</a><a href="#">About</a></nav><button class="usermenu"><span class="avatar" aria-hidden="true">A</span>alice <span aria-hidden="true">&#9662;</span></button></header>
     <main class="content"><h1>Tools</h1><p class="dimmed">The bookmarklet is not available yet.</p></main>
   </div>
 </div>

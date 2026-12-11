@@ -39,6 +39,7 @@ table{width:100%;border-collapse:collapse;font-size:14px}th{text-align:left;font
 .input{width:100%;height:36px;border:1px solid var(--gray4);border-radius:var(--radius);padding:0 12px;font-size:14px;background:#fff;display:flex;align-items:center}.input.err{border-color:var(--red);color:var(--red)}
 .error{font-size:12px;color:var(--red);margin-top:4px}
 .foot{display:flex;justify-content:flex-end;gap:8px;margin-top:8px}
+.check{display:flex;gap:8px;align-items:flex-start;font-size:14px;margin-bottom:14px}.box{width:18px;height:18px;border-radius:4px;border:1px solid var(--gray4);flex:none;margin-top:2px;display:inline-flex;align-items:center;justify-content:center;font-size:12px}.box.on{background:var(--primary);border-color:var(--primary);color:#fff}
 .alert{border-radius:var(--radius);padding:10px 14px;font-size:14px;margin:0 0 16px}.alert-red{background:var(--red-light);color:var(--red)}.alert-green{background:var(--green-light);color:#1b5e2b}
 .skel{height:14px;border-radius:4px;background:linear-gradient(90deg,var(--gray2),var(--gray1),var(--gray2));width:70%}
 .pager{display:flex;justify-content:space-between;align-items:center;margin-top:12px;font-size:14px}.pages{display:flex;gap:4px}.pages span{min-width:32px;height:32px;border:1px solid var(--gray4);border-radius:var(--radius);display:inline-flex;align-items:center;justify-content:center}.pages span.on{background:var(--primary);color:#fff;border-color:var(--primary)}
@@ -46,7 +47,7 @@ code{font-family:var(--mono);font-size:13px;background:var(--gray1);padding:1px 
 </style>
 </head>
 <body>
-<div class="mock-caption"><b>Mockup: users</b> · <code style="background:#343a40;color:#fff">/admin/users</code> · issue 10 (#37) · inside the shell · follows the users prototype, except that your own row has no Reset or Delete. Not functional.</div>
+<div class="mock-caption"><b>Mockup: users</b> · <code style="background:#343a40;color:#fff">/admin/users</code> · issue 10 (#37) · inside the shell · follows the users prototype, except that your own row has no Reset or Delete, and each action asks for your own password. Not functional.</div>
 
 <div class="frame">
   <div class="label">List</div>
@@ -76,6 +77,7 @@ code{font-family:var(--mono);font-size:13px;background:var(--gray1);padding:1px 
       <div class="head"><h2 id="add-title">Add user</h2><button class="close" aria-label="Close">&times;</button></div>
       <div class="field"><label>Username</label><div class="desc">3 to 64 characters: letters, digits, dot, underscore or hyphen.</div><div class="input">dave</div></div>
       <div class="field"><label>Password</label><div class="desc">12 to 128 characters. Give it to dave in person.</div><div class="input">••••••••••••••••</div></div>
+      <div class="field"><label>Your password</label><div class="desc">Confirm this action with your own password.</div><div class="input">••••••••••••••</div></div>
       <div class="foot"><button class="btn btn-default">Cancel</button><button class="btn btn-filled">Add user</button></div>
     </div></div></div>
 
@@ -84,13 +86,16 @@ code{font-family:var(--mono);font-size:13px;background:var(--gray1);padding:1px 
       <div class="head"><h2>Add user</h2><button class="close" aria-label="Close">&times;</button></div>
       <div class="field"><label>Username</label><div class="desc">3 to 64 characters: letters, digits, dot, underscore or hyphen.</div><div class="input err" aria-invalid="true">Bob</div><div class="error">This username is taken</div></div>
       <div class="field"><label>Password</label><div class="desc">12 to 128 characters. Give it to the user in person.</div><div class="input">••••••••••••••••</div></div>
+      <div class="field"><label>Your password</label><div class="desc">Confirm this action with your own password.</div><div class="input">••••••••••••••</div></div>
       <div class="foot"><button class="btn btn-default">Cancel</button><button class="btn btn-filled">Add user</button></div>
     </div></div></div>
 
   <div class="frame"><div class="label">Reset password dialog</div>
     <div class="overlay"><div class="modal" role="dialog" aria-modal="true">
       <div class="head"><h2>Reset password for bob</h2><button class="close" aria-label="Close">&times;</button></div>
-      <div class="field"><label>New password</label><div class="desc">12 to 128 characters. bob is signed out everywhere.</div><div class="input">••••••••••••••••</div></div>
+      <div class="field"><label>New password for bob</label><div class="desc">12 to 128 characters. All of bob's sessions are signed out.</div><div class="input">••••••••••••••••</div></div>
+      <div class="check"><span class="box on" role="checkbox" aria-checked="true">&#10003;</span><span>Also revoke their API keys<br><span class="desc" style="margin:0">Programs using bob's keys stop working. Untick to keep the keys.</span></span></div>
+      <div class="field"><label>Your password</label><div class="desc">Confirm this action with your own password.</div><div class="input">••••••••••••••</div></div>
       <div class="foot"><button class="btn btn-default">Cancel</button><button class="btn btn-filled">Reset password</button></div>
     </div></div></div>
 
@@ -98,12 +103,21 @@ code{font-family:var(--mono);font-size:13px;background:var(--gray1);padding:1px 
     <div class="overlay"><div class="modal" role="alertdialog" aria-modal="true">
       <div class="head"><h2>Delete user bob?</h2><button class="close" aria-label="Close">&times;</button></div>
       <p class="small">bob's sessions and API keys are deleted. bob's links stay, without a creator. This cannot be undone.</p>
+      <div class="field"><label>Your password</label><div class="desc">Confirm this action with your own password.</div><div class="input">••••••••••••••</div></div>
+      <div class="foot"><button class="btn btn-default">Cancel</button><button class="btn btn-red">Delete user</button></div>
+    </div></div></div>
+
+  <div class="frame"><div class="label">Wrong own password (400)</div>
+    <div class="overlay"><div class="modal" role="alertdialog" aria-modal="true">
+      <div class="head"><h2>Delete user bob?</h2><button class="close" aria-label="Close">&times;</button></div>
+      <p class="small">bob's sessions and API keys are deleted. bob's links stay, without a creator. This cannot be undone.</p>
+      <div class="field"><label>Your password</label><div class="desc">Confirm this action with your own password.</div><div class="input err" aria-invalid="true">••••••••</div><div class="error">The current password is wrong</div></div>
       <div class="foot"><button class="btn btn-default">Cancel</button><button class="btn btn-red">Delete user</button></div>
     </div></div></div>
 
   <div class="frame"><div class="label">Done (status message after an action)</div>
     <main class="content"><div class="row"><h1>Users</h1><button class="btn btn-filled">Add user</button></div>
-      <div class="alert alert-green" role="status">The password of bob was reset. bob is signed out everywhere.</div></main></div>
+      <div class="alert alert-green" role="status">The password of bob was reset. Their sessions were signed out and their API keys revoked.</div></main></div>
 
   <div class="frame"><div class="label">Loading</div>
     <main class="content"><div class="row"><h1>Users</h1><button class="btn btn-filled">Add user</button></div>
