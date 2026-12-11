@@ -27,6 +27,8 @@ export { audit, AUDIT_FIELDS, type AuditActor, type AuditContext } from './audit
 export { addressKey, createTrustCheck, normaliseAddress } from './http/address.js';
 export { createFrameworkErrors } from './http/errors.js';
 export { registerOperationsHttp, type OperationsHttpOptions } from './http/register.js';
+export { getSiteName } from './site.js';
+export { siteFeature, type SiteFeatureDeps } from './routes.js';
 export { serve, type ServeOptions } from './startup.js';
 export { t } from '../../shared/strings.js';
 export { readVersion } from './version.js';
