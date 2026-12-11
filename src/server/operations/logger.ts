@@ -98,23 +98,33 @@ export function serializeRes(response: unknown): Fields {
 
 /**
  * Serializers never see the message text, so a database error's message is kept out of `msg`
- * here: it is replaced by the error's class name when it is empty or equals the error's message
- * (pino's default for `logger.error(err)`, and Fastify's fallback handler's `error.message`).
+ * here. The caller's fixed message is kept when it is a non-empty string that neither equals nor
+ * contains the error's message; otherwise `msg` is the error's class name. Extra format arguments
+ * are never forwarded for a database error, so `'%s', err.message` cannot leak.
  */
+function fixedMessage(error: Fields, args: unknown[]): string {
+  const [, text, ...rest] = args;
+  const message = stringField(error, 'message');
+  const safe =
+    rest.length === 0 &&
+    typeof text === 'string' &&
+    text !== '' &&
+    (message === undefined || message === '' || (text !== message && !text.includes(message)));
+  return safe ? text : className(error);
+}
+
 function replaceDatabaseMessage(args: unknown[]): unknown[] {
-  const [first, second] = args;
+  const [first] = args;
   if (first instanceof Error) {
-    if (isDatabaseError(first)) return [{ err: first }, className(first as unknown as Fields)];
+    if (isDatabaseError(first)) {
+      return [{ err: first }, fixedMessage(first as unknown as Fields, args)];
+    }
     return args;
   }
   if (!isRecord(first)) return args;
   const error = first['err'];
   if (!isDatabaseError(error) || !isRecord(error)) return args;
-  const message = stringField(error, 'message');
-  if (second === undefined || second === '' || second === message) {
-    return [first, className(error), ...args.slice(2)];
-  }
-  return args;
+  return [first, fixedMessage(error, args)];
 }
 
 /** A JSON logger at `level`, on standard output unless a `stream` is given (tests). */

@@ -214,6 +214,17 @@ describe('admin app', () => {
     expect(response.headers['content-type']).toContain('javascript');
   });
 
+  it('answers a client error from the static plugin as a client status, not logged as unexpected', async () => {
+    const { app, lines } = await build();
+    const response = await app.inject({
+      method: 'GET',
+      url: '/admin/color-scheme.js',
+      headers: { 'if-match': '"x"' },
+    });
+    expect(response.statusCode).toBe(400);
+    expect(lines.filter((line) => line['level'] === 'error')).toEqual([]);
+  });
+
   it.each([
     '/admin/assets/missing.js',
     '/admin/assets/anything',

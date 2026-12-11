@@ -146,6 +146,23 @@ describe('logger', () => {
     expect(lines[1]?.['msg']).toBe('plain-message');
   });
 
+  it('keeps a fixed message with a database error as the first argument', () => {
+    const { logger, lines } = captureLogger();
+    logger.error(pgError(), 'migration failed');
+    expect(lines[0]?.['msg']).toBe('migration failed');
+    expect(JSON.stringify(lines)).not.toContain('duplicate key');
+  });
+
+  it('replaces a message that is, or contains, the database error message', () => {
+    const { logger, lines } = captureLogger();
+    const error = pgError();
+    logger.error({ err: error }, '%s', error.message);
+    logger.error({ err: error }, `failed: ${error.message}`);
+    logger.error({ err: error }, 'x %s', error.message);
+    expect(lines.map((line) => line['msg'])).toEqual(['Error', 'Error', 'Error']);
+    expect(JSON.stringify(lines)).not.toContain('duplicate key');
+  });
+
   it('applies at every level', () => {
     const lines: string[] = [];
     const logger = createLogger('trace', { write: (chunk: string) => void lines.push(chunk) });

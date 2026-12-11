@@ -28,10 +28,11 @@ interface Outcome {
 
 function clientStatus(error: unknown): number | undefined {
   if (typeof error !== 'object' || error === null) return undefined;
-  const code: unknown = (error as { code?: unknown }).code;
-  const status: unknown = (error as { statusCode?: unknown }).statusCode;
-  if (typeof code !== 'string' || !code.startsWith('FST_')) return undefined;
-  return typeof status === 'number' && status >= 400 && status <= 499 ? status : undefined;
+  for (const key of ['statusCode', 'status'] as const) {
+    const status: unknown = (error as Record<string, unknown>)[key];
+    if (typeof status === 'number' && status >= 400 && status <= 499) return status;
+  }
+  return undefined;
 }
 
 function classify(error: unknown): Outcome {
@@ -77,6 +78,8 @@ export function respondWithError(
   } catch (failure) {
     // The answer itself failed. Say nothing about why: a fixed text, and the cause in the log.
     request.log.error({ err: failure }, t('logger.errorHandlerFailed'));
+    // Headers copied from the error (such as `Retry-After`) do not belong on the plain answer.
+    for (const name of Object.keys(outcome.error.headers)) reply.removeHeader(name);
     return reply.code(500).type('text/plain; charset=utf-8').send(t('error.fallback'));
   }
 }
