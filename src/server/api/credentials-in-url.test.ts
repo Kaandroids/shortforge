@@ -1,3 +1,4 @@
+import net from 'node:net';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { pagedResponseSchema } from '../../shared/pagination.js';
 import { problem, problemSchema } from '../../shared/problem.js';
@@ -83,6 +84,70 @@ describe('credential refusal', () => {
     expect(authenticate).not.toHaveBeenCalled();
   });
 
+  it.each([`?${FULL_KEY}`, `?${FULL_KEY}=`, `?${FULL_KEY}=1`, `?a=1&${FULL_KEY}=1`])(
+    'refuses a key used as a parameter name (%#) without naming it',
+    async (query) => {
+      const authenticate = vi.fn(stubAuthenticate);
+      const { app, lines } = await start(authenticate);
+      const response = await app.inject({
+        method: 'GET',
+        url: `/api/v1/paged${query}`,
+        headers: auth,
+      });
+      expect(response.statusCode).toBe(400);
+      expect(response.json<ProblemBody>().errors).toEqual([
+        { field: 'query', message: 'Not accepted in the URL' },
+      ]);
+      expect(response.body).not.toContain(FULL_KEY);
+      expect(JSON.stringify(lines)).not.toContain(FULL_KEY);
+      expect(authenticate).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    `/api/v1/things?a=1&q=${FULL_KEY}#x`,
+    `/api/v1/things?q=${FULL_KEY}&q=2`,
+    `/api/v1/things?q=1&q=${FULL_KEY}`,
+  ])('refuses a key in a repeated or later parameter (%s)', async (url) => {
+    const authenticate = vi.fn(stubAuthenticate);
+    const { app } = await start(authenticate);
+    const response = await app.inject({ method: 'GET', url, headers: auth });
+    expect(response.statusCode, url).toBe(400);
+    expect(response.json<ProblemBody>().errors[0]?.message).toBe('Not accepted in the URL');
+    expect(response.body).not.toContain(FULL_KEY);
+    expect(authenticate).not.toHaveBeenCalled();
+  });
+
+  // `app.inject` drops the fragment, so these go over a real socket with the raw request target.
+  it.each([
+    [`/api/v1/paged#keyword=${FULL_KEY}`, 'query.keyword'],
+    [`/api/v1/things?a=1#&key=${FULL_KEY}`, 'query.key'],
+    [`/api/v1/things?a=1#&q=${FULL_KEY}`, 'query.q'],
+    ['/api/v1/paged#token=secret-probe-value', 'query.token'],
+  ])('refuses what Fastify parses as the query, also after a # (%s)', async (target, field) => {
+    const authenticate = vi.fn(stubAuthenticate);
+    const { app } = await start(authenticate);
+    await app.listen({ port: 0, host: '127.0.0.1' });
+    const address = app.server.address() as net.AddressInfo;
+    const raw = await new Promise<string>((resolve, reject) => {
+      const socket = net.connect(address.port, '127.0.0.1', () => {
+        socket.write(
+          `GET ${target} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\nAuthorization: Bearer test-key\r\n\r\n`,
+        );
+      });
+      let data = '';
+      socket.on('data', (chunk: Buffer) => (data += chunk.toString()));
+      socket.on('end', () => resolve(data));
+      socket.on('error', reject);
+    });
+    expect(raw.startsWith('HTTP/1.1 400'), raw).toBe(true);
+    expect(raw).toContain(`"field":"${field}"`);
+    expect(raw).toContain('Not accepted in the URL');
+    expect(raw).not.toContain(FULL_KEY);
+    expect(raw).not.toContain('secret-probe-value');
+    expect(authenticate).not.toHaveBeenCalled();
+  });
+
   it('refuses before the 401, so a missing credential does not matter', async () => {
     const { app } = await start();
     const response = await app.inject({ method: 'GET', url: '/api/v1/things?token=x' });
@@ -119,7 +184,10 @@ describe('credential refusal', () => {
 
   it('never puts a key in the OpenAPI document', async () => {
     const { app } = await start();
+    await app.inject({ method: 'GET', url: `/api/v1/things?q=${FULL_KEY}`, headers: auth });
     const response = await app.inject({ method: 'GET', url: '/api/v1/openapi.json' });
+    expect(response.statusCode).toBe(200);
+    expect(response.body).not.toContain(FULL_KEY);
     expect(response.body).not.toMatch(/sf_[A-Za-z0-9_-]{43}/);
   });
 });
@@ -202,10 +270,22 @@ describe('paged list', () => {
     expect(names).toEqual(expect.arrayContaining(['page', 'pageSize', 'keyword']));
     const page = operation.parameters.find((p) => p.name === 'page');
     expect(page?.in).toBe('query');
-    expect(JSON.stringify(page)).toContain('Default 1');
-    expect(JSON.stringify(operation.parameters.find((p) => p.name === 'pageSize'))).toContain(
-      '1 to 100',
-    );
+    expect(page?.schema).toMatchObject({
+      type: 'integer',
+      minimum: 1,
+      default: 1,
+    });
+    expect(page).toMatchObject({ description: 'Page number, from 1. Default 1.' });
+    expect(page?.schema).not.toHaveProperty('pattern');
+    const pageSize = operation.parameters.find((p) => p.name === 'pageSize');
+    expect(pageSize?.schema).toMatchObject({
+      type: 'integer',
+      minimum: 1,
+      maximum: 100,
+      default: 25,
+    });
+    expect(pageSize).toMatchObject({ description: 'Items per page, 1 to 100. Default 25.' });
+    expect(pageSize?.schema).not.toHaveProperty('pattern');
     const response = operation.responses['200']?.content['application/json']?.schema;
     expect(Object.keys(response?.properties ?? {})).toEqual([
       'items',
@@ -235,13 +315,46 @@ describe('request log', () => {
     expect(line).toMatchObject({ method: 'GET', route: '/api/v1/paged', status: 200 });
   });
 
-  it('logs no query string', async () => {
-    const { lines } = await logOf(`/api/v1/paged?keyword=probe-q&token=${FULL_KEY}`);
+  it('logs no query string, address, agent, cookie or header', async () => {
+    const { app, lines } = await start();
+    await app.inject({
+      method: 'GET',
+      url: `/api/v1/paged?keyword=probe-q&token=${FULL_KEY}`,
+      remoteAddress: '198.51.100.9',
+      headers: {
+        authorization: 'Bearer probe-bearer',
+        'user-agent': 'probe-agent/1.0',
+        cookie: 'sid=probe-cookie',
+        'x-forwarded-for': '192.0.2.44',
+      },
+    });
+    await app.inject({
+      method: 'GET',
+      url: '/api/v1/paged?keyword=probe-q',
+      remoteAddress: '198.51.100.9',
+      headers: { authorization: 'Bearer probe-bearer', 'user-agent': 'probe-agent/1.0' },
+    });
+    const requests = lines.filter((l) => l['msg'] === 'request');
+    expect(requests).toHaveLength(2);
+    for (const line of requests) {
+      expect(Object.keys(line).sort()).toEqual(
+        ['durationMs', 'level', 'method', 'msg', 'requestId', 'route', 'status', 'time'].sort(),
+      );
+    }
     const text = JSON.stringify(lines);
-    expect(text).not.toContain('probe-q');
-    expect(text).not.toContain('keyword=');
-    expect(text).not.toContain(FULL_KEY);
-    expect(text).not.toContain('Bearer');
+    for (const probe of [
+      'probe-q',
+      'keyword=',
+      FULL_KEY,
+      'Bearer',
+      'probe-bearer',
+      '198.51.100.9',
+      '192.0.2.44',
+      'probe-agent',
+      'probe-cookie',
+    ]) {
+      expect(text).not.toContain(probe);
+    }
   });
 
   it('logs 401 at warn', async () => {

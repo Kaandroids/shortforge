@@ -9,6 +9,8 @@ export const REFUSED_QUERY_NAMES: readonly string[] = [
   'key',
   'token',
   'access_token',
+  'access-token',
+  'api-key',
   'signature',
   'username',
   'password',
@@ -18,18 +20,24 @@ const KEY_FORMAT = /^sf_[A-Za-z0-9_-]{43}$/;
 
 /**
  * `onRequest` hook of the scope: refuses a credential in the query string before authentication
- * runs. The answer names the parameter and never echoes a value.
+ * runs. It checks the query as Fastify parsed it (`request.query`), so the hook and the routes
+ * never read two different queries. The answer names the parameter and never echoes a value; a
+ * parameter name shaped like a key is reported as `query` alone.
  */
 export function refuseCredentialsInUrl(request: FastifyRequest): Promise<void> {
-  const url = request.url;
-  const start = url.indexOf('?');
-  if (start === -1) return Promise.resolve();
-  const hash = url.indexOf('#', start);
-  const query = url.slice(start + 1, hash === -1 ? undefined : hash);
-  for (const [name, value] of new URLSearchParams(query)) {
-    const refusedName = REFUSED_QUERY_NAMES.includes(name.toLowerCase());
-    if (refusedName || KEY_FORMAT.test(value)) {
-      const field = `query.${refusedName ? name.toLowerCase() : name}`;
+  const query = request.query as Record<string, unknown> | undefined;
+  for (const [name, raw] of Object.entries(query ?? {})) {
+    const lower = name.toLowerCase();
+    let field: string | undefined;
+    if (KEY_FORMAT.test(name)) field = 'query';
+    else if (REFUSED_QUERY_NAMES.includes(lower)) field = `query.${lower}`;
+    else {
+      const values = Array.isArray(raw) ? raw : [raw];
+      if (values.some((value) => typeof value === 'string' && KEY_FORMAT.test(value))) {
+        field = `query.${name}`;
+      }
+    }
+    if (field !== undefined) {
       return Promise.reject(
         problem.validation([{ field, message: t('api.notInUrl') }], t('api.credentialsInUrl')),
       );
