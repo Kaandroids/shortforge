@@ -98,7 +98,7 @@ describe('the setup screen', () => {
     await waitFor(() => {
       expect(location().path).toBe('/login');
     });
-    expect(location().state).toEqual({ notice: 'setupDone' });
+    expect(await screen.findByText('Setup complete. Sign in.')).toBeTruthy();
     expect(posts(calls)[0]?.body).toEqual({
       token: 'the-token',
       siteName: 'My links',

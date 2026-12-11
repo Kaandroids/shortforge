@@ -30,7 +30,7 @@ export function LoginPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [params] = useSearchParams();
-  const { state } = useLocation() as { state: LoginState | null };
+  const location = useLocation() as { pathname: string; search: string; state: LoginState | null };
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [errors, setErrors] = useState<Partial<Record<Field, string>>>({});
@@ -59,7 +59,13 @@ export function LoginPage() {
     };
   }, [navigate]);
 
-  const notice = state?.notice;
+  // The notice is kept here and taken out of the history entry, which a reload would keep.
+  const [notice] = useState(location.state?.notice);
+  useEffect(() => {
+    if (location.state?.notice !== undefined) {
+      void navigate({ pathname: location.pathname, search: location.search }, { replace: true });
+    }
+  }, [location.pathname, location.search, location.state, navigate]);
 
   function focusField(field: Field) {
     // After the re-render that shows the error.

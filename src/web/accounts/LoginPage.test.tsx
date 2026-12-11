@@ -280,6 +280,16 @@ describe('the sign-in screen', () => {
     expect(shown.closest('[role="status"]')).toBeTruthy();
   });
 
+  it('takes the notice out of the history entry, so that a reload does not repeat it', async () => {
+    mockApi(open);
+    renderWithProviders(<AppRoutes />, { pathname: '/login', state: { notice: 'loggedOut' } });
+    expect(await screen.findByText('Logged out successfully')).toBeTruthy();
+    await waitFor(() => {
+      expect(screen.getByTestId('location').dataset['state']).toBe('null');
+    });
+    expect(screen.getByText('Logged out successfully')).toBeTruthy();
+  });
+
   it('replaces the notice with the error of a failed attempt', async () => {
     mockApi({
       ...open,
