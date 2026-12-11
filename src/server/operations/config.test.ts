@@ -228,6 +228,10 @@ describe('TRUST_PROXY', () => {
     ',10.0.0.1',
     'none,10.0.0.1',
     '10.0.0.0/',
+    '0.0.0.0/0',
+    '::/0',
+    '10.0.0.0/0',
+    '2001:db8::/00',
   ])('refuses %s', (value) => {
     expect(message({ TRUST_PROXY: value })).toBe(
       'Configuration error: TRUST_PROXY must be a comma-separated list of IP addresses or CIDR ranges, or none.',
@@ -330,5 +334,20 @@ describe('before initialisation', () => {
     vi.resetModules();
     const fresh = await import('./config.js');
     expect(() => fresh.getConfig()).toThrow('before initConfig');
+  });
+});
+
+describe('an error with no variable to name', () => {
+  it('uses a generic message from the catalogue', () => {
+    const failure = {
+      success: false,
+      error: { issues: [{ code: 'custom', message: 'x', path: [] }] },
+    };
+    const spy = vi.spyOn(envSchema, 'safeParse').mockReturnValueOnce(failure as never);
+    try {
+      expect(message({})).toBe('Configuration error: the environment could not be read.');
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

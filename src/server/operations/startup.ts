@@ -137,8 +137,17 @@ export async function serve(options: ServeOptions): Promise<number> {
 
     logger?.info(t('startup.shuttingDown'));
     // The scheduler stops here once it exists.
-    await app.close();
-    await database?.close();
+    try {
+      await app.close();
+      await database?.close();
+    } catch (err) {
+      const code = err instanceof Error && 'code' in err ? err.code : undefined;
+      logger?.fatal(
+        { errorClass: err instanceof Error ? err.name : 'unknown', code },
+        t('startup.shutdownFailed'),
+      );
+      return 1;
+    }
     return 0;
   } finally {
     process.off('SIGTERM', onSignal);

@@ -86,7 +86,9 @@ function parseAddressOrRange(text: string): string | undefined {
   if (version === 0) return undefined;
   if (prefix === undefined) return text;
   if (!/^\d{1,3}$/.test(prefix)) return undefined;
-  return Number(prefix) <= (version === 4 ? 32 : 128) ? text : undefined;
+  // Prefix 0 would trust every client, so it is refused.
+  const bits = Number(prefix);
+  return bits >= 1 && bits <= (version === 4 ? 32 : 128) ? text : undefined;
 }
 
 function parseList<T>(parseItem: (item: string) => T | undefined): Parser<T[]> {
@@ -195,6 +197,7 @@ export function parseConfig(env: Record<string, string | undefined>): ConfigResu
           ? t('config.error.required', { name })
           : t(`config.error.${name}` satisfies StringKey),
       );
+    if (issues.length === 0) return { ok: false, message: t('config.error.unknown') };
     return { ok: false, message: t('config.error.summary', { issues: issues.join('; ') }) };
   }
 

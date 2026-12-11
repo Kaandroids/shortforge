@@ -1,4 +1,5 @@
 import { afterAll, describe, expect, it } from 'vitest';
+import pino from 'pino';
 import { buildApp } from './app.js';
 import { createDatabase, readVersion } from './operations/index.js';
 
@@ -23,7 +24,7 @@ describe.skipIf(skip)('GET /healthz against PostgreSQL', () => {
     const app = await buildApp({
       version: readVersion(),
       checkDatabase: database.check,
-      logLevel: 'silent',
+      logger: pino({ level: 'silent' }),
     });
     const response = await app.inject({ method: 'GET', url: '/healthz' });
     await app.close();

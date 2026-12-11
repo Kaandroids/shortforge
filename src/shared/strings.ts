@@ -2,6 +2,7 @@
 // translation or a wording change touches one file.
 export const catalogue = {
   'config.error.summary': 'Configuration error: {issues}.',
+  'config.error.unknown': 'Configuration error: the environment could not be read.',
   'config.error.required': '{name} is required',
   'config.error.PUBLIC_URL':
     'PUBLIC_URL must be an http or https address without a path, query, fragment or credentials',
@@ -25,6 +26,7 @@ export const catalogue = {
   'startup.stoppedBySignal': 'startup stopped by signal',
   'startup.shuttingDown': 'shutting down',
   'startup.failed': 'startup failed',
+  'startup.shutdownFailed': 'shutdown failed',
 } as const;
 
 export type StringKey = keyof typeof catalogue;

@@ -5,11 +5,11 @@ import { serve } from '../operations/index.js';
 
 const code = await serve({
   port: 0,
-  createApp: async ({ config, database, version }) => {
+  createApp: async ({ logger, database, version }) => {
     const app = await buildApp({
       version,
       checkDatabase: database.check,
-      logLevel: config.logLevel,
+      logger,
     });
     app.get('/slow', async () => {
       await new Promise((resolve) => setTimeout(resolve, 1500));

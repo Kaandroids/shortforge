@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs';
 import fastifyStatic from '@fastify/static';
-import Fastify, { type FastifyInstance } from 'fastify';
+import Fastify, { type FastifyBaseLogger, type FastifyInstance } from 'fastify';
 import type { DatabaseCheck } from './operations/index.js';
 
 // A missing file with one of these extensions is a 404, not the app shell.
@@ -11,11 +11,12 @@ export interface AppOptions {
   checkDatabase: DatabaseCheck;
   /** Directory with the built admin app. When missing, `/admin` is not served. */
   webRoot?: string;
-  logLevel?: string;
+  /** The operations logger, so that the server's log lines share its level and format. */
+  logger: FastifyBaseLogger;
 }
 
 export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
-  const app = Fastify({ logger: { level: options.logLevel ?? 'info' } });
+  const app = Fastify({ loggerInstance: options.logger });
 
   // Log only the changes of the database state, not every probe.
   let databaseFailing = false;
