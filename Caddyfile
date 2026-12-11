@@ -7,11 +7,16 @@
 		}
 	}
 
-	# No raw client address and no query string in the log: addresses are masked
-	# to IPv4 /16 and IPv6 /32, and the query of the URI is dropped.
+	# Access logging is off, so this log holds Caddy's own lines (errors, TLS).
+	# Client addresses are masked to IPv4 /16 and IPv6 /32, the query string is cut
+	# from the URI and the request headers are removed (Referer carries queries,
+	# X-Forwarded-For and the like carry addresses).
+	# Do not turn on `debug`: it writes raw addresses into the message text, which no
+	# field rule reaches. A `log` block in a site must repeat this same `format filter`.
 	log {
+		level INFO
 		format filter {
-			wrap console
+			wrap json
 			fields {
 				request>remote_ip ip_mask {
 					ipv4 16
@@ -21,9 +26,16 @@
 					ipv4 16
 					ipv6 32
 				}
-				request>uri query {
-					delete *
+				remote_ip ip_mask {
+					ipv4 16
+					ipv6 32
 				}
+				remote ip_mask {
+					ipv4 16
+					ipv6 32
+				}
+				request>uri regexp "[?].*$" ""
+				request>headers delete
 			}
 		}
 	}
@@ -31,5 +43,11 @@
 
 {$SHORTFORGE_DOMAIN} {
 	encode zstd gzip
-	reverse_proxy shortforge:3000
+	reverse_proxy shortforge:3000 {
+		# Shorter than the application's keep-alive timeout (75 s), so Caddy never
+		# reuses a connection that the application is closing.
+		transport http {
+			keepalive 60s
+		}
+	}
 }
