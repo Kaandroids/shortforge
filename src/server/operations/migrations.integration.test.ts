@@ -75,8 +75,10 @@ describe.skipIf(skipWithoutDatabase)('runMigrations against PostgreSQL', () => {
   it('migrates a fresh database with the real migrations and applies nothing the second time', async () => {
     const { logger } = captureLogger();
     const pool = testDb.database.pool;
-    expect(await runMigrations(pool, { log: logger })).toEqual({ applied: ['0000_settings'] });
-    expect(await tables(pool)).toEqual(['settings']);
+    expect(await runMigrations(pool, { log: logger })).toEqual({
+      applied: ['0000_settings', '0001_users_sessions'],
+    });
+    expect(await tables(pool)).toEqual(['sessions', 'settings', 'users']);
     expect(await runMigrations(pool, { log: logger })).toEqual({ applied: [] });
   });
 

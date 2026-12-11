@@ -6,6 +6,12 @@ export interface AuditActor {
   username: string;
 }
 
+/** Who does a thing and in which request; passed to functions that write audit events. */
+export interface AuditContext {
+  actor: AuditActor | null;
+  requestId?: string;
+}
+
 /**
  * The fields an audit event may carry. Everything else is dropped silently. `username` is not on
  * the list: a failed sign-in must not log what was typed into that field.

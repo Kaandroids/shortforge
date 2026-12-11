@@ -86,6 +86,11 @@ export const catalogue = {
   'health.checkFailed': 'database check failed',
   'health.checkRecovered': 'database check recovered',
   'error.fallback': 'Internal Server Error',
+  'accounts.usernameInvalid': 'Use 3 to 64 characters: letters, digits, dot, underscore or hyphen',
+  'accounts.passwordInvalid': 'Use 12 to 128 characters',
+  'accounts.usernameTaken': 'This username is already taken',
+  'accounts.userNotFound': 'No user has this username',
+  'accounts.busy': 'Too many sign-ins are being checked; try again in a moment.',
 } as const;
 
 export type StringKey = keyof typeof catalogue;
