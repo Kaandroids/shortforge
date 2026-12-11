@@ -39,3 +39,33 @@ export const setupBodySchema = z.strictObject({
 export const setupDoneSchema = z.object({ username: z.string() }).meta({ id: 'SetupDone' });
 
 export type SetupBody = z.infer<typeof setupBodySchema>;
+
+/** The body of `PATCH /site`. */
+export const siteBodySchema = z.strictObject({ siteName: siteNameSchema });
+
+/** The address of a package or of the geolocation database: http or https only. */
+const httpUrlSchema = z.url({ protocol: /^https?$/ });
+
+/** One entry of the third-party list. `date` (a release month) is for the geolocation database. */
+export const componentSchema = z
+  .object({
+    name: z.string().min(1),
+    version: z.string().min(1),
+    licence: z.string().min(1),
+    url: httpUrlSchema,
+    date: z.string().optional(),
+  })
+  .meta({ id: 'AboutComponent' });
+
+export type Component = z.infer<typeof componentSchema>;
+
+/** The answer of `GET /about`. */
+export const aboutSchema = z
+  .object({
+    version: z.string(),
+    yourls: z.object({ name: z.string(), url: z.string(), licence: z.string() }),
+    components: z.array(componentSchema),
+  })
+  .meta({ id: 'About' });
+
+export type About = z.infer<typeof aboutSchema>;

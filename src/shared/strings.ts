@@ -107,6 +107,7 @@ export const catalogue = {
   'setup.tokenLog': 'setup token: open /admin/setup and enter it',
   'site.nameInvalid': 'Use 1 to 64 characters',
   'site.defaultName': 'Shortforge',
+  'about.thirdPartyInvalid': 'The third-party list is invalid and was ignored',
   'web.documentTitle': '{screen} · {site}',
   'web.skipLink': 'Skip to content',
   'web.loading': 'Loading',

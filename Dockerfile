@@ -15,7 +15,11 @@ RUN --mount=type=cache,id=pnpm,target=/pnpm/store pnpm install --frozen-lockfile
 FROM deps AS build
 COPY tsconfig*.json vite.config.ts ./
 COPY src ./src
+COPY scripts ./scripts
 RUN pnpm build
+# The About screen lists every production package, direct and transitive, with its licence. The
+# script fails on an empty list, so that a broken pipe cannot ship an image without it.
+RUN pnpm licenses list --prod --json | pnpm exec tsx scripts/third-party.ts > dist/third-party.json
 
 # Production dependencies only.
 FROM base AS prod-deps
