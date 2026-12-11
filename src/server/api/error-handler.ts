@@ -3,6 +3,9 @@ import { hasZodFastifySchemaValidationErrors } from 'fastify-type-provider-zod';
 import { problem, ProblemError, type FieldError } from '../../shared/problem.js';
 import { t } from '../../shared/strings.js';
 
+/** The most field errors one 400 answer lists. */
+export const MAX_ERRORS = 20;
+
 const parts: Record<string, string> = {
   body: 'body',
   querystring: 'query',
@@ -36,7 +39,7 @@ function validationErrors(error: FastifyError): FieldError[] {
 function toProblem(error: unknown): ProblemError | undefined {
   if (error instanceof ProblemError) return error;
   if (hasZodFastifySchemaValidationErrors(error)) {
-    return problem.validation(validationErrors(error));
+    return problem.validation(validationErrors(error).slice(0, MAX_ERRORS));
   }
   const code = (error as { code?: unknown } | null)?.code;
   switch (code) {

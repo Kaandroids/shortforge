@@ -34,6 +34,9 @@ export interface ApiFeature {
   routes: FastifyPluginAsyncZod;
 }
 
+/** Hooks that run before `identify` and `requireAuth`; features may not add them. */
+const FORBIDDEN_HOOKS = ['onRequest', 'preParsing', 'preValidation'] as const;
+
 const bodyMethods = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
 function isStrictObject(schema: unknown): boolean {
@@ -71,13 +74,15 @@ function createHooks(context: RouteContext): {
       } catch (error) {
         if (!(error instanceof ProblemError)) throw error;
         remembered.set(request, error);
-        return;
       }
-      if (request.auth === null) remembered.set(request, problem.unauthenticated());
     },
     requireAuth(request: FastifyRequest) {
       const failure = remembered.get(request);
-      return failure === undefined ? Promise.resolve() : Promise.reject(failure);
+      if (failure !== undefined) return Promise.reject(failure);
+      // Only a caller with a user passes; null, undefined or anything else is no caller.
+      const caller: unknown = request.auth;
+      const known = typeof caller === 'object' && caller !== null && 'user' in caller;
+      return known ? Promise.resolve() : Promise.reject(problem.unauthenticated());
     },
   };
 }
@@ -99,6 +104,14 @@ export function routeRules(feature: string, context: RouteContext) {
       const where = `${feature}: ${method} ${path}`;
       const config = (routeOptions.config ??= {});
       const auth = (config.auth ??= 'required');
+      if (auth !== 'required' && auth !== 'none') {
+        throw new Error(`${where}: config.auth must be 'required' or 'none'`);
+      }
+      for (const hook of FORBIDDEN_HOOKS) {
+        if ((routeOptions as unknown as Record<string, unknown>)[hook] !== undefined) {
+          throw new Error(`${where}: a route may not set ${hook}; authentication runs first`);
+        }
+      }
       const schema = (routeOptions.schema ??= {}) as Record<string, unknown>;
 
       if (typeof schema['summary'] !== 'string' || schema['summary'] === '') {
@@ -131,14 +144,9 @@ export function routeRules(feature: string, context: RouteContext) {
       routeOptions.bodyLimit = BODY_LIMIT;
 
       // The limiters of the rate-limit issue go between `identify` and `requireAuth`.
-      const hooks: preValidationAsyncHookHandler[] =
-        auth === 'required' ? [identify, requireAuth] : [];
+      const hooks: preValidationAsyncHookHandler[] = auth === 'none' ? [] : [identify, requireAuth];
       if (bodyMethods.has(method) && schema['body'] === undefined) hooks.push(refuseBody);
-      const own = routeOptions.preValidation;
-      routeOptions.preValidation = [
-        ...hooks,
-        ...(own === undefined ? [] : Array.isArray(own) ? own : [own]),
-      ];
+      routeOptions.preValidation = hooks;
     }
   };
 }
@@ -151,6 +159,25 @@ export async function registerFeature(
 ): Promise<void> {
   await scope.register(async (child) => {
     child.addHook('onRoute', routeRules(feature.name, context));
+    // Scopes below this one inherit the wrapper, so no hook of these kinds can run before
+    // authentication.
+    const original = (
+      child as unknown as {
+        addHook: (this: unknown, name: string, ...rest: unknown[]) => unknown;
+      }
+    ).addHook;
+    (child as unknown as { addHook: unknown }).addHook = function (
+      this: unknown,
+      name: string,
+      ...rest: unknown[]
+    ) {
+      if ((FORBIDDEN_HOOKS as readonly string[]).includes(name)) {
+        throw new Error(
+          `${feature.name}: a feature may not add the ${name} hook; authentication runs first`,
+        );
+      }
+      return original.call(this, name, ...rest);
+    };
     await child.register(feature.routes);
   });
 }
