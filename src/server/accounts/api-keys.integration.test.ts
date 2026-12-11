@@ -2,7 +2,7 @@ import { sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { apiKeySchema, createdApiKeySchema, meSchema } from '../../shared/accounts.js';
-import { problemSchema } from '../../shared/problem.js';
+import { problem, problemSchema } from '../../shared/problem.js';
 import { runMigrations, setLogger, type Db } from '../operations/index.js';
 import { buildTestApp } from '../test/app.js';
 import { bearerFor, createTestUser, fakePasswords, ORIGIN, signIn } from '../test/accounts.js';
@@ -186,6 +186,29 @@ describe.skipIf(skipWithoutDatabase)('API keys against PostgreSQL', () => {
       ).toBe(400);
     });
 
+    it.each([
+      ['a control character', 'a\u0000b'],
+      ['a newline', 'line\nbreak'],
+      ['a tab', 'a\tb'],
+      ['a right-to-left override', 'ab\u202Ecd'],
+      ['a left-to-right embedding', '\u202Aab'],
+      ['a bidi isolate', 'a\u2066b'],
+      ['a pop directional isolate', 'a\u2069b'],
+    ])('refuses a name with %s, naming body.name', async (_label, name) => {
+      const u = await signedIn();
+      const response = await create(u.headers, name);
+      expect(response.statusCode).toBe(400);
+      expect(response.json<{ errors: { field: string }[] }>().errors[0]?.field).toBe('body.name');
+      expect(await db.select().from(apiKeys)).toHaveLength(0);
+    });
+
+    it('accepts ordinary names with spaces, accents and emoji', async () => {
+      const u = await signedIn();
+      for (const name of ['CI deploy', 'café', 'robot 🤖', 'ключ']) {
+        expect((await create(u.headers, name)).statusCode).toBe(201);
+      }
+    });
+
     it('refuses unknown fields and a missing currentPassword with 400', async () => {
       const u = await signedIn();
       const extra = await call('POST', '/me/api-keys', u.headers, {
@@ -248,6 +271,26 @@ describe.skipIf(skipWithoutDatabase)('API keys against PostgreSQL', () => {
       // Even the right password is refused while the counter is full.
       expect((await create(headers)).statusCode).toBe(429);
       expect(verify).toHaveBeenCalledTimes(9);
+    });
+
+    it('gives the attempt back when the hashing queue is full (503), so load never uses the budget', async () => {
+      let full = true;
+      const busy: Passwords = {
+        ...passwords,
+        verify: (hash, password) =>
+          full ? Promise.reject(problem.unavailable()) : passwords.verify(hash, password),
+      };
+      app = await buildApp(busy);
+      const u = await user();
+      full = false;
+      const cookie = await signIn(app, u.username, probePassword);
+      const headers = { cookie, origin: ORIGIN };
+      full = true;
+      for (let i = 0; i < 15; i++) {
+        expect((await create(headers)).statusCode).toBe(503);
+      }
+      full = false;
+      expect((await create(headers)).statusCode).toBe(201);
     });
 
     it('gives a correct password back, so correct creations never use up the budget', async () => {

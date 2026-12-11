@@ -64,7 +64,10 @@ export const meSchema = z
   })
   .meta({ id: 'Me' });
 
-/** The name of an API key: 1 to 64 characters. */
+/** Control characters and the bidi overrides and isolates (U+202A-U+202E, U+2066-U+2069). */
+const FORBIDDEN_NAME_CHARACTERS = /[\p{Cc}\u202A-\u202E\u2066-\u2069]/u;
+
+/** The name of an API key: 1 to 64 characters, without control or bidi-control characters. */
 export const KEY_NAME_MAX = 64;
 export const keyNameSchema = z
   .string()
@@ -75,7 +78,10 @@ export const keyNameSchema = z
       return length >= 1 && length <= KEY_NAME_MAX;
     },
     { message: t('accounts.keyNameInvalid') },
-  );
+  )
+  .refine((name) => !FORBIDDEN_NAME_CHARACTERS.test(name), {
+    message: t('accounts.keyNameCharacters'),
+  });
 
 /** The caller's own password, sent again by sensitive actions. It is only verified. */
 export const currentPasswordSchema = z.string().min(1).max(PASSWORD_INPUT_LIMIT);

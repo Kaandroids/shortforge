@@ -10,5 +10,5 @@ export {
 } from './users.js';
 export { createAccounts, type Accounts, type AccountsDeps } from './feature.js';
 export { purgeExpiredSessions } from './sessions.js';
+// Test support: the test helper `bearerFor` creates keys through it.
 export { createApiKey } from './api-keys.js';
-export { findApiKey, revokeApiKey } from './api-keys.js';

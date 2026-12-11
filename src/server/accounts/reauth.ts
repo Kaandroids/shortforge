@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm';
 import type { FastifyRequest } from 'fastify';
-import { problem } from '../../shared/problem.js';
+import { problem, ProblemError } from '../../shared/problem.js';
 import { t } from '../../shared/strings.js';
 import type { AttemptLimit } from '../api/index.js';
 import type { Db } from '../operations/index.js';
@@ -32,7 +32,17 @@ export async function reauthenticate(
     .from(users)
     .where(eq(users.id, caller.id));
   if (row === undefined) throw problem.unauthenticated();
-  if (!(await passwords.verify(row.passwordHash, currentPassword))) {
+  let correct: boolean;
+  try {
+    correct = await passwords.verify(row.passwordHash, currentPassword);
+  } catch (err) {
+    // A full hashing queue refuses the load, not the password: it must not use up the budget.
+    if (err instanceof ProblemError && err.slug === 'unavailable') {
+      usernameLimit.refund(caller.username);
+    }
+    throw err;
+  }
+  if (!correct) {
     throw problem.validation([
       { field: 'body.currentPassword', message: t('accounts.currentPasswordWrong') },
     ]);

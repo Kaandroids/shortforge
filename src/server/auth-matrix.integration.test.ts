@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { problemSchema } from '../shared/problem.js';
-import { createAccounts, findApiKey, revokeApiKey } from './accounts/index.js';
+import { createAccounts } from './accounts/index.js';
 import type { ApiFeature } from './api/index.js';
 import { runMigrations, setLogger, type Config, type Db } from './operations/index.js';
 import { buildTestApp } from './test/app.js';
@@ -80,13 +80,6 @@ describe.skipIf(skipWithoutDatabase)('the authentication matrix', () => {
     return built;
   }
 
-  /** The id of the key behind an Authorization header. */
-  async function keyIdOf(header: { authorization: string }): Promise<string> {
-    const found = await findApiKey(db, header.authorization.slice('Bearer '.length));
-    if (found === undefined) throw new Error('key not found');
-    return found.id;
-  }
-
   beforeAll(async () => {
     testDb = await createTestDatabase();
     db = testDb.database.db;
@@ -101,7 +94,19 @@ describe.skipIf(skipWithoutDatabase)('the authentication matrix', () => {
     }
     key = await bearerFor(db, users[0]?.id ?? '', 'matrix');
     revokedKey = await bearerFor(db, users[0]?.id ?? '', 'revoked');
-    await revokeApiKey(db, users[0]?.id ?? '', await keyIdOf(revokedKey), { actor: null });
+    // The key is revoked through the API, as a person would: cookie and Origin of the first user.
+    const owner = { cookie: cookies[0] ?? '', origin: ORIGIN };
+    const listed = await app.inject({ method: 'GET', url: '/api/v1/me/api-keys', headers: owner });
+    const revokedId = listed
+      .json<{ items: { id: string; name: string }[] }>()
+      .items.find((item) => item.name === 'revoked')?.id;
+    if (revokedId === undefined) throw new Error('the key to revoke is not listed');
+    const revoked = await app.inject({
+      method: 'DELETE',
+      url: `/api/v1/me/api-keys/${revokedId}`,
+      headers: owner,
+    });
+    if (revoked.statusCode !== 204) throw new Error(`revoking answered ${revoked.statusCode}`);
   });
   afterAll(async () => {
     await app.close();

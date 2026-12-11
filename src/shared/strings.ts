@@ -97,6 +97,7 @@ export const catalogue = {
   'accounts.userNotFound': 'No user has this username',
   'accounts.invalidCredentials': 'Invalid username or password',
   'accounts.keyNameInvalid': 'Use 1 to 64 characters',
+  'accounts.keyNameCharacters': 'Do not use control or text-direction characters',
   'accounts.currentPasswordWrong': 'The current password is wrong',
   'accounts.keyNotFound': 'No API key with this id',
   'accounts.busy': 'Too many sign-ins are being checked; try again in a moment.',
