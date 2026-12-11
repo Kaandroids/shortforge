@@ -64,7 +64,46 @@ describe('module boundaries', () => {
       "import '../operations/database.js';",
     ],
     ['test code from a folder not listed', 'src/server/links/a.ts', "import '../test/auth.js';"],
-    ['a deep api import from the source root', 'src/a.ts', "import './server/api/register.js';"],
+    [
+      'a deep import into accounts from another module',
+      'src/server/links/a.ts',
+      "import '../accounts/users.js';",
+    ],
+    [
+      'a deep import into accounts from app.ts',
+      'src/server/app.ts',
+      "import './accounts/passwords.js';",
+    ],
+    [
+      'a test deep-importing accounts',
+      'src/server/api/a.test.ts',
+      "import '../accounts/users.js';",
+    ],
+    [
+      'a test helper deep-importing accounts',
+      'src/server/test/a.ts',
+      "import '../accounts/users.js';",
+    ],
+    [
+      'operations importing accounts',
+      'src/server/operations/a.ts',
+      "import '../accounts/index.js';",
+    ],
+    [
+      'operations importing accounts from a subfolder',
+      'src/server/operations/http/a.ts',
+      "import '../../accounts/index.js';",
+    ],
+    ['api importing accounts', 'src/server/api/a.ts', "import '../accounts/index.js';"],
+    ['accounts importing app.ts', 'src/server/accounts/a.ts', "import '../app.js';"],
+    ['accounts importing cli.ts', 'src/server/accounts/a.ts', "import '../cli.js';"],
+    [
+      'accounts deep-importing operations',
+      'src/server/accounts/a.ts',
+      "import '../operations/database.js';",
+    ],
+    ['accounts deep-importing api', 'src/server/accounts/a.ts', "import '../api/register.js';"],
+    ['accounts importing test code', 'src/server/accounts/a.ts', "import '../test/config.js';"],
     ['shared importing the server', 'src/shared/a.ts', "import '../server/app.js';"],
     ['the admin app importing the server', 'src/web/a.tsx', "import '../server/app.js';"],
   ])('refuses %s', async (_name, filePath, code) => {
@@ -104,6 +143,36 @@ describe('module boundaries', () => {
       'a folder not listed through the indexes',
       'src/server/links/a.ts',
       "import '../operations/index.js'; import '../api/index.js';",
+    ],
+    [
+      'accounts through the operations and api indexes',
+      'src/server/accounts/a.ts',
+      "import '../operations/index.js'; import '../api/index.js'; import './users.js';",
+    ],
+    [
+      'app.ts and cli.ts through the accounts index',
+      'src/server/cli.ts',
+      "import './accounts/index.js';",
+    ],
+    [
+      'a test of accounts importing the test helpers',
+      'src/server/accounts/a.test.ts',
+      "import '../test/config.js'; import '../operations/index.js';",
+    ],
+    [
+      'another module through the accounts index',
+      'src/server/links/a.ts',
+      "import '../accounts/index.js';",
+    ],
+    [
+      'the admin app importing its own api folder',
+      'src/web/app/x.tsx',
+      "import '../api/client.js';",
+    ],
+    [
+      'the admin app importing its own accounts and operations folders',
+      'src/web/app/x.tsx',
+      "import '../accounts/LoginPage.js'; import '../operations/AboutPage.js';",
     ],
     ['the admin app importing shared', 'src/web/a.tsx', "import '../shared/problem.js';"],
   ])('allows %s', async (_name, filePath, code) => {

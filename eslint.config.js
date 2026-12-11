@@ -16,6 +16,14 @@ const apiAtAll = {
   group: ['**/api', '**/api/**'],
   message: 'operations must not import api: that would be an import cycle.',
 };
+const accountsModule = {
+  regex: '(^|/)accounts(/|$)(?!index\\.js$)',
+  message: 'Import the accounts module only through its index.js.',
+};
+const accountsAtAll = {
+  group: ['**/accounts', '**/accounts/**'],
+  message: 'This module must not import accounts: that would be an import cycle.',
+};
 const operationsModule = {
   regex: '(^|/)operations(/|$)(?!index\\.js$)',
   message: 'Import the operations module only through its index.js.',
@@ -43,17 +51,47 @@ const productionIgnores = [...testFiles, 'src/server/test/**'];
 const boundaryConfigs = [
   // Catch-alls first, so that a new module folder such as src/server/links is covered without
   // editing this file; the specific blocks below override them for their own files.
-  importRule(['src/**/*.{ts,tsx}'], [testCode, apiModule, operationsModule], productionIgnores),
-  importRule(['src/**/*.test.{ts,tsx}', 'src/server/test/**/*.ts'], [apiModule, operationsModule]),
-  importRule(['src/server/operations/**/*.ts'], [testCode, apiAtAll, appAtAll], productionIgnores),
-  importRule(['src/server/api/**/*.ts'], [testCode, operationsModule, appAtAll], productionIgnores),
-  importRule(['src/server/*.ts'], [testCode, operationsModule, apiModule], productionIgnores),
+  // The module patterns apply to the server only: the admin app has folders of the same names.
+  importRule(['src/**/*.{ts,tsx}'], [testCode], productionIgnores),
+  importRule(
+    ['src/server/**/*.ts'],
+    [testCode, apiModule, operationsModule, accountsModule],
+    productionIgnores,
+  ),
+  importRule(
+    ['src/server/**/*.test.ts', 'src/server/test/**/*.ts'],
+    [apiModule, operationsModule, accountsModule],
+  ),
+  importRule(
+    ['src/server/operations/**/*.ts'],
+    [testCode, apiAtAll, accountsAtAll, appAtAll],
+    productionIgnores,
+  ),
+  importRule(
+    ['src/server/api/**/*.ts'],
+    [testCode, operationsModule, accountsAtAll, appAtAll],
+    productionIgnores,
+  ),
+  importRule(
+    ['src/server/accounts/**/*.ts'],
+    [testCode, apiModule, operationsModule, appAtAll],
+    productionIgnores,
+  ),
+  importRule(
+    ['src/server/*.ts'],
+    [testCode, operationsModule, apiModule, accountsModule],
+    productionIgnores,
+  ),
   importRule(['src/shared/**/*.ts'], [testCode, serverFromShared], testFiles),
   importRule(['src/web/**/*.{ts,tsx}'], [testCode, serverFromWeb], testFiles),
   // Test files may import test code, but still not the inside of another module.
-  importRule(['src/server/operations/**/*.test.ts'], [apiModule]),
-  importRule(['src/server/api/**/*.test.ts'], [operationsModule]),
-  importRule(['src/server/*.test.ts', 'src/server/test/**/*.ts'], [operationsModule, apiModule]),
+  importRule(['src/server/operations/**/*.test.ts'], [apiModule, accountsModule]),
+  importRule(['src/server/api/**/*.test.ts'], [operationsModule, accountsModule]),
+  importRule(['src/server/accounts/**/*.test.ts'], [apiModule, operationsModule]),
+  importRule(
+    ['src/server/*.test.ts', 'src/server/test/**/*.ts'],
+    [operationsModule, apiModule, accountsModule],
+  ),
   importRule(['src/shared/**/*.test.ts'], [serverFromShared]),
   importRule(['src/web/**/*.test.{ts,tsx}'], [serverFromWeb]),
   {
