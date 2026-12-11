@@ -1,4 +1,4 @@
-import { formatDateTime } from '../../shared/format.js';
+import { formatDate, formatDateTime } from '../../shared/format.js';
 import { useSite } from '../api/queries.js';
 
 /**
@@ -8,4 +8,10 @@ import { useSite } from '../api/queries.js';
 export function useFormatDateTime(): (iso: string) => string {
   const timeZone = useSite().data?.siteTimezone ?? 'UTC';
   return (iso) => formatDateTime(new Date(iso), timeZone);
+}
+
+/** Like `useFormatDateTime`, for the date alone. */
+export function useFormatDate(): (iso: string) => string {
+  const timeZone = useSite().data?.siteTimezone ?? 'UTC';
+  return (iso) => formatDate(new Date(iso), timeZone);
 }

@@ -135,3 +135,10 @@ export const passwordResetBodySchema = z.strictObject({
   currentPassword: currentPasswordSchema,
   revokeApiKeys: z.boolean().default(true),
 });
+
+/** The body of `PATCH /me/password`. The caller's keys are kept unless told to revoke them. */
+export const passwordChangeBodySchema = z.strictObject({
+  currentPassword: currentPasswordSchema,
+  newPassword: passwordSchema,
+  revokeApiKeys: z.boolean().default(false),
+});

@@ -1,4 +1,4 @@
-import { asc, count, eq, sql } from 'drizzle-orm';
+import { and, asc, count, eq, sql } from 'drizzle-orm';
 import {
   canonicalUsername,
   canonicalUsernameOrUndefined,
@@ -13,6 +13,7 @@ import { argon2Passwords, type Passwords } from './passwords.js';
 import { holdCaller, type VerifiedCaller } from './reauth.js';
 import { revokeAllApiKeys, type Guard } from './api-keys.js';
 import { sessions, users } from './schema.js';
+import { deleteOtherSessions, rotateSession } from './sessions.js';
 
 export interface UserRef {
   id: string;
@@ -270,4 +271,49 @@ export async function setPasswordById(
     targetUsername: result.user.username,
     apiKeysRevoked: result.revoked,
   });
+}
+
+/**
+ * The own password change, after the caller's current password was verified. The new hash is
+ * computed before the transaction. In one transaction it replaces the hash, gives the current
+ * session a new token, deletes the user's other sessions and, when asked, revokes all keys. A
+ * session that no longer holds the presented token ends the change with a 401 and nothing is kept.
+ */
+export async function changeOwnPassword(
+  db: Db,
+  input: {
+    /** What the re-authentication verified. */
+    caller: VerifiedCaller;
+    /** SHA-256 of the token the request presented. */
+    tokenHash: string;
+    newPassword: string;
+    revokeApiKeys: boolean;
+  },
+  ctx: AuditContext,
+  passwords: Passwords = argon2Passwords,
+): Promise<{ token: string; expiresAt: Date; now: number }> {
+  const checked = checkPassword(input.newPassword);
+  if ('error' in checked) throw problem.validation([{ ...checked.error, field: 'newPassword' }]);
+  const passwordHash = await passwords.hash(checked.password);
+  const now = Date.now();
+  const { caller } = input;
+  const changed = await db.transaction(async (tx) => {
+    // The user row is locked for writing while it still holds the verified hash: a reset or
+    // another change since the check makes this a 401. The session is locked next, as the same
+    // token that was presented.
+    const [locked] = await tx
+      .select({ id: users.id })
+      .from(users)
+      .where(and(eq(users.id, caller.userId), eq(users.passwordHash, caller.passwordHash)))
+      .for('update');
+    if (locked === undefined) throw problem.unauthenticated();
+    const rotated = await rotateSession(tx, caller.sessionId, input.tokenHash, now);
+    if (rotated === undefined) throw problem.unauthenticated();
+    await tx.update(users).set({ passwordHash }).where(eq(users.id, caller.userId));
+    await deleteOtherSessions(tx, caller.userId, caller.sessionId);
+    const revoked = input.revokeApiKeys ? await revokeAllApiKeys(tx, caller.userId) : 0;
+    return { rotated, revoked };
+  });
+  audit('user.password_changed', ctx.actor, { requestId: ctx.requestId, count: changed.revoked });
+  return { ...changed.rotated, now };
 }

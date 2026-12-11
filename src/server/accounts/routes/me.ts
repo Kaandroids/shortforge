@@ -6,19 +6,23 @@ import {
   apiKeySchema,
   createdApiKeySchema,
   meSchema,
+  passwordChangeBodySchema,
 } from '../../../shared/accounts.js';
 import { problem } from '../../../shared/problem.js';
-import type { Db } from '../../operations/index.js';
+import { type Config, type Db } from '../../operations/index.js';
 import { createApiKey, listApiKeys, revokeApiKey } from '../api-keys.js';
 import { holdCaller, reauthenticate, type ReauthDeps } from '../reauth.js';
 import { users } from '../schema.js';
+import { presentedToken, setSessionCookie } from '../sessions.js';
+import { sha256Hex } from '../tokens.js';
+import { changeOwnPassword } from '../users.js';
 
-export type MeRouteDeps = ReauthDeps & { db: Db };
+export type MeRouteDeps = ReauthDeps & { db: Db; config: Config };
 
 export const meRoutes =
   (deps: MeRouteDeps): FastifyPluginAsyncZod =>
   (scope) => {
-    const { db } = deps;
+    const { db, config, passwords } = deps;
     scope.get(
       '/me',
       {
@@ -46,6 +50,41 @@ export const meRoutes =
           createdAt: row.createdAt.toISOString(),
           lastLoginAt: row.lastLoginAt?.toISOString() ?? null,
         };
+      },
+    );
+
+    scope.patch(
+      '/me/password',
+      {
+        config: { auth: 'session' },
+        schema: {
+          summary: 'Change your own password',
+          description:
+            'Needs the current password; a wrong one counts toward the sign-in limit of the username. Your other sessions are signed out and this one gets a new cookie. Your API keys are revoked only when `revokeApiKeys` is true.',
+          body: passwordChangeBodySchema,
+          response: { 204: z.null() },
+        },
+      },
+      async (request, reply) => {
+        const caller = request.auth;
+        if (caller?.sessionId === undefined) throw problem.unauthenticated();
+        const { currentPassword, newPassword, revokeApiKeys } = request.body;
+        const held = await reauthenticate(deps, request, currentPassword);
+        const presented = presentedToken(request, config);
+        if (presented === undefined) throw problem.unauthenticated();
+        const changed = await changeOwnPassword(
+          db,
+          {
+            caller: held,
+            tokenHash: sha256Hex(presented),
+            newPassword,
+            revokeApiKeys,
+          },
+          { actor: caller.user, requestId: request.id },
+          passwords,
+        );
+        setSessionCookie(reply, config, changed.token, changed.expiresAt, changed.now);
+        return reply.code(204).send(null);
       },
     );
 

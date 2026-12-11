@@ -6,3 +6,8 @@ export function formatDateTime(date: Date, timeZone: string): string {
     timeStyle: 'short',
   }).format(date);
 }
+
+/** A date in the site's time zone, such as `Jan 5, 2026`. */
+export function formatDate(date: Date, timeZone: string): string {
+  return new Intl.DateTimeFormat('en', { timeZone, dateStyle: 'medium' }).format(date);
+}

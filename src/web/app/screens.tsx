@@ -1,11 +1,12 @@
 import type { ReactElement } from 'react';
 import type { StringKey } from '../../shared/strings.js';
-import { UsersPage } from '../accounts/UsersPage.js';
+import { AccountPage } from '../accounts/AccountPage.js';
 import { LoginPage } from '../accounts/LoginPage.js';
 import { LinksPage } from '../links/LinksPage.js';
 import { ToolsPage } from '../links/ToolsPage.js';
 import { AboutPage } from '../operations/AboutPage.js';
 import { SetupPage } from '../operations/SetupPage.js';
+import { UsersPage } from '../accounts/UsersPage.js';
 
 /** One screen of the admin app. A module adds a screen by adding an entry to `screens`. */
 export interface ScreenDef {
@@ -36,6 +37,12 @@ export const screens: ScreenDef[] = [
     element: <UsersPage />,
     layout: 'shell',
     nav: { label: 'web.nav.users', order: 30 },
+  },
+  {
+    path: '/account',
+    element: <AccountPage />,
+    layout: 'shell',
+    nav: { label: 'web.nav.account', order: 40 },
   },
   {
     path: '/about',

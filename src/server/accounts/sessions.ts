@@ -1,4 +1,4 @@
-import { and, eq, lte, or } from 'drizzle-orm';
+import { and, eq, lte, ne, or } from 'drizzle-orm';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { Config, Db } from '../operations/index.js';
 import { sessions, users } from './schema.js';
@@ -135,6 +135,42 @@ export async function insertSession(
     expiresAt,
   });
   return { token, expiresAt };
+}
+
+/**
+ * Gives a session a new token and slides its expiry; `created_at` stays, so the maximum age does
+ * not move. The write holds only while the session still has the presented token, so a parallel
+ * request that lost the race finds nothing and gets undefined.
+ */
+export async function rotateSession(
+  tx: Pick<Db, 'select' | 'update'>,
+  sessionId: string,
+  presentedTokenHash: string,
+  now: number,
+): Promise<{ token: string; expiresAt: Date } | undefined> {
+  const holds = and(eq(sessions.id, sessionId), eq(sessions.tokenHash, presentedTokenHash));
+  const [current] = await tx
+    .select({ createdAt: sessions.createdAt })
+    .from(sessions)
+    .where(holds)
+    .for('update');
+  if (current === undefined) return undefined;
+  const token = randomToken();
+  const expiresAt = slidExpiry(current.createdAt, now);
+  await tx
+    .update(sessions)
+    .set({ tokenHash: sha256Hex(token), lastSeenAt: new Date(now), expiresAt })
+    .where(holds);
+  return { token, expiresAt };
+}
+
+/** Deletes every session of the user except one. */
+export async function deleteOtherSessions(
+  tx: Pick<Db, 'delete'>,
+  userId: string,
+  keepSessionId: string,
+): Promise<void> {
+  await tx.delete(sessions).where(and(eq(sessions.userId, userId), ne(sessions.id, keepSessionId)));
 }
 
 export async function deleteSessionById(db: Pick<Db, 'delete'>, id: string): Promise<void> {
