@@ -183,7 +183,7 @@ describe('the users screen', () => {
       await user.type(within(dialog).getByLabelText('Your password'), 'my-own-password');
       await user.click(within(dialog).getByRole('button', { name: 'Add user' }));
       expect(await within(dialog).findByText('This username is already taken')).toBeTruthy();
-      expect((within(dialog).getByLabelText('Username') as HTMLInputElement).value).toBe('Bob');
+      expect(within(dialog).getByLabelText<HTMLInputElement>('Username').value).toBe('Bob');
       expect(within(dialog).queryByRole('alert')).toBeNull();
     });
 
@@ -213,7 +213,7 @@ describe('the users screen', () => {
         expect(screen.queryByRole('dialog')).toBeNull();
       });
       const again = await openDialog(user, 'Add user');
-      expect((within(again).getByLabelText('Username') as HTMLInputElement).value).toBe('');
+      expect(within(again).getByLabelText<HTMLInputElement>('Username').value).toBe('');
     });
   });
 

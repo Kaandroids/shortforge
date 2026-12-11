@@ -356,6 +356,13 @@ function DeleteForm({
   );
 }
 
+const controlLabels = {
+  first: t('web.users.pageFirst'),
+  previous: t('web.users.pagePrevious'),
+  next: t('web.users.pageNext'),
+  last: t('web.users.pageLast'),
+} as const;
+
 function dialogTitle(dialog: Dialog): string {
   if (dialog.kind === 'add') return t('web.users.addTitle');
   const name = dialog.user.username;
@@ -548,8 +555,9 @@ export function UsersPage() {
               value={page}
               onChange={setPage}
               aria-label={t('web.users.pages')}
-              getControlProps={(control) => ({
-                'aria-label': control,
+              getControlProps={(control) => ({ 'aria-label': controlLabels[control] })}
+              getItemProps={(number) => ({
+                'aria-label': t('web.users.pageNumber', { page: number }),
               })}
             />
           </Group>
