@@ -138,7 +138,7 @@ describe('the layout', () => {
   });
 
   it('renders the login and setup routes without the layout', async () => {
-    mockApi({ 'GET /site': json(200, site) });
+    mockApi({ 'GET /site': json(200, site), 'GET /setup': json(200, { required: true }) });
     for (const route of ['/login', '/setup']) {
       const { unmount } = renderWithProviders(<AppRoutes />, route);
       expect(await screen.findByRole('heading', { level: 1 })).toBeTruthy();

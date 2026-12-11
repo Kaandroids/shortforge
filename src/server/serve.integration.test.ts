@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createTestDatabase, skipWithoutDatabase, type TestDatabase } from './test/database.js';
@@ -175,8 +176,37 @@ describe.skipIf(skipWithoutDatabase)('shortforge serve, started and stopped', ()
         .split('\n')
         .find((text) => text.includes('migration applied'));
       expect(JSON.parse(line ?? '{}')).toMatchObject({ level: 30, migration: '0000_settings' });
-      const rows = await own.database.pool.query('SELECT 1 FROM settings');
-      expect(rows.rowCount).toBe(0);
+      // Only the setup token's hash: no user exists yet, and no other setting is written.
+      const rows = await own.database.pool.query('SELECT key FROM settings');
+      expect(rows.rows).toEqual([{ key: 'setup_token_hash' }]);
+    } finally {
+      await own.drop();
+    }
+  }, 30_000);
+
+  it('writes the setup token at fatal log level and stores only its hash', async () => {
+    const own = await createTestDatabase();
+    try {
+      const child = start({ ...baseEnv, DATABASE_URL: own.url, LOG_LEVEL: 'fatal' });
+      await listening(child);
+      child.process.kill('SIGTERM');
+      await child.exited;
+      const line = child
+        .stdout()
+        .split('\n')
+        .find((text) => text.includes('setup.token'));
+      const entry = JSON.parse(line ?? '{}') as { event?: string; token?: string };
+      expect(entry.event).toBe('setup.token');
+      expect(entry.token).toMatch(/^[A-Za-z0-9_-]{32}$/);
+      const rows = await own.database.pool.query<{ value: string }>(
+        "SELECT value FROM settings WHERE key = 'setup_token_hash'",
+      );
+      expect(rows.rows[0]?.value).toBe(
+        createHash('sha256')
+          .update(entry.token ?? '')
+          .digest('hex'),
+      );
+      expect(JSON.stringify(rows.rows)).not.toContain(entry.token);
     } finally {
       await own.drop();
     }

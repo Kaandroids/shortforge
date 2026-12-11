@@ -2,10 +2,16 @@ import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import Fastify, { LogController, type FastifyBaseLogger, type FastifyInstance } from 'fastify';
 import { registerApi, type ApiFeature, type Authenticate } from './api/index.js';
-import { registerAdminStatic, registerRootRedirect, shellFallback } from './admin-static.js';
+import {
+  isShellPath,
+  registerAdminStatic,
+  registerRootRedirect,
+  shellFallback,
+} from './admin-static.js';
 import {
   createFrameworkErrors,
   registerOperationsHttp,
+  registerSetupRedirect,
   type Config,
   type Database,
   type Logger,
@@ -25,6 +31,8 @@ export interface AppOptions {
   authenticate: Authenticate;
   /** The API features, in registration order. */
   features: ApiFeature[];
+  /** True while no user exists: `/admin` pages then go to the setup screen. Unset: no redirect. */
+  setupRequired?: () => Promise<boolean>;
 }
 
 export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
@@ -61,6 +69,9 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     version: options.version,
     shellFallback: serveAdmin ? shellFallback : undefined,
   });
+  if (options.setupRequired !== undefined) {
+    registerSetupRedirect(app, { setupRequired: options.setupRequired, isShellPath });
+  }
   registerRootRedirect(app);
   if (serveAdmin) await registerAdminStatic(app, webRoot);
 

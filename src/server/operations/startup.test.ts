@@ -14,6 +14,7 @@ vi.mock('./database.js', () => ({
   connectWithRetry: () => Promise.resolve(),
 }));
 vi.mock('./migrations.js', () => ({ runMigrations: () => Promise.resolve({ applied: [] }) }));
+vi.mock('./setup.js', () => ({ prepareSetupToken: () => Promise.resolve() }));
 vi.mock('./settings.js', () => ({ validateAllSettings: () => Promise.resolve() }));
 
 function fakeSteps(calls: string[], onStep?: (name: string) => void): StartupSteps {
@@ -111,6 +112,7 @@ describe('serve shutdown', () => {
     const failure = Object.assign(new Error('secret-detail-probe'), { code: 'EBUSY' });
     const exitCode = serve({
       port: 0,
+      hasUsers: () => Promise.resolve(true),
       createApp: ({ logger }) => {
         logger.fatal = fatal as never;
         // Once listening has started, a signal begins the graceful shutdown.

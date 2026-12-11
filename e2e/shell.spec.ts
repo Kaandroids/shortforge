@@ -11,7 +11,7 @@ const me = {
   lastLoginAt: null,
 };
 
-/** Answers `GET /api/v1/me` as a signed-in user: no user exists before setup, so the sign-in cannot run yet. */
+/** Answers `GET /api/v1/me` as a signed-in user: the shell tests do not depend on a user's password. */
 async function signedInAs(page: Page): Promise<void> {
   await page.route('**/api/v1/me', (route) => route.fulfill({ json: me }));
 }

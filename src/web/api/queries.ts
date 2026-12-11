@@ -1,12 +1,13 @@
 import { useQuery } from '@tanstack/react-query';
 import { meSchema } from '../../shared/accounts.js';
-import { siteSchema } from '../../shared/site.js';
+import { setupStatusSchema, siteSchema } from '../../shared/site.js';
 import { t } from '../../shared/strings.js';
 import { api } from './client.js';
 
 export const queryKeys = {
   me: ['me'] as const,
   site: ['site'] as const,
+  setup: ['setup'] as const,
 };
 
 /** The signed-in user. A 401 sends the browser to the login route (see the API client). */
@@ -43,4 +44,15 @@ export function useSiteName(): string {
  */
 export function useSiteSettled(): boolean {
   return !useSite().isPending;
+}
+
+/** Whether first-run setup is still open; read once per visit to the setup screen. */
+export function useSetupStatus() {
+  return useQuery({
+    queryKey: queryKeys.setup,
+    queryFn: () => api('GET', '/setup', { schema: setupStatusSchema }),
+    staleTime: 0,
+    gcTime: 0,
+    retry: false,
+  });
 }

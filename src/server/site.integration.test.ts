@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { problemSchema } from '../shared/problem.js';
 import { siteSchema } from '../shared/site.js';
 import {
+  createSetupGate,
   getSiteName,
   runMigrations,
   setSetting,
@@ -33,7 +34,14 @@ describe.skipIf(skipWithoutDatabase)('GET /site and the admin app against Postgr
     ({ app } = await buildTestApp({
       config,
       webRoot,
-      features: [siteFeature({ db, config })],
+      features: [
+        siteFeature({
+          db,
+          config,
+          setup: createSetupGate({ db, hasUsers: () => Promise.resolve(true) }),
+          createUser: () => Promise.reject(new Error('not used')),
+        }),
+      ],
     }));
   });
   afterAll(async () => {
