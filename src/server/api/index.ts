@@ -3,3 +3,9 @@ export { denyAll } from './auth.js';
 export type { ApiRouteConfig, AuthContext, Authenticate, RouteLimit } from './auth.js';
 export { registerApi, type ApiOptions } from './register.js';
 export { PUBLIC_ROUTES, type ApiFeature } from './route-rules.js';
+export {
+  listResponseSchema,
+  pageInfo,
+  pagedQuerySchema,
+  pagedResponseSchema,
+} from '../../shared/pagination.js';
