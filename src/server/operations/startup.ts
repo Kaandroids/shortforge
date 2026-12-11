@@ -2,8 +2,11 @@ import { constants } from 'node:os';
 import type { FastifyInstance } from 'fastify';
 import { t } from '../../shared/strings.js';
 import { initConfig, type Config } from './config.js';
-import { createDatabase, type Database } from './database.js';
+import { connectWithRetry, createDatabase, setDb, type Database } from './database.js';
+import { StartupAborted, StartupError } from './errors.js';
 import { createLogger, setLogger, type Logger } from './logger.js';
+import { runMigrations } from './migrations.js';
+import { validateAllSettings } from './settings.js';
 import { readVersion } from './version.js';
 
 /** The startup steps in their fixed order. Later milestones fill in the placeholders. */
@@ -18,13 +21,7 @@ export const startupOrder = [
 export type StartupStepName = (typeof startupOrder)[number];
 export type StartupSteps = Record<StartupStepName, (signal: AbortSignal) => Promise<void>>;
 
-/** Thrown by `runStartup` when a signal arrived before the next step. */
-export class StartupAborted extends Error {
-  constructor() {
-    super('startup aborted');
-    this.name = 'StartupAborted';
-  }
-}
+export { StartupAborted };
 
 /** Thrown when a step has already told the operator what is wrong. */
 class StartupReported extends Error {}
@@ -88,12 +85,17 @@ export async function serve(options: ServeOptions): Promise<number> {
       }
       return Promise.resolve();
     },
-    database: () => {
-      // Connection retry and migrations come with the database issue.
-      database = createDatabase(config?.databaseUrl);
-      return Promise.resolve();
+    database: async (stepSignal) => {
+      if (config === undefined) throw new Error('startup steps ran out of order');
+      database = createDatabase(config.databaseUrl);
+      setDb(database.db);
+      await connectWithRetry(database, { signal: stepSignal });
+      await runMigrations(database.pool, { signal: stepSignal });
     },
-    settings: () => Promise.resolve(),
+    settings: async () => {
+      if (database === undefined) throw new Error('startup steps ran out of order');
+      await validateAllSettings(database.db);
+    },
     setupToken: () => Promise.resolve(),
     listen: async () => {
       if (config === undefined || logger === undefined || database === undefined) {
@@ -111,7 +113,10 @@ export async function serve(options: ServeOptions): Promise<number> {
       await runStartup(steps, controller.signal);
     } catch (err) {
       if (!(err instanceof StartupAborted)) {
-        if (!(err instanceof StartupReported)) {
+        if (err instanceof StartupError && logger) {
+          // The message is written for the operator and holds no value.
+          logger.fatal(err.message);
+        } else if (!(err instanceof StartupReported)) {
           const code = err instanceof Error && 'code' in err ? err.code : undefined;
           const fields = { errorClass: err instanceof Error ? err.name : 'unknown', code };
           if (logger) logger.fatal(fields, t('startup.failed'));

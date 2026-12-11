@@ -33,6 +33,13 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm lint
       - run: pnpm typecheck
+      - name: Check that no schema change lands without its migration
+        run: |
+          pnpm exec drizzle-kit check
+          pnpm exec drizzle-kit generate
+          git status --porcelain drizzle
+          git diff --exit-code drizzle
+          test -z "$(git status --porcelain drizzle)"
 
   test:
     runs-on: ubuntu-latest
@@ -83,6 +90,8 @@ jobs:
       - run: docker build --tag shortforge:ci .
       - name: Check that no test code is in the image
         run: docker run --rm --entrypoint sh shortforge:ci -c 'test ! -e /app/dist/server/test && test -z "$(find /app/dist \( -name "*.test.*" -o -name "*.spec.*" \))"'
+      - name: Check that the image contains the migrations
+        run: docker run --rm --entrypoint sh shortforge:ci -c 'test -f /app/drizzle/meta/_journal.json && ls /app/drizzle/*.sql'
       - name: Check the Compose file
         # Each case runs in a fresh directory and without the job-level variables,
         # because Compose reads the shell environment before .env.

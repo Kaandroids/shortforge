@@ -27,7 +27,14 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     } catch (err) {
       if (!databaseFailing) {
         databaseFailing = true;
-        request.log.warn({ err }, 'database check failed');
+        const failure = err as { name?: unknown; code?: unknown };
+        request.log.warn(
+          {
+            errorClass: typeof failure?.name === 'string' ? failure.name : 'Error',
+            code: failure?.code,
+          },
+          'database check failed',
+        );
       }
       return reply
         .code(503)

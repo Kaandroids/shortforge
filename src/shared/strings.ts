@@ -27,6 +27,22 @@ export const catalogue = {
   'startup.shuttingDown': 'shutting down',
   'startup.failed': 'startup failed',
   'startup.shutdownFailed': 'shutdown failed',
+  'database.notReachable': 'database not reachable (attempt {attempt} of {attempts})',
+  'database.cannotConnect':
+    'Cannot connect to the database given by DATABASE_URL after {attempts} attempts.',
+  'migrations.missingFiles': 'Migration files are missing from the image.',
+  'migrations.lockTimeout':
+    'Migrations waited 5 minutes for a database lock held by another process; stop that process and start again.',
+  'migrations.unknownApplied':
+    'Database has migrations this image does not know (created at {createdAt}); run the newer image.',
+  'migrations.changed': 'Migration {tag} was changed after it was applied.',
+  'migrations.failed': 'Migration {tag} failed; nothing was applied.',
+  'migrations.applied': 'migration applied',
+  'migrations.failedLog': 'migration failed',
+  'settings.unknownKey': 'Setting "{key}" is not known to this version.',
+  'settings.invalidValue': 'Setting "{key}" has an invalid value.',
+  'settings.cannotRead': 'The settings table cannot be read.',
+  'settings.blankKey': 'A setting key must not be blank.',
 } as const;
 
 export type StringKey = keyof typeof catalogue;

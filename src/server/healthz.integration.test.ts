@@ -1,29 +1,24 @@
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import pino from 'pino';
 import { buildApp } from './app.js';
-import { createDatabase, readVersion } from './operations/index.js';
+import { readVersion } from './operations/index.js';
+import { createTestDatabase, skipWithoutDatabase, type TestDatabase } from './test/database.js';
 
-const databaseUrl = process.env['DATABASE_URL'];
-const inCi = process.env['CI'] === 'true';
-const skip = !databaseUrl && !inCi;
+describe.skipIf(skipWithoutDatabase)('GET /healthz against PostgreSQL', () => {
+  let testDb: TestDatabase;
 
-if (skip) {
-  console.warn('SKIPPED healthz integration test: DATABASE_URL is not set (it is required in CI).');
-}
-
-describe.skipIf(skip)('GET /healthz against PostgreSQL', () => {
-  const database = createDatabase(databaseUrl);
+  beforeAll(async () => {
+    testDb = await createTestDatabase();
+  });
 
   afterAll(async () => {
-    await database.close();
+    await testDb.drop();
   });
 
   it('reports the database as ok', async () => {
-    // In CI a missing DATABASE_URL must fail, not skip.
-    expect(databaseUrl, 'DATABASE_URL must be set in CI').toBeTruthy();
     const app = await buildApp({
       version: readVersion(),
-      checkDatabase: database.check,
+      checkDatabase: testDb.database.check,
       logger: pino({ level: 'silent' }),
     });
     const response = await app.inject({ method: 'GET', url: '/healthz' });
