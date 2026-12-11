@@ -94,6 +94,35 @@ describe('route rules', () => {
     }
   });
 
+  it('refuses an auth value other than required or none', async () => {
+    expect(await registrationError('get', '/x', { config: { auth: 'session' as never } })).toMatch(
+      /config\.auth/,
+    );
+  });
+
+  it.each(['onRequest', 'preParsing', 'preValidation'])(
+    'refuses a route that sets its own %s',
+    async (hook) => {
+      expect(await registrationError('get', '/x', { [hook]: () => Promise.resolve() })).toMatch(
+        /may not set/,
+      );
+    },
+  );
+
+  it.each(['onRequest', 'preParsing', 'preValidation'])(
+    'refuses a feature that adds a %s hook to its scope',
+    async (hook) => {
+      const feature: ApiFeature = {
+        name: 'hooky',
+        routes: (scope) =>
+          Promise.resolve().then(() => {
+            (scope.addHook as (name: string, handler: () => void) => void)(hook, () => undefined);
+          }),
+      };
+      await expect(buildTestApp({ features: [feature] })).rejects.toThrow(/may not add/);
+    },
+  );
+
   it('keeps the list of public routes as agreed', () => {
     expect([...PUBLIC_ROUTES]).toEqual([
       'POST /session',

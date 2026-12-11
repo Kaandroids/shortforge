@@ -4,7 +4,7 @@ import { problem, problemSchema } from '../../shared/problem.js';
 import { buildTestApp, type TestApp } from '../test/app.js';
 import { stubAuthenticate } from '../test/auth.js';
 import { fixtureFeature, fixturePublicFeature } from '../test/fixture-routes.js';
-import { denyAll, type Authenticate } from './index.js';
+import { denyAll, type ApiFeature, type Authenticate } from './index.js';
 
 const key = { authorization: 'Bearer test-key' };
 let current: TestApp | undefined;
@@ -156,6 +156,40 @@ describe('authentication', () => {
   });
 });
 
+describe('authenticator results', () => {
+  it('answers 401 when the authenticator returns undefined', async () => {
+    const authenticate = (() => Promise.resolve(undefined)) as unknown as Authenticate;
+    const { app } = await start({ authenticate });
+    const response = await app.inject({ method: 'GET', url: '/api/v1/whoami' });
+    expect(response.statusCode).toBe(401);
+  });
+});
+
+describe('route metadata', () => {
+  it('tags every route with its feature and leaves public routes without security', async () => {
+    const seen: Record<string, unknown>[] = [];
+    const wrap = (feature: ApiFeature): ApiFeature => ({
+      name: feature.name,
+      routes: async (scope) => {
+        scope.addHook('onRoute', (route) => {
+          seen.push(route as unknown as Record<string, unknown>);
+        });
+        await scope.register(feature.routes);
+      },
+    });
+    await start({ features: [wrap(fixtureFeature()), wrap(fixturePublicFeature())] });
+    const schemaOf = (url: string) =>
+      seen.find((route) => String(route['url']).endsWith(url))?.['schema'] as Record<
+        string,
+        unknown
+      >;
+    expect(schemaOf('/things')['tags']).toEqual(['fixtures']);
+    expect(schemaOf('/site')['tags']).toEqual(['public-fixtures']);
+    expect(schemaOf('/site')['security']).toEqual([]);
+    expect(schemaOf('/things')['security']).toBeUndefined();
+  });
+});
+
 describe('404 and 405', () => {
   it('answers an unknown path with 404 and the method of a known path with 405, before authentication', async () => {
     const authenticate = vi.fn<Authenticate>(stubAuthenticate);
@@ -187,7 +221,7 @@ describe('404 and 405', () => {
 });
 
 describe('input rules', () => {
-  it('answers 415 for a body that is not JSON, and 415 for a body without a type', async () => {
+  it('answers 415 for a body that is not JSON or is a form', async () => {
     const { app } = await start();
     const text = await app.inject({
       method: 'POST',
@@ -204,6 +238,17 @@ describe('input rules', () => {
       payload: 'name=a',
     });
     expect(form.statusCode).toBe(415);
+  });
+
+  it('answers a body without a content type with 415', async () => {
+    const { app } = await start();
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/v1/things',
+      headers: key,
+      payload: Buffer.from('{"name":"a"}'),
+    });
+    expect(response.statusCode).toBe(415);
   });
 
   it('answers 413 above 64 KB and accepts a body just below it', async () => {
@@ -272,8 +317,26 @@ describe('input rules', () => {
 
   it('names a failing path parameter', async () => {
     const { app } = await start();
-    const response = await app.inject({ method: 'GET', url: '/api/v1/things/1', headers: key });
-    expect(response.statusCode).toBe(404);
+    const response = await app.inject({
+      method: 'GET',
+      url: '/api/v1/numbered/abc',
+      headers: key,
+    });
+    expect(response.statusCode).toBe(400);
+    expect(response.json<ProblemBody>().errors?.[0]?.field).toBe('params.id');
+  });
+
+  it('lists at most 20 failed fields', async () => {
+    const { app } = await start();
+    const payload = Object.fromEntries(Array.from({ length: 30 }, (_, i) => [`extra${i}`, 1]));
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/v1/things',
+      headers: key,
+      payload,
+    });
+    expect(response.statusCode).toBe(400);
+    expect(response.json<ProblemBody>().errors).toHaveLength(20);
   });
 
   it('refuses a body on a DELETE route without a body schema and accepts the call without one', async () => {
@@ -329,11 +392,21 @@ describe('input rules', () => {
 });
 
 describe('answers', () => {
+  it('answers a Problem thrown in a feature route with its status and title', async () => {
+    const { app } = await start();
+    const response = await app.inject({ method: 'GET', url: '/api/v1/conflict', headers: key });
+    expect(response.statusCode).toBe(409);
+    expect(response.json<{ title: string }>().title).toBe(problem.conflict().title);
+  });
+
   it('sends success as application/json and drops a field the response schema does not name', async () => {
     const { app } = await start();
     const response = await app.inject({ method: 'GET', url: '/api/v1/leak', headers: key });
     expect(response.statusCode).toBe(200);
     expect(response.headers['content-type']).toBe('application/json; charset=utf-8');
+    expect(z.object({ visible: z.string() }).strict().parse(response.json())).toEqual({
+      visible: 'yes',
+    });
     expect(response.json()).toEqual({ visible: 'yes' });
     const list = await app.inject({ method: 'GET', url: '/api/v1/things', headers: key });
     expect(list.json()).toEqual({ items: [{ id: '1', name: 'first' }] });
@@ -345,9 +418,10 @@ describe('answers', () => {
     expect(response.statusCode).toBe(404);
     expect(response.headers['content-type']).toBe('application/problem+json; charset=utf-8');
     const unauthenticated = await app.inject({ method: 'GET', url: '/api/v1/whoami' });
-    expect(typeof unauthenticated.headers['www-authenticate']).toBe('string');
+    expect(unauthenticated.headers['www-authenticate']).toBe('Bearer');
     const wrong = await app.inject({ method: 'PUT', url: '/api/v1/things' });
-    expect(typeof wrong.headers['allow']).toBe('string');
+    expect(wrong.headers['allow']).toBe('GET, HEAD, POST');
+    expect(wrong.headers['content-type']).toBe('application/problem+json; charset=utf-8');
   });
 
   it('answers a throwing handler with the generic 500 and logs it once with the request id', async () => {
@@ -380,6 +454,16 @@ describe('answers', () => {
     const cases: [string, string, number, Record<string, unknown>?][] = [
       ['GET', '/api/v1/whoami', 401],
       ['GET', '/api/v1/missing', 404],
+      ['POST', '/api/v1/things', 415, { headers: { ...key, 'content-type': 'text/plain' } }],
+      [
+        'POST',
+        '/api/v1/things',
+        413,
+        {
+          headers: { ...key, 'content-type': 'application/json' },
+          payload: JSON.stringify({ name: 'x'.repeat(65536) }),
+        },
+      ],
       ['PUT', '/api/v1/things', 405],
       ['GET', '/api/v1/things?format=xml', 400, { headers: key }],
       ['GET', '/api/v1/boom', 500, { headers: key }],

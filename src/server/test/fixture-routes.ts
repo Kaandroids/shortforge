@@ -64,6 +64,24 @@ export function fixtureFeature(db?: Db): ApiFeature {
         () => ({ deleted: true }),
       );
       scope.get(
+        '/numbered/:id',
+        {
+          schema: {
+            summary: 'Read by a numeric id',
+            params: z.strictObject({ id: z.string().regex(/^\d+$/) }),
+            response: { 200: z.object({ id: z.string() }) },
+          },
+        },
+        (request) => ({ id: request.params.id }),
+      );
+      scope.get(
+        '/conflict',
+        { schema: { summary: 'Always conflicts', response: { 200: z.object({}) } } },
+        () => {
+          throw problem.conflict();
+        },
+      );
+      scope.get(
         '/whoami',
         {
           schema: {

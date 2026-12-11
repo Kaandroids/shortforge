@@ -17,7 +17,8 @@ const session: AuthContext = {
 export const stubAuthenticate: Authenticate = (request) => {
   const header = request.headers.authorization;
   if (header?.startsWith('Bearer ')) {
-    return Promise.resolve(keys[header.slice('Bearer '.length)] ?? null);
+    const token = header.slice('Bearer '.length);
+    return Promise.resolve(Object.hasOwn(keys, token) ? (keys[token] ?? null) : null);
   }
   const cookies = (request.headers.cookie ?? '').split(';').map((part) => part.trim());
   return Promise.resolve(cookies.includes('sf_session=test-session') ? session : null);
