@@ -498,7 +498,7 @@ export function registerApi(app: FastifyInstance, options: {
 }): Promise<void>;
 ```
 
-**The route option is `limit`, not `rateLimit`.** `@fastify/rate-limit` installs its own `onRoute` hook that acts on any route whose `config.rateLimit` is set, and its type declarations already define `FastifyContextConfig.rateLimit`. Our key is `limit`, so the plugin never sees a route option of ours, and our declaration adds only `auth` and `limit`, with no clash. `route-rules.ts` reads `config.limit` and builds the limiters itself with `app.rateLimit(...)`. Route code never sets `config.rateLimit`; `route-rules` throws at registration if it is present.
+**The route option is `limit`, not `rateLimit`.** `@fastify/rate-limit` installs its own `onRoute` hook that acts on any route whose `config.rateLimit` is set, and its type declarations already define `FastifyContextConfig.rateLimit`. Our key is `limit`, so the plugin never sees a route option of ours, and our declaration adds only `auth` and `limit`, with no clash. `route-rules.ts` reads `config.limit` and builds the limiters itself with `app.createRateLimit(...)`. Route code never sets `config.rateLimit`; `route-rules` throws at registration if it is present. More generally, a route's `config` may hold only `auth` and `limit`; any other key (for example `config.cors`, which `@fastify/cors` would merge over its global options) makes `route-rules` throw at registration.
 
 In M1, `cli.ts` passes `authenticate: denyAll`, so every authenticated route answers 401, and `features: []`. M2 passes accounts' `authenticate`. Tests pass `stubAuthenticate` from `src/server/test/auth.ts`:
 - `Authorization: Bearer test-key` gives `{ user: { id: 'u1', username: 'test' }, via: 'key', keyId: 'k1' }`;
@@ -508,8 +508,8 @@ In M1, `cli.ts` passes `authenticate: denyAll`, so every authenticated route ans
 
 **What `registerApi` installs.** Inside one scope `{ prefix: '/api/v1' }`, in this order:
 1. `setValidatorCompiler(validatorCompiler)` and `setSerializerCompiler(serializerCompiler)` from `fastify-type-provider-zod`. The content-type parsers are reduced to `application/json` only (`removeAllContentTypeParsers()`, then JSON again), so `text/plain` and every other type get 415.
-2. The CORS plugin (issue 6), only when `config.corsOrigins` is not empty. It answers preflights in its own `onRequest`, before `limitAddress`, so preflights are not rate limited; they are cheap and carry no credentials. `strictPreflight` is `false`, so an `OPTIONS` without `Origin` or `Access-Control-Request-Method` falls through to the 404/405 handler and gets a Problem, not a plain-text 400.
-3. `await scope.register(rateLimit, { global: false })` (`@fastify/rate-limit`), which provides the `rateLimit` decorator the limiters below are built from (issue 6); then `decorateRequest('auth', null)`.
+2. The CORS plugin (issue 6), only when `config.corsOrigins` is not empty. It answers preflights in its own `onRequest`, before `limitAddress`, so preflights are not rate limited; they are cheap and carry no credentials. `strictPreflight` is `false`: with `true`, an `OPTIONS` of a listed origin without `Access-Control-Request-Method` would get a plain-text 400; with `false` it gets the 204 preflight answer. An `OPTIONS` without a listed origin falls through to the 404/405 handler and gets a Problem.
+3. `await scope.register(rateLimit, { global: false })` (`@fastify/rate-limit`), which provides the `createRateLimit` decorator the limiters below are built from (issue 6); then `decorateRequest('auth', null)`.
 4. `onRequest`: `limitAddress`, the cheap per-address limit on the whole scope (issue 6).
 5. `onRequest`: the credential refusal (issue 7).
 6. `onRequest`: `refuseBodyOnRead` (`no-body.ts`): a `GET` or `HEAD` request with `Content-Length` greater than 0 or any `Transfer-Encoding` header is refused with 400 `validation`, `errors: [{ field: 'body', message: 'A body is not accepted here' }]`. Fastify does not parse bodies on these methods, so without this hook the body would be ignored silently.
@@ -521,8 +521,9 @@ In M1, `cli.ts` passes `authenticate: denyAll`, so every authenticated route ans
 - `path` is `routeOptions.url` with the leading `/api/v1` removed; `PUBLIC_ROUTES` and the OpenAPI paths use it;
 - it throws at registration if `schema.summary` is missing or `schema.response` has no 2xx entry;
 - it throws if `config.auth === 'none'` and `METHOD path` is not in `PUBLIC_ROUTES`;
-- it throws if `config.rateLimit` is set, or if `path` has a regular-expression parameter (`:id(…)`) or two parameters in one segment, so the 404/405 matcher stays exact;
+- it throws if `config.rateLimit` is set or `config` holds any key other than `auth` and `limit`, or if `path` has a regular-expression parameter (`:id(…)`) or two parameters in one segment, so the 404/405 matcher stays exact;
 - it throws if `schema.body` or `schema.querystring` is not a strict Zod object (`z.strictObject`), or if the query schema declares a name the credential refusal refuses (see issue 7);
+- after all features have registered, `verifyRoutes` checks every route, public ones too: the `preValidation` of a public route starts with its recorded limiters, that of any other route with `identify`, its limiters and `requireAuth`, and neither has `onRequest` or `preParsing`;
 - it sets `schema.querystring` to `z.strictObject({})` when absent;
 - it sets `bodyLimit: 65536`;
 - it adds `'4xx'` and `'5xx'` responses of `problemSchema` when not named, sets `schema.tags` to `[feature.name]`, and sets `schema.security = []` for public routes;
@@ -653,12 +654,12 @@ Response schemas are plain `z.object` (strip mode), so a field not named in the 
 | `credentials` | `false` |
 | `maxAge` | `600` |
 | `optionsSuccessStatus` | `204` |
-| `strictPreflight` | `true` |
+| `strictPreflight` | `false` (with `true`, a listed origin's `OPTIONS` without `Access-Control-Request-Method` would get a plain-text 400; with `false` it gets the 204 preflight answer) |
 | `hideOptionsRoute` | `true` |
 
 An unlisted origin gets no `Access-Control-*` header. When `CORS_ORIGINS` is set, `Vary: Origin` is on every answer of the scope; when it is unset, the plugin is not registered and no answer carries `Vary: Origin`. CORS runs before `limitAddress`, so a cross-origin client can read a 429.
 
-**Rate limits (`api/rate-limit.ts`).** `@fastify/rate-limit` is registered in the api scope with `global: false` and the default in-memory store. No route ever carries `config.rateLimit` (see `limit` above), so the plugin's own route hook does nothing; every limiter is created by our code with `app.rateLimit(options)` and installed as a hook. A limiter created once and reused on several routes shares one counter.
+**Rate limits (`api/rate-limit.ts`).** `@fastify/rate-limit` is registered in the api scope with `global: false` and the default in-memory store. No route ever carries `config.rateLimit` (see `limit` above), so the plugin's own route hook does nothing; every limiter is created by our code with `app.createRateLimit(options)` and installed as a hook that throws `problem.rateLimited` itself. The plugin's own request handler (`app.rateLimit`) is not used, because it shares one per-request "already ran" flag across all limiters made with it, so a second limiter on the same request would be skipped. A limiter created once and reused on several routes shares one counter.
 
 | Limiter | Hook | Created | Key | Limit |
 |---|---|---|---|---|
@@ -672,12 +673,11 @@ The limits of [ADR 0011](../adr/0011-built-in-rate-limiting.md) stay in `preVali
 **Keys of route limits.** A route limit's key is always `route:<METHOD> <path>#<index>:` followed by the value:
 - `caller` (default): `user:<user.id>` when `request.auth` is set, else `address:<addressKey(request.ip)>`;
 - `address`: `address:<addressKey(request.ip)>`;
-- a function: it runs before validation, so it must treat `request.body` and `request.query` as `unknown`. Its result is normalised to Unicode NFC and lowercase; a result longer than 64 characters is replaced by its SHA-256 in hex; `undefined`, an empty string or a thrown error falls back to the `caller` key. The value is prefixed `fn:`.
+- a function: methods that share one route options object share one counter (the key names the methods and path of the route). It runs before validation, so it must treat `request.body` and `request.query` as `unknown`. Its result is normalised to Unicode NFC and lowercase here, so a function must return the same canonical form that the lookup uses; a result longer than 64 characters is replaced by its SHA-256 in hex; `undefined`, an empty string or a thrown error falls back to the `caller` key. The value is prefixed `fn:`.
 
 **Common limiter options.** Every limiter uses:
 - `cache: 10000`, the explicit size of its in-memory LRU store (per limiter);
-- `addHeaders` and `addHeadersOnExceeding` both set to `{ 'x-ratelimit-limit': false, 'x-ratelimit-remaining': false, 'x-ratelimit-reset': false, 'retry-after': false }`, so the plugin writes no header at all;
-- `errorResponseBuilder: (_req, ctx) => problem.rateLimited(Math.ceil(ctx.ttl / 1000))`.
+- no `errorResponseBuilder` and no header options: the limiter calls the counter and throws `problem.rateLimited(Math.ceil(ttl / 1000))` itself, so the plugin writes no header at all.
 
 The answer is 429 `rate-limited` with `retryAfter`, and the one `Retry-After` header is set by the API error handler from `ProblemError.headers`. `request.ip` follows `TRUST_PROXY`. The numbers are constants in `rate-limit.ts` ([ADR 0011](../adr/0011-built-in-rate-limiting.md)), not configuration.
 

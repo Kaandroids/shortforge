@@ -2,9 +2,12 @@ import type { FastifyInstance } from 'fastify';
 import { serializerCompiler, validatorCompiler } from 'fastify-type-provider-zod';
 import type { Config } from '../operations/index.js';
 import type { Authenticate } from './auth.js';
+import { registerCors } from './cors.js';
 import { apiErrorHandler } from './error-handler.js';
 import { createRouteIndex } from './not-found.js';
 import { refuseBodyOnRead } from './no-body.js';
+import { openapiFeature, registerOpenApi } from './openapi.js';
+import { createLimiters } from './rate-limit.js';
 import {
   API_PREFIX,
   registerFeature,
@@ -23,8 +26,8 @@ export interface ApiOptions {
 /**
  * Registers the `/api/v1` scope: validation and serialisation through Zod, JSON only, the
  * request-level rules, the features with their route rules, 404 and 405, and the error handler.
- * CORS, the rate limits, the credential refusal and the OpenAPI document belong to later issues
- * and are installed at the marked places.
+ * CORS, the rate limits and the OpenAPI document are installed here too; the credential refusal
+ * belongs to a later issue and is installed at the marked place.
  */
 export async function registerApi(app: FastifyInstance, options: ApiOptions): Promise<void> {
   await app.register(
@@ -36,22 +39,28 @@ export async function registerApi(app: FastifyInstance, options: ApiOptions): Pr
       scope.removeAllContentTypeParsers();
       scope.addContentTypeParser('application/json', { parseAs: 'string' }, jsonParser);
 
-      scope.decorateRequest('auth', null);
       // Before the features: a child scope takes the handler as it is when it is created.
       scope.setErrorHandler(apiErrorHandler);
 
-      // Here: CORS, the rate-limit plugin with `limitAddress`, and the credential refusal.
+      // CORS answers preflights before `limitAddress`, so they are not counted.
+      await registerCors(scope, options.config.corsOrigins);
+      const limiters = await createLimiters(scope);
+      scope.decorateRequest('auth', null);
+      scope.addHook('onRequest', limiters.address);
+      // Here: the credential refusal.
       scope.addHook('onRequest', refuseBodyOnRead);
 
+      // After CORS, so that its `OPTIONS *` route is not recorded.
       const routes = createRouteIndex();
       scope.addHook('onRoute', (route) => {
         routes.record(route);
       });
 
-      // Here: @fastify/swagger and the built-in feature with GET /openapi.json.
+      const features = [openapiFeature(), ...options.features];
+      await registerOpenApi(scope, { ...options, features });
       const checked: CheckedRoute[] = [];
-      const context = { authenticate: options.authenticate, checked };
-      for (const feature of options.features) {
+      const context = { authenticate: options.authenticate, limiters, checked };
+      for (const feature of features) {
         await registerFeature(scope, feature, context);
       }
 

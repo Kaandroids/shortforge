@@ -1,0 +1,279 @@
+import type { FastifyRequest } from 'fastify';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { buildTestApp, type TestApp } from '../test/app.js';
+import { stubAuthenticate } from '../test/auth.js';
+import { testConfig } from '../test/config.js';
+import { fixtureFeature, fixturePublicFeature } from '../test/fixture-routes.js';
+import type { Authenticate } from './index.js';
+import { routeLimitValue } from './rate-limit.js';
+
+let current: TestApp | undefined;
+afterEach(async () => {
+  await current?.app.close();
+  current = undefined;
+});
+
+async function start(overrides: Parameters<typeof buildTestApp>[0] = {}): Promise<TestApp> {
+  current = await buildTestApp({
+    features: [fixtureFeature(), fixturePublicFeature()],
+    ...overrides,
+  });
+  return current;
+}
+
+const key1 = { authorization: 'Bearer test-key' };
+const key2 = { authorization: 'Bearer test-key-2' };
+
+function request(overrides: Record<string, unknown>): FastifyRequest {
+  return { ip: '203.0.113.7', auth: null, ...overrides } as unknown as FastifyRequest;
+}
+
+describe('route limit keys', () => {
+  const user = { auth: { user: { id: 'u9', username: 'x' }, via: 'key' } };
+
+  it('counts by the user, or by the address without a caller', () => {
+    expect(routeLimitValue(request(user))).toBe('user:u9');
+    expect(routeLimitValue(request({}))).toBe('address:203.0.113.7');
+    expect(routeLimitValue(request(user), 'address')).toBe('address:203.0.113.7');
+    expect(routeLimitValue(request({ ip: '2001:db8:1:2::9' }), 'address')).toBe(
+      'address:2001:db8:1:2::/64',
+    );
+  });
+
+  it('normalises a function key to NFC and lowercase and prefixes it', () => {
+    const value = routeLimitValue(request({}), () => 'ÉCLAIR');
+    expect(value).toBe('fn:éclair');
+  });
+
+  it('replaces a key longer than 64 characters by its SHA-256 in hex', () => {
+    expect(routeLimitValue(request({}), () => 'a'.repeat(64))).toBe(`fn:${'a'.repeat(64)}`);
+    const long = routeLimitValue(request({}), () => 'A'.repeat(65));
+    expect(long).toMatch(/^fn:[0-9a-f]{64}$/);
+    expect(long).not.toContain('aaaa');
+  });
+
+  it('falls back to the caller key for undefined, empty and a throwing function', () => {
+    expect(routeLimitValue(request(user), () => undefined)).toBe('user:u9');
+    expect(routeLimitValue(request(user), () => '')).toBe('user:u9');
+    expect(
+      routeLimitValue(request({}), () => {
+        throw new Error('no');
+      }),
+    ).toBe('address:203.0.113.7');
+  });
+});
+
+describe('the limit of a key or session', () => {
+  it('answers 429 after 600 calls with one Retry-After, and counts each key apart', async () => {
+    const { app } = await start();
+    for (let i = 0; i < 600; i += 1) {
+      const ok = await app.inject({ method: 'GET', url: '/api/v1/whoami', headers: key1 });
+      expect(ok.statusCode).toBe(200);
+    }
+    const blocked = await app.inject({ method: 'GET', url: '/api/v1/whoami', headers: key1 });
+    expect(blocked.statusCode).toBe(429);
+    expect(blocked.headers['content-type']).toBe('application/problem+json; charset=utf-8');
+    expect(blocked.headers['retry-after']).toMatch(/^\d+$/);
+    const body = blocked.json<{
+      type: string;
+      status: number;
+      retryAfter: number;
+      requestId: string;
+    }>();
+    expect(body.type).toBe('urn:shortforge:problem:rate-limited');
+    expect(body.retryAfter).toBe(Number(blocked.headers['retry-after']));
+    expect(body.retryAfter).toBeGreaterThan(0);
+    expect(body.requestId).toBe(blocked.headers['x-request-id']);
+    expect(Object.keys(blocked.headers).filter((name) => name.startsWith('x-ratelimit'))).toEqual(
+      [],
+    );
+    const other = await app.inject({ method: 'GET', url: '/api/v1/whoami', headers: key2 });
+    expect(other.statusCode).toBe(200);
+  });
+
+  it('counts a session apart from a key', async () => {
+    const { app } = await start();
+    for (let i = 0; i < 601; i += 1) {
+      await app.inject({ method: 'GET', url: '/api/v1/whoami', headers: key1 });
+    }
+    const session = await app.inject({
+      method: 'GET',
+      url: '/api/v1/whoami',
+      headers: { cookie: 'sf_session=test-session' },
+    });
+    expect(session.statusCode).toBe(200);
+  });
+
+  it('writes no limit header on an allowed call', async () => {
+    const { app } = await start();
+    const response = await app.inject({ method: 'GET', url: '/api/v1/whoami', headers: key1 });
+    expect(
+      Object.keys(response.headers).filter((name) => /ratelimit|retry-after/.test(name)),
+    ).toEqual([]);
+  });
+});
+
+describe('failed authentication', () => {
+  it('is counted per address, before the 401 is sent', async () => {
+    const { app } = await start({ config: testConfig({ TRUST_PROXY: '127.0.0.1' }) });
+    const call = (address: string) =>
+      app.inject({
+        method: 'GET',
+        url: '/api/v1/whoami',
+        headers: { 'x-forwarded-for': address },
+      });
+    for (let i = 0; i < 600; i += 1) expect((await call('198.51.100.1')).statusCode).toBe(401);
+    expect((await call('198.51.100.1')).statusCode).toBe(429);
+    expect((await call('198.51.100.2')).statusCode).toBe(401);
+  });
+
+  it('is counted per address when the authenticator throws the 401', async () => {
+    const { problem } = await import('../../shared/problem.js');
+    const { app } = await start({
+      authenticate: () => Promise.reject(problem.unauthenticated()),
+    });
+    for (let i = 0; i < 600; i += 1) {
+      expect((await app.inject({ method: 'GET', url: '/api/v1/whoami' })).statusCode).toBe(401);
+    }
+    expect((await app.inject({ method: 'GET', url: '/api/v1/whoami' })).statusCode).toBe(429);
+  });
+});
+
+describe('the limit of routes without credentials', () => {
+  it('is shared by the public routes, 120 per address', async () => {
+    const { app } = await start();
+    for (let i = 0; i < 120; i += 1) {
+      const url = i % 2 === 0 ? '/api/v1/site' : '/api/v1/public/stats/abc';
+      expect((await app.inject({ method: 'GET', url })).statusCode).toBe(200);
+    }
+    const blocked = await app.inject({ method: 'GET', url: '/api/v1/site' });
+    expect(blocked.statusCode).toBe(429);
+    expect(blocked.headers['retry-after']).toMatch(/^\d+$/);
+    expect((await app.inject({ method: 'GET', url: '/api/v1/public/stats/abc' })).statusCode).toBe(
+      429,
+    );
+  });
+
+  it('is counted per address', async () => {
+    const { app } = await start();
+    for (let i = 0; i < 121; i += 1) {
+      await app.inject({ method: 'GET', url: '/api/v1/site', remoteAddress: '198.51.100.1' });
+    }
+    const other = await app.inject({
+      method: 'GET',
+      url: '/api/v1/site',
+      remoteAddress: '198.51.100.2',
+    });
+    expect(other.statusCode).toBe(200);
+  });
+
+  it('is shared by two addresses of one IPv6 /64, not by another /64', async () => {
+    const { app } = await start();
+    for (let i = 0; i < 120; i += 1) {
+      const remoteAddress = i % 2 === 0 ? '2001:db8:1:2::1' : '2001:DB8:1:2:ffff::2';
+      expect(
+        (await app.inject({ method: 'GET', url: '/api/v1/site', remoteAddress })).statusCode,
+      ).toBe(200);
+    }
+    const sameNetwork = await app.inject({
+      method: 'GET',
+      url: '/api/v1/site',
+      remoteAddress: '2001:db8:1:2:aaaa:bbbb:cccc:dddd',
+    });
+    expect(sameNetwork.statusCode).toBe(429);
+    const otherNetwork = await app.inject({
+      method: 'GET',
+      url: '/api/v1/site',
+      remoteAddress: '2001:db8:1:3::1',
+    });
+    expect(otherNetwork.statusCode).toBe(200);
+  });
+
+  it('counts an IPv4-mapped address as the IPv4 address', async () => {
+    const { app } = await start();
+    for (let i = 0; i < 120; i += 1) {
+      await app.inject({ method: 'GET', url: '/api/v1/site', remoteAddress: '198.51.100.5' });
+    }
+    const mapped = await app.inject({
+      method: 'GET',
+      url: '/api/v1/site',
+      remoteAddress: '::ffff:198.51.100.5',
+    });
+    expect(mapped.statusCode).toBe(429);
+  });
+});
+
+describe('the limit option of a route', () => {
+  it('refuses the 4th call while the caller still has room, with no plugin header', async () => {
+    const { app } = await start();
+    for (let i = 0; i < 3; i += 1) {
+      const ok = await app.inject({ method: 'GET', url: '/api/v1/limited', headers: key1 });
+      expect(ok.statusCode).toBe(200);
+      expect(Object.keys(ok.headers).filter((name) => name.startsWith('x-ratelimit'))).toEqual([]);
+    }
+    const blocked = await app.inject({ method: 'GET', url: '/api/v1/limited', headers: key1 });
+    expect(blocked.statusCode).toBe(429);
+    expect(blocked.headers['retry-after']).toMatch(/^\d+$/);
+    expect(Object.keys(blocked.headers).filter((name) => name.startsWith('x-ratelimit'))).toEqual(
+      [],
+    );
+    const elsewhere = await app.inject({ method: 'GET', url: '/api/v1/whoami', headers: key1 });
+    expect(elsewhere.statusCode).toBe(200);
+    const otherUser = await app.inject({ method: 'GET', url: '/api/v1/limited', headers: key2 });
+    expect(otherUser.statusCode).toBe(200);
+  });
+
+  it('shares the counter of a GET route with its HEAD route', async () => {
+    const { app } = await start();
+    for (let i = 0; i < 3; i += 1) {
+      await app.inject({ method: 'HEAD', url: '/api/v1/limited', headers: key1 });
+    }
+    const blocked = await app.inject({ method: 'GET', url: '/api/v1/limited', headers: key1 });
+    expect(blocked.statusCode).toBe(429);
+  });
+
+  it('is never acted on by the plugin: config.limit is not config.rateLimit', async () => {
+    const { app } = await start();
+    const routes = app.printRoutes({ commonPrefix: false });
+    expect(routes).toContain('limited');
+    for (let i = 0; i < 4; i += 1) {
+      const response = await app.inject({ method: 'GET', url: '/api/v1/limited', headers: key2 });
+      expect(response.headers['x-ratelimit-limit']).toBeUndefined();
+      expect(response.headers['x-ratelimit-remaining']).toBeUndefined();
+      expect(response.headers['x-ratelimit-reset']).toBeUndefined();
+    }
+  });
+});
+
+describe('the limit of an address', () => {
+  it('answers 429 from the 1201st request in a minute, also on an unknown path, without authenticating', async () => {
+    const authenticate = vi.fn<Authenticate>(stubAuthenticate);
+    const { app } = await start({ authenticate });
+    for (let i = 0; i < 1200; i += 1) {
+      const response = await app.inject({ method: 'GET', url: '/api/v1/unknown' });
+      expect(response.statusCode).toBe(404);
+    }
+    for (const url of ['/api/v1/unknown', '/api/v1/whoami']) {
+      const blocked = await app.inject({ method: 'GET', url, headers: key1 });
+      expect(blocked.statusCode).toBe(429);
+      expect(blocked.headers['retry-after']).toMatch(/^\d+$/);
+      expect(blocked.json<{ type: string }>().type).toBe('urn:shortforge:problem:rate-limited');
+    }
+    expect(authenticate).not.toHaveBeenCalled();
+    const other = await app.inject({
+      method: 'GET',
+      url: '/api/v1/unknown',
+      remoteAddress: '198.51.100.77',
+    });
+    expect(other.statusCode).toBe(404);
+  });
+
+  it('does not limit anything outside /api/v1', async () => {
+    const { app } = await start();
+    for (let i = 0; i < 1210; i += 1) {
+      await app.inject({ method: 'GET', url: '/api/v1/unknown' });
+    }
+    const health = await app.inject({ method: 'GET', url: '/healthz' });
+    expect(health.statusCode).toBe(200);
+  });
+});
