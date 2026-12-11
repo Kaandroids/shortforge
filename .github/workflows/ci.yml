@@ -92,6 +92,10 @@ jobs:
         run: docker run --rm --entrypoint sh shortforge:ci -c 'test ! -e /app/dist/server/test && test -z "$(find /app/dist \( -name "*.test.*" -o -name "*.spec.*" \))"'
       - name: Check that the image contains the migrations
         run: docker run --rm --entrypoint sh shortforge:ci -c 'test -f /app/drizzle/meta/_journal.json && ls /app/drizzle/*.sql'
+      - name: Check the Caddyfile
+        run: |
+          image="$(sed -n 's/^ *image: \(caddy:.*\)$/\1/p' compose.caddy.yaml)"
+          docker run --rm -e SHORTFORGE_DOMAIN=localhost -v "$PWD/Caddyfile:/etc/caddy/Caddyfile:ro" "${image}" caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
       - name: Check the Compose file
         # Each case runs in a fresh directory and without the job-level variables,
         # because Compose reads the shell environment before .env.

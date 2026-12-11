@@ -40,6 +40,7 @@ Back up the database with `docker compose exec db pg_dump -U shortforge shortfor
 The application learns a visitor's address from the `X-Forwarded-For` header, but only when the connection comes from a proxy listed in `TRUST_PROXY`. The address is used for rate limits and is never stored or logged.
 
 - **With the Caddy override** (`compose.caddy.yaml`), Caddy has the fixed address `10.213.0.2` on its own `proxy` network, and the override sets `TRUST_PROXY=10.213.0.2`. Caddy is the only proxy the application trusts. Host processes reach the application from the bridge gateway `10.213.0.1`, which is not trusted, so they cannot pretend to be someone else. If `10.213.0.0/29` collides with a network of yours, change the subnet, the address and `TRUST_PROXY` together.
+- **Logs.** The `Caddyfile` masks client addresses in Caddy's log to IPv4 /16 and IPv6 /32 and drops the query string, so the proxy keeps no raw address either, and it gives a client 30 seconds to send a request body.
 - **With another proxy**, set `TRUST_PROXY` to that proxy's address or range, as narrow as you can. The default (`10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fc00::/7`) trusts every private network, which suits a setup where only your proxy can reach the application and nothing else does. `none` trusts no proxy, and the wildcards `*` and `true` are refused.
 - **Check it.** `GET /healthz` shows the address the application resolved for your request, and whether it came through a trusted proxy:
 
