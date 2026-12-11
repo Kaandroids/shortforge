@@ -5,16 +5,8 @@ import { prepareProcess } from './node-version.js';
 
 prepareProcess(process);
 
-const [
-  { fileURLToPath },
-  { createAccounts, prepareDummyHash },
-  { buildApp },
-  { serve, t },
-  { runCli },
-] = await Promise.all([
-  import('node:url'),
-  import('./accounts/index.js'),
-  import('./app.js'),
+const [{ createCliApp }, { serve, t }, { runCli }] = await Promise.all([
+  import('./compose.js'),
   import('./operations/index.js'),
   import('./run-cli.js'),
 ]);
@@ -24,20 +16,7 @@ const code = await runCli(process.argv.slice(2), {
   stderr: process.stderr,
   serve: () =>
     serve({
-      createApp: async ({ config, logger, database, version }) => {
-        const accounts = createAccounts({ db: database.db, config });
-        // The first unknown-user sign-in must cost the same as any other: wait for the dummy hash.
-        await prepareDummyHash();
-        return buildApp({
-          config,
-          version,
-          logger,
-          database,
-          authenticate: accounts.authenticate,
-          features: [accounts.feature],
-          webRoot: fileURLToPath(new URL('../web', import.meta.url)),
-        });
-      },
+      createApp: createCliApp,
     }),
 });
 process.exit(code);

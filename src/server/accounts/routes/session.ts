@@ -6,7 +6,7 @@ import {
   loginBodySchema,
   userRefSchema,
 } from '../../../shared/accounts.js';
-import { problem } from '../../../shared/problem.js';
+import { problem, ProblemError } from '../../../shared/problem.js';
 import { t } from '../../../shared/strings.js';
 import { audit, type Config, type Db } from '../../operations/index.js';
 import type { Passwords } from '../passwords.js';
@@ -66,13 +66,29 @@ export const sessionRoutes =
           audit('auth.login_failed', null, { requestId: request.id });
           throw problem.unauthenticated(t('accounts.invalidCredentials'));
         }
-        const rehash = passwords.needsRehash(user.passwordHash)
-          ? await passwords.hash(password)
-          : undefined;
+        // The rehash is optional: a full hashing queue must not fail a correct sign-in.
+        let rehash: string | undefined;
+        if (passwords.needsRehash(user.passwordHash)) {
+          try {
+            rehash = await passwords.hash(password);
+          } catch (err) {
+            if (!(err instanceof ProblemError && err.slug === 'unavailable')) throw err;
+          }
+        }
 
         const presented = presentedToken(request, config);
         const now = Date.now();
         const created = await db.transaction(async (tx) => {
+          // The password was checked before BEGIN: lock the row only while it still holds that
+          // hash. A reset or a deletion in between ends the sign-in like a wrong password.
+          const [locked] = await tx
+            .select({ id: users.id })
+            .from(users)
+            .where(and(eq(users.id, user.id), eq(users.passwordHash, user.passwordHash)))
+            .for('update');
+          if (locked === undefined) {
+            throw problem.unauthenticated(t('accounts.invalidCredentials'));
+          }
           if (presented !== undefined) {
             await tx.delete(sessions).where(eq(sessions.tokenHash, sha256Hex(presented)));
           }
@@ -84,11 +100,7 @@ export const sessionRoutes =
               lastLoginAt: new Date(now),
               ...(rehash === undefined ? {} : { passwordHash: rehash }),
             })
-            .where(
-              rehash === undefined
-                ? eq(users.id, user.id)
-                : and(eq(users.id, user.id), eq(users.passwordHash, user.passwordHash)),
-            );
+            .where(and(eq(users.id, user.id), eq(users.passwordHash, user.passwordHash)));
           return made;
         });
         setSessionCookie(reply, config, created.token, created.expiresAt, now);

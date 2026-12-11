@@ -2,14 +2,14 @@ import { sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { meSchema, userRefSchema } from '../../shared/accounts.js';
-import { problemSchema } from '../../shared/problem.js';
+import { problem, problemSchema } from '../../shared/problem.js';
 import { runMigrations, setLogger, type Config, type Db } from '../operations/index.js';
 import { buildTestApp } from '../test/app.js';
 import { createTestUser, fakePasswords, ORIGIN } from '../test/accounts.js';
 import { captureLogger } from '../test/capture-logger.js';
 import { testConfig } from '../test/config.js';
 import { createTestDatabase, skipWithoutDatabase, type TestDatabase } from '../test/database.js';
-import { createAccounts, purgeExpiredSessions } from './index.js';
+import { createAccounts, purgeExpiredSessions, resetPassword } from './index.js';
 import { sessions } from './schema.js';
 import type { Passwords } from './passwords.js';
 import { sha256Hex } from './tokens.js';
@@ -330,6 +330,65 @@ describe.skipIf(skipWithoutDatabase)('sessions, sign-in and sign-out against Pos
       expect(row.rows[0]?.password_hash).toBe('$argon2id$rehashed-probe');
     });
 
+    it('skips the rehash, and still signs in, when the hashing queue is full', async () => {
+      const u = await user();
+      const [before] = (
+        await db.execute<{ password_hash: string }>(
+          sql`SELECT password_hash FROM users WHERE id = ${u.id}`,
+        )
+      ).rows;
+      const busy: Passwords = {
+        ...passwords,
+        needsRehash: () => true,
+        hash: () => Promise.reject(problem.unavailable('busy')),
+      };
+      const app = await appFor({ passwords: busy });
+      const response = await login(app, u.username, probePassword);
+      expect(response.statusCode).toBe(201);
+      const [after] = (
+        await db.execute<{ password_hash: string; last_login_at: string | null }>(
+          sql`SELECT password_hash, last_login_at FROM users WHERE id = ${u.id}`,
+        )
+      ).rows;
+      expect(after?.password_hash).toBe(before?.password_hash);
+      expect(after?.last_login_at).not.toBeNull();
+    });
+
+    it('refuses the sign-in when the password was reset between the check and the transaction', async () => {
+      const u = await user();
+      const racing: Passwords = {
+        ...passwords,
+        verify: async (hash, password) => {
+          const ok = await passwords.verify(hash, password);
+          // The operator resets the password after the check and before BEGIN.
+          await resetPassword(db, u.username, 'probe-reset-password-77aa', passwords);
+          return ok;
+        },
+      };
+      const app = await appFor({ passwords: racing });
+      const response = await login(app, u.username, probePassword);
+      expect(response.statusCode).toBe(401);
+      expect(response.json<{ title: string }>().title).toBe('Invalid username or password');
+      expect(response.headers['set-cookie']).toBeUndefined();
+      expect(await sessionRows()).toHaveLength(0);
+    });
+
+    it('refuses the sign-in of a user deleted between the check and the transaction', async () => {
+      const u = await user();
+      const racing: Passwords = {
+        ...passwords,
+        verify: async (hash, password) => {
+          const ok = await passwords.verify(hash, password);
+          await db.execute(sql`DELETE FROM users WHERE id = ${u.id}`);
+          return ok;
+        },
+      };
+      const app = await appFor({ passwords: racing });
+      const response = await login(app, u.username, probePassword);
+      expect(response.statusCode).toBe(401);
+      expect(await sessionRows()).toHaveLength(0);
+    });
+
     it('computes the rehash before BEGIN', async () => {
       const u = await user();
       const events: string[] = [];
@@ -405,6 +464,20 @@ describe.skipIf(skipWithoutDatabase)('sessions, sign-in and sign-out against Pos
       expect(header).toContain(cookie);
       expect(header).toContain('Max-Age=2592000');
       expect(header).toMatch(/HttpOnly/);
+    });
+
+    it('slides once when two requests find the session due at the same time', async () => {
+      const app = await appFor();
+      const u = await user();
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date('2026-03-01T12:00:00Z'));
+      const cookie = tokenCookie(setCookie(await login(app, u.username, probePassword)));
+      vi.setSystemTime(new Date('2026-03-01T12:10:00Z'));
+      const [one, two] = await Promise.all([get(app, '/me', cookie), get(app, '/me', cookie)]);
+      expect(one.statusCode).toBe(200);
+      expect(two.statusCode).toBe(200);
+      const sent = [one, two].filter((r) => r.headers['set-cookie'] !== undefined);
+      expect(sent).toHaveLength(1);
     });
 
     it('never slides the expiry beyond 90 days after creation', async () => {
@@ -532,6 +605,20 @@ describe.skipIf(skipWithoutDatabase)('sessions, sign-in and sign-out against Pos
       expect(again.statusCode).toBe(401);
       expect(setCookie(again)).toContain('Max-Age=0');
       expect((await get(app, '/me', cookie)).statusCode).toBe(401);
+    });
+
+    it.each([
+      ['no Origin', {}],
+      ['Origin: null', { origin: 'null' }],
+    ])('refuses a valid session with %s with 403 and keeps the session', async (_name, headers) => {
+      const app = await appFor();
+      const u = await user();
+      const cookie = tokenCookie(setCookie(await login(app, u.username, probePassword)));
+      const response = await del(app, cookie, headers);
+      expect(response.statusCode).toBe(403);
+      expect(response.json<{ title: string }>().title).toBe('Origin not allowed');
+      expect(await sessionRows()).toHaveLength(1);
+      expect((await get(app, '/me', cookie)).statusCode).toBe(200);
     });
 
     it('deletes only the session of the cookie', async () => {

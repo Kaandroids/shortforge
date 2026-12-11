@@ -13,6 +13,8 @@ export interface AccountsDeps {
 }
 
 export interface Accounts {
+  /** Settles once the dummy hash is ready; startup awaits it before listening. */
+  ready: Promise<void>;
   authenticate: Authenticate;
   feature: ApiFeature;
 }
@@ -20,9 +22,13 @@ export interface Accounts {
 /** Builds the accounts part of the API: the authenticator and the feature with its routes. */
 export function createAccounts({ db, config, passwords }: AccountsDeps): Accounts {
   // Starts the dummy hash at once, so the first unknown-user sign-in costs the same as any other.
-  if (passwords === undefined) void prepareDummyHash().catch(() => undefined);
+  const ready =
+    passwords === undefined ? prepareDummyHash().then(() => undefined) : Promise.resolve();
+  // A failure is reported to whoever awaits `ready`; it must not be unhandled before that.
+  ready.catch(() => undefined);
   const deps = { db, config, passwords: passwords ?? argon2Passwords };
   return {
+    ready,
     authenticate: createAuthenticate({ db, config }),
     feature: {
       name: 'accounts',

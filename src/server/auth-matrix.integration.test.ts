@@ -23,6 +23,8 @@ let cookie = { cookie: '' };
 const key = { authorization: 'Bearer test-key' };
 const ok = { 200: z.object({ ok: z.boolean() }) };
 
+const STUB_KEY_HEADERS = new Set(['Bearer test-key', 'Bearer test-key-2']);
+
 const SESSION_ONLY_DETAIL = 'This action needs a signed-in session; an API key cannot do it';
 
 const matrixFeature: ApiFeature = {
@@ -61,21 +63,6 @@ const matrixFeature: ApiFeature = {
   },
 };
 
-const publicFeature: ApiFeature = {
-  name: 'matrix-public',
-  routes: (scope) => {
-    scope.post(
-      '/setup',
-      {
-        config: { auth: 'none' },
-        schema: { summary: 'Public', body: z.strictObject({ name: z.string() }), response: ok },
-      },
-      () => ({ ok: true }),
-    );
-    return Promise.resolve();
-  },
-};
-
 describe.skipIf(skipWithoutDatabase)('the authentication matrix', () => {
   let testDb: TestDatabase;
   let db: Db;
@@ -87,8 +74,9 @@ describe.skipIf(skipWithoutDatabase)('the authentication matrix', () => {
   /** Sessions are real; a Bearer header goes to the stub's two keys until API keys exist. */
   async function buildMatrixApp(config: Config, features: ApiFeature[]) {
     const accounts = createAccounts({ db, config, passwords });
+    // Only the stub's two valid keys reach the stub; every other header is judged by the real code.
     const authenticate: Authenticate = (request, reply) =>
-      /^bearer(\s|$)/i.test(request.headers.authorization ?? '')
+      STUB_KEY_HEADERS.has(request.headers.authorization ?? '')
         ? stubAuthenticate(request, reply)
         : accounts.authenticate(request, reply);
     const { app: built } = await buildTestApp({
@@ -105,7 +93,7 @@ describe.skipIf(skipWithoutDatabase)('the authentication matrix', () => {
     db = testDb.database.db;
     setLogger(captureLogger().logger);
     await runMigrations(testDb.database.pool, { log: captureLogger().logger });
-    app = await buildMatrixApp(testConfig(), [matrixFeature, publicFeature]);
+    app = await buildMatrixApp(testConfig(), [matrixFeature]);
     // All users are equal: the session rows run for a first and a second user.
     for (let n = 0; n < 2; n++) {
       const created = await createTestUser(db, { passwords });
@@ -362,24 +350,28 @@ describe.skipIf(skipWithoutDatabase)('the authentication matrix', () => {
     });
   });
 
-  describe('a public POST', () => {
-    it('passes without Origin', async () => {
-      expect((await call('POST', '/setup', {}, valid)).statusCode).toBe(200);
+  describe('a public POST (the real POST /session)', () => {
+    // Wrong credentials: a request that passes the Origin rule ends in the sign-in's own 401.
+    const credentials = { username: 'nobody-here', password: 'not-a-password' };
+
+    it('passes the Origin rule without Origin', async () => {
+      expect((await call('POST', '/session', {}, credentials)).statusCode).toBe(401);
     });
 
-    it('passes with the site Origin', async () => {
-      expect((await call('POST', '/setup', { origin: ORIGIN }, valid)).statusCode).toBe(200);
+    it('passes the Origin rule with the site Origin', async () => {
+      const response = await call('POST', '/session', { origin: ORIGIN }, credentials);
+      expect(response.statusCode).toBe(401);
     });
 
     it.each(['https://evil.example', 'null'])('refuses the Origin %s with 403', async (origin) => {
-      const response = await call('POST', '/setup', { origin }, valid);
+      const response = await call('POST', '/session', { origin }, credentials);
       expect(response.statusCode).toBe(403);
       expect(response.json<{ title: string }>().title).toBe('Origin not allowed');
     });
 
     it('refuses a foreign Origin even with a cookie', async () => {
       const headers = { ...cookie, origin: 'https://evil.example' };
-      expect((await call('POST', '/setup', headers, valid)).statusCode).toBe(403);
+      expect((await call('POST', '/session', headers, credentials)).statusCode).toBe(403);
     });
   });
 
@@ -392,7 +384,7 @@ describe.skipIf(skipWithoutDatabase)('the authentication matrix', () => {
     expect(document.paths['/only-session']?.['post']?.security).toEqual([{ cookieAuth: [] }]);
     expect(document.paths['/only-session']?.['get']?.security).toEqual([{ cookieAuth: [] }]);
     expect(document.paths['/either']?.['post']?.security).toBeUndefined();
-    expect(document.paths['/setup']?.['post']?.security).toEqual([]);
+    expect(document.paths['/session']?.['post']?.security).toEqual([]);
     expect(document.security).toEqual([{ bearerAuth: [] }, { cookieAuth: [] }]);
   });
 
@@ -400,18 +392,22 @@ describe.skipIf(skipWithoutDatabase)('the authentication matrix', () => {
     it('follows PUBLIC_URL for session and public routes', async () => {
       const other = await buildMatrixApp(testConfig({ PUBLIC_URL: 'https://short.example' }), [
         matrixFeature,
-        publicFeature,
       ]);
       const secure = await signIn(other, users[0]?.username ?? '', users[0]?.password ?? '');
       expect(secure.startsWith('__Host-sf_session=')).toBe(true);
       const post = (url: string, headers: Record<string, string>) =>
-        other.inject({ method: 'POST', url: `/api/v1${url}`, headers, payload: valid });
+        other.inject({
+          method: 'POST',
+          url: `/api/v1${url}`,
+          headers,
+          payload: url === '/session' ? { username: 'nobody-here', password: 'x' } : valid,
+        });
       const site = 'https://short.example';
       const withCookie = { cookie: secure };
       expect((await post('/only-session', { ...withCookie, origin: site })).statusCode).toBe(200);
       expect((await post('/only-session', { ...withCookie, origin: ORIGIN })).statusCode).toBe(403);
-      expect((await post('/setup', { origin: site })).statusCode).toBe(200);
-      expect((await post('/setup', { origin: ORIGIN })).statusCode).toBe(403);
+      expect((await post('/session', { origin: site })).statusCode).toBe(401);
+      expect((await post('/session', { origin: ORIGIN })).statusCode).toBe(403);
       await other.close();
     });
   });
