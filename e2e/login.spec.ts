@@ -42,13 +42,20 @@ async function expectNoViolations(page: Page): Promise<void> {
   ).toEqual([]);
 }
 
+// The users of the tests that sign in, created once per worker.
+let users: TestUser[] = [];
+test.beforeAll(async ({ playwright }) => {
+  // One after the other, so that few password checks of the admin are in flight at once.
+  users = [];
+  for (let n = 0; n < 3; n += 1) users.push(await createUser(playwright, runAddress));
+});
+
 // Every test that signs in has a user of its own, so that no test depends on another's password or
 // sign-in counter, and the e2e admin's limit of ten stays for the specs that reuse its session.
 test('a signed-out visit leads to sign-in and, after it, back to the requested page', async ({
   page,
-  playwright,
 }) => {
-  const user = await createUser(playwright, runAddress);
+  const user = users[0] as TestUser;
   await page.goto('/admin/tools');
   await expect(page).toHaveURL(/\/admin\/login\?next=%2Ftools$/);
   // Visiting a page nobody was signed in on shows no "session ended" notice.
@@ -69,22 +76,16 @@ test('a signed-out visit leads to sign-in and, after it, back to the requested p
   });
 });
 
-test('a next address that leaves the site lands on the start page', async ({
-  page,
-  playwright,
-}) => {
-  const user = await createUser(playwright, runAddress);
+test('a next address that leaves the site lands on the start page', async ({ page }) => {
+  const user = users[1] as TestUser;
   await page.goto('/admin/login?next=%2F%2Fevil.example%2Fx');
   await signIn(page, user);
   await expect(page).toHaveURL(/\/admin\/?$/);
   await expect(page.getByRole('heading', { level: 1, name: 'Links' })).toBeVisible();
 });
 
-test('the user menu shows the signed-in user and Sign out shows the notice', async ({
-  page,
-  playwright,
-}) => {
-  const user = await createUser(playwright, runAddress);
+test('the user menu shows the signed-in user and Sign out shows the notice', async ({ page }) => {
+  const user = users[2] as TestUser;
   await page.goto('/admin/login');
   await signIn(page, user);
   await expect(page.getByRole('heading', { level: 1, name: 'Links' })).toBeVisible();

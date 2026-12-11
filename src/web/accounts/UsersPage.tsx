@@ -15,7 +15,7 @@ import {
   VisuallyHidden,
 } from '@mantine/core';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { useRef, useState, type FormEvent, type RefObject } from 'react';
+import { useCallback, useRef, useState, type FormEvent, type RefObject } from 'react';
 import { Link } from 'react-router';
 import { z } from 'zod';
 import { passwordSchema, userSchema, usernameSchema } from '../../shared/accounts.js';
@@ -397,21 +397,43 @@ export function UsersPage() {
   const me = useMe();
   const [page, setPage] = useState(1);
   const users = useUsers(page);
+  // The last dialog stays in state until its exit transition ends, so its text does not vanish
+  // while it fades out; `open` says whether it is shown.
   const [dialog, setDialog] = useState<Dialog | undefined>();
+  const [open, setOpen] = useState(false);
   const [done, setDone] = useState<string | undefined>();
+  const status = useRef<HTMLDivElement>(null);
+  // Mantine fixes the role of its dialog to "dialog"; the confirmation of a deletion is an alert
+  // dialog. Set when the content mounts, and again when the kind of dialog changes.
+  const kind = dialog?.kind;
+  const markRole = useCallback(
+    (element: HTMLElement | null) => {
+      element?.setAttribute('role', kind === 'delete' ? 'alertdialog' : 'dialog');
+    },
+    [kind],
+  );
+
+  function show(next: Dialog) {
+    setDone('');
+    setDialog(next);
+    setOpen(true);
+  }
 
   const totalPages = users.data?.totalPages ?? 1;
 
-  function finish(message: string, removed = false) {
-    setDialog(undefined);
+  async function finish(message: string, removed = false) {
+    setOpen(false);
     // The last user of the last page is gone: show the page before it.
     if (removed && page > 1 && (users.data?.items.length ?? 0) === 1) setPage(page - 1);
     setDone(message);
-    void queryClient.invalidateQueries({ queryKey: queryKeys.users });
+    await queryClient.invalidateQueries({ queryKey: queryKeys.users });
+    // The button that opened a delete dialog is gone with its row: the result is announced
+    // in the status region, which takes the focus.
+    if (removed) status.current?.focus();
   }
 
   const close = () => {
-    setDialog(undefined);
+    setOpen(false);
   };
 
   const rows = users.data?.items ?? [];
@@ -424,8 +446,7 @@ export function UsersPage() {
         <PageHeading>{t('web.users.title')}</PageHeading>
         <Button
           onClick={() => {
-            setDone(undefined);
-            setDialog({ kind: 'add' });
+            show({ kind: 'add' });
           }}
         >
           {t('web.users.add')}
@@ -434,11 +455,13 @@ export function UsersPage() {
       <Text size="sm" c="dimmed" mb="md">
         {t('web.users.intro')}
       </Text>
-      {done === undefined ? null : (
-        <Alert color="green" role="status" mb="md">
-          {done}
-        </Alert>
-      )}
+      <div role="status" ref={status} tabIndex={-1} className="users-status">
+        {done === undefined || done === '' ? null : (
+          <Alert color="green" mb="md">
+            {done}
+          </Alert>
+        )}
+      </div>
       {users.isPending ? <ListSkeleton /> : null}
       {users.isError ? (
         <>
@@ -512,8 +535,7 @@ export function UsersPage() {
                               size="xs"
                               aria-label={t('web.users.resetFor', { name: user.username })}
                               onClick={() => {
-                                setDone(undefined);
-                                setDialog({ kind: 'reset', user });
+                                show({ kind: 'reset', user });
                               }}
                             >
                               {t('web.users.reset')}
@@ -524,8 +546,7 @@ export function UsersPage() {
                               size="xs"
                               aria-label={t('web.users.deleteFor', { name: user.username })}
                               onClick={() => {
-                                setDone(undefined);
-                                setDialog({ kind: 'delete', user });
+                                show({ kind: 'delete', user });
                               }}
                             >
                               {t('web.users.delete')}
@@ -563,43 +584,53 @@ export function UsersPage() {
           </Group>
         </>
       ) : null}
-      <Modal
-        opened={dialog !== undefined}
+      <Modal.Root
+        opened={open}
         onClose={close}
-        title={dialog === undefined ? '' : dialogTitle(dialog)}
-        closeButtonProps={{ 'aria-label': t('web.users.close') }}
+        onExitTransitionEnd={() => {
+          setDialog(undefined);
+        }}
       >
-        {dialog?.kind === 'add' ? (
-          <AddUserForm
-            onClose={close}
-            onDone={(user) => {
-              finish(t('web.users.added', { name: user.username }));
-            }}
-          />
-        ) : null}
-        {dialog?.kind === 'reset' ? (
-          <ResetForm
-            user={dialog.user}
-            onClose={close}
-            onDone={(revoked) => {
-              finish(
-                t(revoked ? 'web.users.resetDone' : 'web.users.resetDoneKeysKept', {
-                  name: dialog.user.username,
-                }),
-              );
-            }}
-          />
-        ) : null}
-        {dialog?.kind === 'delete' ? (
-          <DeleteForm
-            user={dialog.user}
-            onClose={close}
-            onDone={() => {
-              finish(t('web.users.deleted', { name: dialog.user.username }), true);
-            }}
-          />
-        ) : null}
-      </Modal>
+        <Modal.Overlay />
+        <Modal.Content ref={markRole}>
+          <Modal.Header>
+            <Modal.Title>{dialog === undefined ? '' : dialogTitle(dialog)}</Modal.Title>
+            <Modal.CloseButton aria-label={t('web.users.close')} />
+          </Modal.Header>
+          <Modal.Body>
+            {dialog?.kind === 'add' ? (
+              <AddUserForm
+                onClose={close}
+                onDone={(user) => {
+                  void finish(t('web.users.added', { name: user.username }));
+                }}
+              />
+            ) : null}
+            {dialog?.kind === 'reset' ? (
+              <ResetForm
+                user={dialog.user}
+                onClose={close}
+                onDone={(revoked) => {
+                  void finish(
+                    t(revoked ? 'web.users.resetDone' : 'web.users.resetDoneKeysKept', {
+                      name: dialog.user.username,
+                    }),
+                  );
+                }}
+              />
+            ) : null}
+            {dialog?.kind === 'delete' ? (
+              <DeleteForm
+                user={dialog.user}
+                onClose={close}
+                onDone={() => {
+                  void finish(t('web.users.deleted', { name: dialog.user.username }), true);
+                }}
+              />
+            ) : null}
+          </Modal.Body>
+        </Modal.Content>
+      </Modal.Root>
     </>
   );
 }

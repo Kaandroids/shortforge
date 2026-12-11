@@ -51,7 +51,7 @@ const wrongOwn = () =>
 
 async function openDialog(user: User, button: string) {
   await user.click(await screen.findByRole('button', { name: button }));
-  return screen.findByRole('dialog');
+  return screen.findByRole(button.startsWith('Delete') ? 'alertdialog' : 'dialog');
 }
 
 const writes = (calls: Call[]) => calls.filter((call) => call.method !== 'GET');
@@ -131,7 +131,9 @@ describe('the users screen', () => {
       await user.type(within(dialog).getByLabelText('Password'), 'a-long-enough-pw');
       await user.type(within(dialog).getByLabelText('Your password'), 'my-own-password');
       await user.click(within(dialog).getByRole('button', { name: 'Add user' }));
-      expect((await screen.findByRole('status')).textContent).toBe('The user dave was added.');
+      await waitFor(() => {
+        expect(screen.getByRole('status').textContent).toBe('The user dave was added.');
+      });
       expect(writes(calls)).toEqual([
         {
           method: 'POST',
@@ -229,9 +231,11 @@ describe('the users screen', () => {
       await user.type(within(dialog).getByLabelText('New password for bob'), 'brand-new-password');
       await user.type(within(dialog).getByLabelText('Your password'), 'my-own-password');
       await user.click(within(dialog).getByRole('button', { name: 'Reset password' }));
-      expect((await screen.findByRole('status')).textContent).toBe(
-        'The password of bob was reset. Their sessions were signed out and their API keys revoked.',
-      );
+      await waitFor(() => {
+        expect(screen.getByRole('status').textContent).toBe(
+          'The password of bob was reset. Their sessions were signed out and their API keys revoked.',
+        );
+      });
       expect(writes(calls)[0]?.body).toEqual({
         password: 'brand-new-password',
         currentPassword: 'my-own-password',
@@ -250,7 +254,9 @@ describe('the users screen', () => {
       await user.type(within(dialog).getByLabelText('New password for bob'), 'brand-new-password');
       await user.type(within(dialog).getByLabelText('Your password'), 'my-own-password');
       await user.click(within(dialog).getByRole('button', { name: 'Reset password' }));
-      expect((await screen.findByRole('status')).textContent).toContain('their API keys kept');
+      await waitFor(() => {
+        expect(screen.getByRole('status').textContent).toContain('their API keys kept');
+      });
       expect((writes(calls)[0]?.body as { revokeApiKeys: boolean }).revokeApiKeys).toBe(false);
     });
 
@@ -291,7 +297,9 @@ describe('the users screen', () => {
       expect(writes(calls)).toEqual([]);
       await user.type(within(dialog).getByLabelText('Your password'), 'my-own-password');
       await user.click(within(dialog).getByRole('button', { name: 'Delete user' }));
-      expect((await screen.findByRole('status')).textContent).toBe('The user carol was deleted.');
+      await waitFor(() => {
+        expect(screen.getByRole('status').textContent).toBe('The user carol was deleted.');
+      });
       expect(writes(calls)).toEqual([
         {
           method: 'DELETE',
@@ -309,7 +317,7 @@ describe('the users screen', () => {
       await user.type(within(dialog).getByLabelText('Your password'), 'wrong');
       await user.click(within(dialog).getByRole('button', { name: 'Delete user' }));
       expect(await within(dialog).findByText('The current password is wrong')).toBeTruthy();
-      expect(screen.queryByRole('status')).toBeNull();
+      expect(screen.getByRole('status').textContent).toBe('');
     });
 
     it('shows an error that is not a field (an unknown user) as a notice in the dialog', async () => {

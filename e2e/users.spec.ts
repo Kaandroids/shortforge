@@ -2,13 +2,35 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { adminPassword, adminUsername } from './admin.js';
 import { adminStorageState } from './session.js';
-import { createKey, createUser, freshUsername, meStatus, runAddress, signInAs } from './users.js';
+import {
+  baseURL,
+  createKey,
+  createUser,
+  freshUsername,
+  meStatus,
+  runAddress,
+  signInAs,
+  type TestUser,
+} from './users.js';
 
 const WCAG = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
 
 // The e2e admin's session from the `auth` project, and an address of its own for this file.
 const address = runAddress(6);
 test.use({ storageState: adminStorageState, extraHTTPHeaders: { 'X-Forwarded-For': address } });
+
+// The users that the tests act on, created once per worker with the admin's password, so that the
+// admin's own attempts stay few. Each test has its own.
+let pool: { taken: TestUser; actor: TestUser; reset: TestUser; keep: TestUser; del: TestUser };
+test.beforeAll(async ({ playwright }) => {
+  // One after the other: a password check counts as an attempt until it succeeds, and ten at
+  // once from all workers would use up the admin's limit.
+  const made: TestUser[] = [];
+  for (let n = 0; n < 5; n += 1) made.push(await createUser(playwright, address));
+  const [taken, actor, reset, keep, del] = made;
+  if (!taken || !actor || !reset || !keep || !del) throw new Error('no test users');
+  pool = { taken, actor, reset, keep, del };
+});
 
 async function expectNoViolations(page: Page): Promise<void> {
   // A dialog fades in: its colours are measured only once every transition has ended.
@@ -69,16 +91,25 @@ test('add a user with your own password; the new user can sign in', async ({
 });
 
 test('a taken username and a wrong own password show beside their fields', async ({
-  page,
+  browser,
   playwright,
 }) => {
-  const other = await createUser(playwright, address);
+  // A user of its own does this: a wrong password stays counted against the one who typed it, and
+  // the e2e admin's few attempts are kept for the specs that need its session.
+  const other = pool.taken;
+  const actorSession = await signInAs(playwright, address, pool.actor);
+  const context = await browser.newContext({
+    baseURL,
+    storageState: await actorSession.storageState(),
+    extraHTTPHeaders: { 'X-Forwarded-For': address },
+  });
+  const page = await context.newPage();
   await openUsers(page);
   await page.getByRole('button', { name: 'Add user' }).click();
   const dialog = page.getByRole('dialog', { name: 'Add user' });
   await dialog.getByLabel('Username').fill(other.username.toUpperCase());
   await dialog.getByLabel('Password', { exact: true }).fill('another-long-password');
-  await dialog.getByLabel('Your password').fill(adminPassword);
+  await dialog.getByLabel('Your password').fill(pool.actor.password);
   await dialog.getByRole('button', { name: 'Add user' }).click();
   await expect(dialog.getByText('This username is already taken')).toBeVisible();
   await expect(dialog.getByLabel('Username')).toHaveAttribute('aria-invalid', 'true');
@@ -90,13 +121,15 @@ test('a taken username and a wrong own password show beside their fields', async
   await expect(dialog.getByText('The current password is wrong')).toBeVisible();
   await expect(dialog.getByLabel('Your password')).toBeFocused();
   await expectNoViolations(page);
+  await context.close();
+  await actorSession.dispose();
 });
 
 test('reset a password: their session and key end, the new password works', async ({
   page,
   playwright,
 }) => {
-  const user = await createUser(playwright, address);
+  const user = pool.reset;
   const session = await signInAs(playwright, address, user);
   const key = await createKey(session, user);
   expect(await meStatus(playwright, address, { context: session })).toBe(200);
@@ -129,7 +162,7 @@ test('reset a password: their session and key end, the new password works', asyn
 });
 
 test('reset a password and keep their API keys', async ({ page, playwright }) => {
-  const user = await createUser(playwright, address);
+  const user = pool.keep;
   const session = await signInAs(playwright, address, user);
   const key = await createKey(session, user);
   await openUsers(page);
@@ -150,7 +183,7 @@ test('reset a password and keep their API keys', async ({ page, playwright }) =>
 });
 
 test('delete a user after the confirmation', async ({ page, playwright }) => {
-  const user = await createUser(playwright, address);
+  const user = pool.del;
   const session = await signInAs(playwright, address, user);
   await openUsers(page);
   await (
@@ -158,7 +191,7 @@ test('delete a user after the confirmation', async ({ page, playwright }) => {
   )
     .getByRole('button', { name: `Delete ${user.username}` })
     .click();
-  const dialog = page.getByRole('dialog', { name: `Delete user ${user.username}?` });
+  const dialog = page.getByRole('alertdialog', { name: `Delete user ${user.username}?` });
   await expect(dialog).toBeVisible();
   await expect(dialog.getByText(`${user.username}'s links stay, without a creator`)).toBeVisible();
   await expectNoViolations(page);

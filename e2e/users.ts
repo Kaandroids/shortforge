@@ -5,7 +5,7 @@ import { adminStorageState } from './session.js';
 
 type Playwright = PlaywrightWorkerArgs['playwright'];
 
-const baseURL = process.env['E2E_BASE_URL'] ?? 'http://localhost:3000';
+export const baseURL = process.env['E2E_BASE_URL'] ?? 'http://localhost:3000';
 /** The browser sends this `Origin` on its own; a script that calls the API must send it too. */
 const origin = new URL(baseURL).origin;
 
