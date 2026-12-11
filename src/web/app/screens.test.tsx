@@ -4,11 +4,12 @@ import { navEntries, screens, type ScreenDef } from './screens.js';
 const element = <div />;
 
 describe('the screen registry', () => {
-  it('lists Links, Tools, Users and About in the navigation and the public screens outside it', () => {
+  it('lists Links, Tools, Users, Account and About in the navigation and the public screens outside it', () => {
     expect(navEntries(screens)).toEqual([
       { path: '/', label: 'web.nav.links', order: 10 },
       { path: '/tools', label: 'web.nav.tools', order: 20 },
       { path: '/users', label: 'web.nav.users', order: 30 },
+      { path: '/account', label: 'web.nav.account', order: 40 },
       { path: '/about', label: 'web.nav.about', order: 50 },
     ]);
     expect(screens.filter((def) => def.layout === 'public').map((def) => def.path)).toEqual([

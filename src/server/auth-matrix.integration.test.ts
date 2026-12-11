@@ -473,6 +473,67 @@ describe.skipIf(skipWithoutDatabase)('the authentication matrix', () => {
     });
   });
 
+  // The route rotates the caller's cookie and signs the other sessions out, so every test signs a
+  // new user in and the shared cookies of the other rows stay valid.
+  describe.each([[0], [1]])('PATCH /me/password, signed in as user %i', () => {
+    const newPassword = 'a-new-long-enough-password';
+    let owner: { id: string; username: string; password: string; cookie: string };
+    let signIns = 0;
+    beforeEach(async () => {
+      const created = await createTestUser(db, { passwords });
+      // Sign-in is limited per address: each one comes from its own.
+      signIns += 1;
+      const response = await app.inject({
+        method: 'POST',
+        url: '/api/v1/session',
+        payload: { username: created.username, password: created.password },
+        remoteAddress: `203.0.113.${signIns}`,
+      });
+      expect(response.statusCode).toBe(201);
+      const cookieValue = /^([^=]+=[^;]*)/.exec(String(response.headers['set-cookie']))?.[1];
+      owner = { ...created, cookie: cookieValue ?? '' };
+    });
+    const patch = (headers: Record<string, string>, payload: unknown) =>
+      call('PATCH', '/me/password', headers, payload);
+    const body = () => ({ currentPassword: owner.password, newPassword });
+
+    it('answers 401 without a credential', async () => {
+      const response = await patch({ origin: 'https://evil.example' }, body());
+      expect(response.statusCode).toBe(401);
+      expect(response.headers['www-authenticate']).toBe('Bearer');
+    });
+
+    it('refuses a session without Origin or with a foreign one, and changes nothing', async () => {
+      expect((await patch({ cookie: owner.cookie }, body())).statusCode).toBe(403);
+      const foreign = { cookie: owner.cookie, origin: 'https://evil.example' };
+      expect((await patch(foreign, body())).statusCode).toBe(403);
+      expect((await call('GET', '/me', { cookie: owner.cookie })).statusCode).toBe(200);
+    });
+
+    it('refuses a valid key with 403 and the fixed detail, also with an invalid body', async () => {
+      const bearer = await bearerFor(db, owner.id);
+      const response = await patch(bearer, { bad: 1 });
+      expect(response.statusCode).toBe(403);
+      expect(response.json<{ detail: string }>().detail).toBe(SESSION_ONLY_DETAIL);
+    });
+
+    it('answers 401 for a revoked or unknown key, even with a valid cookie', async () => {
+      const headers = { cookie: owner.cookie, origin: ORIGIN };
+      expect((await patch(revokedKey, {})).statusCode).toBe(401);
+      expect((await patch({ ...headers, ...revokedKey }, {})).statusCode).toBe(401);
+      expect((await patch({ ...headers, ...unknownKey }, {})).statusCode).toBe(401);
+    });
+
+    it('lets a session with the site Origin through, and the cookie decide next to Basic', async () => {
+      const headers = {
+        cookie: owner.cookie,
+        origin: ORIGIN,
+        authorization: 'Basic dXNlcjpwdw==',
+      };
+      expect((await patch(headers, body())).statusCode).toBe(204);
+    });
+  });
+
   describe('the key restriction comes before validation', () => {
     it.each(['POST', 'PATCH', 'DELETE'] as const)(
       'gives a key 403 on %s /only-session with an invalid body',

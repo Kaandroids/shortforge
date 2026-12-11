@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
-import { meSchema, userSchema } from '../../shared/accounts.js';
+import { z } from 'zod';
+import { apiKeySchema, meSchema, userSchema } from '../../shared/accounts.js';
 import { pagedResponseSchema } from '../../shared/pagination.js';
 import { aboutSchema, setupStatusSchema, siteSchema } from '../../shared/site.js';
 import { t } from '../../shared/strings.js';
@@ -11,6 +12,7 @@ export const queryKeys = {
   setup: ['setup'] as const,
   users: ['users'] as const,
   about: ['about'] as const,
+  apiKeys: ['api-keys'] as const,
 };
 
 /** The signed-in user. A 401 sends the browser to the login route (see the API client). */
@@ -77,5 +79,15 @@ export function useAbout() {
     queryFn: () => api('GET', '/about', { schema: aboutSchema }),
     staleTime: 5 * 60_000,
     retry: false,
+  });
+}
+
+const apiKeyListSchema = z.object({ items: z.array(apiKeySchema) });
+
+/** The caller's API keys, revoked ones included. The key itself is never in this list. */
+export function useApiKeys() {
+  return useQuery({
+    queryKey: queryKeys.apiKeys,
+    queryFn: () => api('GET', '/me/api-keys', { schema: apiKeyListSchema }),
   });
 }

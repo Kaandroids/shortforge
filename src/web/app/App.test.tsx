@@ -39,7 +39,13 @@ describe('the layout', () => {
     expect(within(banner).getByRole('link', { name: 'My links' })).toBeTruthy();
     const nav = within(banner).getByRole('navigation', { name: 'Main' });
     const links = within(nav).getAllByRole('link');
-    expect(links.map((link) => link.textContent)).toEqual(['Links', 'Tools', 'Users', 'About']);
+    expect(links.map((link) => link.textContent)).toEqual([
+      'Links',
+      'Tools',
+      'Users',
+      'Account',
+      'About',
+    ]);
     expect(within(nav).getByRole('link', { name: 'Links' }).getAttribute('aria-current')).toBe(
       'page',
     );
@@ -214,7 +220,7 @@ describe('keyboard use', () => {
     expect(screen.queryByRole('navigation')).toBeNull();
     await user.click(burger);
     const nav = await screen.findByRole('navigation', { name: 'Main' });
-    expect(within(nav).getAllByRole('link')).toHaveLength(4);
+    expect(within(nav).getAllByRole('link')).toHaveLength(5);
     const close = screen.getByRole('button', { name: 'Close navigation' });
     expect(close.getAttribute('aria-expanded')).toBe('true');
     expect(document.getElementById(controlled)?.contains(nav)).toBe(true);
