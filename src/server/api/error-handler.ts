@@ -29,8 +29,12 @@ function validationErrors(error: FastifyError): FieldError[] {
     const message = item.message ?? t('problem.validation.detail');
     const keys = item.keyword === 'unrecognized_keys' ? item.params?.keys : undefined;
     if (Array.isArray(keys)) {
-      // An unknown field is named by its own path.
-      return keys.map((key) => ({ field: [part, ...path, String(key)].join('.'), message }));
+      // An unknown field is named by its own path, unless the name holds something key-shaped.
+      return keys.map((key) =>
+        String(key).includes('sf_')
+          ? { field: [part, ...path].join('.'), message: t('problem.validation.detail') }
+          : { field: [part, ...path, String(key)].join('.'), message },
+      );
     }
     return [{ field: [part, ...path].join('.'), message }];
   });

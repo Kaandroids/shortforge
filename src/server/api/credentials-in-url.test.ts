@@ -84,25 +84,33 @@ describe('credential refusal', () => {
     expect(authenticate).not.toHaveBeenCalled();
   });
 
-  it.each([`?${FULL_KEY}`, `?${FULL_KEY}=`, `?${FULL_KEY}=1`, `?a=1&${FULL_KEY}=1`])(
-    'refuses a key used as a parameter name (%#) without naming it',
-    async (query) => {
-      const authenticate = vi.fn(stubAuthenticate);
-      const { app, lines } = await start(authenticate);
-      const response = await app.inject({
-        method: 'GET',
-        url: `/api/v1/paged${query}`,
-        headers: auth,
-      });
-      expect(response.statusCode).toBe(400);
-      expect(response.json<ProblemBody>().errors).toEqual([
-        { field: 'query', message: 'Not accepted in the URL' },
-      ]);
-      expect(response.body).not.toContain(FULL_KEY);
-      expect(JSON.stringify(lines)).not.toContain(FULL_KEY);
-      expect(authenticate).not.toHaveBeenCalled();
-    },
-  );
+  it.each([
+    `?${FULL_KEY}`,
+    `?${FULL_KEY}=`,
+    `?${FULL_KEY}=1`,
+    `?a=1&${FULL_KEY}=1`,
+    `?x${FULL_KEY}=1`,
+    `?${FULL_KEY}%20=1`,
+    `?${FULL_KEY}%00=1`,
+    `?${FULL_KEY}.=1`,
+    `?Bearer%20${FULL_KEY}`,
+    `?x${FULL_KEY}=${FULL_KEY}`,
+  ])('refuses a key used as a parameter name (%#) without naming it', async (query) => {
+    const authenticate = vi.fn(stubAuthenticate);
+    const { app, lines } = await start(authenticate);
+    const response = await app.inject({
+      method: 'GET',
+      url: `/api/v1/paged${query}`,
+      headers: auth,
+    });
+    expect(response.statusCode).toBe(400);
+    expect(response.json<ProblemBody>().errors).toEqual([
+      { field: 'query', message: 'Not accepted in the URL' },
+    ]);
+    expect(response.body).not.toContain(FULL_KEY);
+    expect(JSON.stringify(lines)).not.toContain(FULL_KEY);
+    expect(authenticate).not.toHaveBeenCalled();
+  });
 
   it.each([
     `/api/v1/things?a=1&q=${FULL_KEY}#x`,
@@ -146,6 +154,20 @@ describe('credential refusal', () => {
     expect(raw).not.toContain(FULL_KEY);
     expect(raw).not.toContain('secret-probe-value');
     expect(authenticate).not.toHaveBeenCalled();
+  });
+
+  it('does not echo an unknown query name that holds sf_ in the validation answer', async () => {
+    const { app } = await start();
+    const response = await app.inject({
+      method: 'GET',
+      url: '/api/v1/paged?sf_partial=1',
+      headers: auth,
+    });
+    expect(response.statusCode).toBe(400);
+    expect(response.json<ProblemBody>().errors).toEqual([
+      { field: 'query', message: 'The request is not valid.' },
+    ]);
+    expect(response.body).not.toContain('sf_partial');
   });
 
   it('refuses before the 401, so a missing credential does not matter', async () => {

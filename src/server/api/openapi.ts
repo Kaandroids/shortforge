@@ -47,6 +47,8 @@ type Schema = Record<string, unknown>;
 
 /** Turns `x-default` (see `DEFAULT_MEMBER`) in the query properties into `default`. */
 function withDefaults(schema: FastifySchema): FastifySchema {
+  // The transform passes a missing schema through, whatever its type says.
+  if ((schema as FastifySchema | undefined) === undefined) return schema;
   const query = (schema as Schema)['querystring'] as
     { properties?: Record<string, Schema> } | undefined;
   if (query?.properties === undefined) return schema;
