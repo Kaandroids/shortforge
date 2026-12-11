@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
+import { problem } from '../../shared/problem.js';
+import type { RouteOptions } from 'fastify';
 import { buildTestApp } from '../test/app.js';
 import type { ApiFeature } from './index.js';
 import { PUBLIC_ROUTES } from './index.js';
+import { verifyRoutes, type CheckedRoute } from './route-rules.js';
 
 const ok = { 200: z.object({ ok: z.boolean() }) };
 
@@ -122,6 +125,110 @@ describe('route rules', () => {
       await expect(buildTestApp({ features: [feature] })).rejects.toThrow(/may not add/);
     },
   );
+
+  it('refuses a feature that adds an onRoute hook to its scope', async () => {
+    const feature: ApiFeature = {
+      name: 'hooky',
+      routes: (scope) =>
+        Promise.resolve().then(() => {
+          scope.addHook('onRoute', () => undefined);
+        }),
+    };
+    await expect(buildTestApp({ features: [feature] })).rejects.toThrow(/may not add the onRoute/);
+  });
+
+  it.each([
+    'addContentTypeParser',
+    'removeContentTypeParser',
+    'removeAllContentTypeParsers',
+    'setErrorHandler',
+    'setNotFoundHandler',
+  ])('refuses a feature that calls %s', async (call) => {
+    const feature: ApiFeature = {
+      name: 'callers',
+      routes: (scope) =>
+        Promise.resolve().then(() => {
+          (scope as unknown as Record<string, () => void>)[call]?.();
+        }),
+    };
+    await expect(buildTestApp({ features: [feature] })).rejects.toThrow(
+      new RegExp(`may not call ${call}`),
+    );
+  });
+
+  it('registers a route with several methods and enforces auth on each', async () => {
+    const feature: ApiFeature = {
+      name: 'multi',
+      routes: (scope) =>
+        Promise.resolve().then(() => {
+          scope.route({
+            method: ['GET', 'POST'],
+            url: '/multi',
+            schema: { summary: 'Multi', response: ok },
+            handler: () => ({ ok: true }),
+          });
+        }),
+    };
+    const { app } = await buildTestApp({
+      features: [feature],
+      authenticate: () => Promise.reject(problem.unauthenticated()),
+    });
+    await app.ready();
+    for (const method of ['GET', 'POST'] as const) {
+      const res = await app.inject({ method, url: '/api/v1/multi' });
+      expect(res.statusCode).toBe(401);
+    }
+    const body = await app.inject({
+      method: 'POST',
+      url: '/api/v1/multi',
+      headers: { 'content-type': 'application/json' },
+      payload: '{}',
+    });
+    expect(body.statusCode).toBe(401);
+    await app.close();
+  });
+
+  describe('the final check', () => {
+    const identify = () => Promise.resolve();
+    const requireAuth = () => Promise.resolve();
+    const route = (extra: Record<string, unknown>): CheckedRoute => ({
+      where: 'x: GET /x',
+      identify,
+      requireAuth,
+      options: {
+        config: { auth: 'required' },
+        preValidation: [identify, requireAuth],
+        ...extra,
+      } as unknown as RouteOptions,
+    });
+
+    it('accepts a route that starts with identify and requireAuth', () => {
+      expect(() => {
+        verifyRoutes([route({})]);
+      }).not.toThrow();
+    });
+
+    it('fails a route whose preValidation was altered', () => {
+      expect(() => {
+        verifyRoutes([route({ preValidation: [requireAuth, identify] })]);
+      }).toThrow(/first preValidation/);
+      expect(() => {
+        verifyRoutes([route({ preValidation: [] })]);
+      }).toThrow(/first preValidation/);
+    });
+
+    it.each(['onRequest', 'preParsing'])('fails a route that gained %s', (hook) => {
+      expect(() => {
+        verifyRoutes([route({ [hook]: [() => undefined] })]);
+      }).toThrow(/may not set/);
+    });
+
+    it('does not check a public route', () => {
+      expect(() => {
+        verifyRoutes([route({ config: { auth: 'none' }, preValidation: [] })]);
+      }).not.toThrow();
+    });
+  });
 
   it('keeps the list of public routes as agreed', () => {
     expect([...PUBLIC_ROUTES]).toEqual([

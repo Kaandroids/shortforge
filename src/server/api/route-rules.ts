@@ -23,8 +23,18 @@ export const PUBLIC_ROUTES = [
   'GET /public/stats/:keyword',
 ] as const;
 
+/** A route that `routeRules` has checked, kept for the final check at startup. */
+export interface CheckedRoute {
+  where: string;
+  options: RouteOptions;
+  identify: preValidationAsyncHookHandler;
+  requireAuth: preValidationAsyncHookHandler;
+}
+
 export interface RouteContext {
   authenticate: Authenticate;
+  /** Receives every route that `routeRules` has checked. */
+  checked?: CheckedRoute[];
 }
 
 export interface ApiFeature {
@@ -36,6 +46,18 @@ export interface ApiFeature {
 
 /** Hooks that run before `identify` and `requireAuth`; features may not add them. */
 const FORBIDDEN_HOOKS = ['onRequest', 'preParsing', 'preValidation'] as const;
+
+/** Scope hooks a feature may not add: they could run before authentication or reshape routes. */
+const FORBIDDEN_SCOPE_HOOKS = [...FORBIDDEN_HOOKS, 'onRoute'] as const;
+
+/** Scope functions a feature may not call: they would change parsing or errors for the scope. */
+const FORBIDDEN_SCOPE_CALLS = [
+  'addContentTypeParser',
+  'removeContentTypeParser',
+  'removeAllContentTypeParsers',
+  'setErrorHandler',
+  'setNotFoundHandler',
+] as const;
 
 const bodyMethods = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
@@ -100,55 +122,81 @@ export function routeRules(feature: string, context: RouteContext) {
     const path = routeOptions.url.startsWith(API_PREFIX)
       ? routeOptions.url.slice(API_PREFIX.length)
       : routeOptions.url;
+    const where = `${feature}: ${methods.join('|')} ${path}`;
+    const config = (routeOptions.config ??= {});
+    const auth = (config.auth ??= 'required');
+    if (auth !== 'required' && auth !== 'none') {
+      throw new Error(`${where}: config.auth must be 'required' or 'none'`);
+    }
+    for (const hook of FORBIDDEN_HOOKS) {
+      if ((routeOptions as unknown as Record<string, unknown>)[hook] !== undefined) {
+        throw new Error(`${where}: a route may not set ${hook}; authentication runs first`);
+      }
+    }
+    const schema = (routeOptions.schema ??= {}) as Record<string, unknown>;
     for (const method of methods) {
-      const where = `${feature}: ${method} ${path}`;
-      const config = (routeOptions.config ??= {});
-      const auth = (config.auth ??= 'required');
-      if (auth !== 'required' && auth !== 'none') {
-        throw new Error(`${where}: config.auth must be 'required' or 'none'`);
-      }
-      for (const hook of FORBIDDEN_HOOKS) {
-        if ((routeOptions as unknown as Record<string, unknown>)[hook] !== undefined) {
-          throw new Error(`${where}: a route may not set ${hook}; authentication runs first`);
-        }
-      }
-      const schema = (routeOptions.schema ??= {}) as Record<string, unknown>;
+      const here = `${feature}: ${method} ${path}`;
 
       if (typeof schema['summary'] !== 'string' || schema['summary'] === '') {
-        throw new Error(`${where}: the route needs schema.summary`);
+        throw new Error(`${here}: the route needs schema.summary`);
       }
       if (!hasSuccessResponse(schema['response'])) {
-        throw new Error(`${where}: the route needs a 2xx entry in schema.response`);
+        throw new Error(`${here}: the route needs a 2xx entry in schema.response`);
       }
       // The `HEAD` route of a public `GET` is as public as the `GET`.
       const listed = `${method === 'HEAD' ? 'GET' : method} ${path}`;
       if (auth === 'none' && !(PUBLIC_ROUTES as readonly string[]).includes(listed)) {
-        throw new Error(`${where}: auth 'none' is allowed only for the routes of PUBLIC_ROUTES`);
+        throw new Error(`${here}: auth 'none' is allowed only for the routes of PUBLIC_ROUTES`);
       }
       if ((config as { rateLimit?: unknown }).rateLimit !== undefined) {
-        throw new Error(`${where}: use config.limit, not config.rateLimit`);
+        throw new Error(`${here}: use config.limit, not config.rateLimit`);
       }
-      checkPath(where, path);
+      checkPath(here, path);
       for (const part of ['body', 'querystring'] as const) {
         if (schema[part] !== undefined && !isStrictObject(schema[part])) {
-          throw new Error(`${where}: schema.${part} must be a z.strictObject`);
+          throw new Error(`${here}: schema.${part} must be a z.strictObject`);
         }
       }
-
-      schema['querystring'] ??= z.strictObject({});
-      const response = schema['response'] as Record<string, unknown>;
-      response['4xx'] ??= problemSchema;
-      response['5xx'] ??= problemSchema;
-      schema['tags'] = [feature];
-      if (auth === 'none') schema['security'] = [];
-      routeOptions.bodyLimit = BODY_LIMIT;
-
-      // The limiters of the rate-limit issue go between `identify` and `requireAuth`.
-      const hooks: preValidationAsyncHookHandler[] = auth === 'none' ? [] : [identify, requireAuth];
-      if (bodyMethods.has(method) && schema['body'] === undefined) hooks.push(refuseBody);
-      routeOptions.preValidation = hooks;
     }
+
+    schema['querystring'] ??= z.strictObject({});
+    const response = schema['response'] as Record<string, unknown>;
+    response['4xx'] ??= problemSchema;
+    response['5xx'] ??= problemSchema;
+    schema['tags'] = [feature];
+    if (auth === 'none') schema['security'] = [];
+    routeOptions.bodyLimit = BODY_LIMIT;
+
+    // The limiters of the rate-limit issue go between `identify` and `requireAuth`.
+    const hooks: preValidationAsyncHookHandler[] = auth === 'none' ? [] : [identify, requireAuth];
+    if (methods.some((method) => bodyMethods.has(method)) && schema['body'] === undefined) {
+      hooks.push(refuseBody);
+    }
+    routeOptions.preValidation = hooks;
+    context.checked?.push({ where, options: routeOptions, identify, requireAuth });
   };
+}
+
+/**
+ * The final check, after every feature has registered: each authenticated route still starts its
+ * `preValidation` with `identify` and `requireAuth` and has no hook that runs before them.
+ */
+export function verifyRoutes(routes: readonly CheckedRoute[]): void {
+  for (const { where, options, identify, requireAuth } of routes) {
+    const config = options.config as { auth?: unknown } | undefined;
+    if (config?.auth === 'none') continue;
+    const record = options as unknown as Record<string, unknown>;
+    const pre = record['preValidation'];
+    const first = Array.isArray(pre) ? (pre as unknown[]).slice(0, 2) : [];
+    if (first[0] !== identify || first[1] !== requireAuth) {
+      throw new Error(`${where}: authentication is not the first preValidation step`);
+    }
+    for (const hook of ['onRequest', 'preParsing']) {
+      if (record[hook] !== undefined) {
+        throw new Error(`${where}: a route may not set ${hook}; authentication runs first`);
+      }
+    }
+  }
 }
 
 /** Registers a feature in its own child scope, with its routes checked by `routeRules`. */
@@ -171,13 +219,18 @@ export async function registerFeature(
       name: string,
       ...rest: unknown[]
     ) {
-      if ((FORBIDDEN_HOOKS as readonly string[]).includes(name)) {
+      if ((FORBIDDEN_SCOPE_HOOKS as readonly string[]).includes(name)) {
         throw new Error(
           `${feature.name}: a feature may not add the ${name} hook; authentication runs first`,
         );
       }
       return original.call(this, name, ...rest);
     };
+    for (const call of FORBIDDEN_SCOPE_CALLS) {
+      (child as unknown as Record<string, unknown>)[call] = () => {
+        throw new Error(`${feature.name}: a feature may not call ${call}`);
+      };
+    }
     await child.register(feature.routes);
   });
 }

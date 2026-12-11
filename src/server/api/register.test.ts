@@ -167,22 +167,31 @@ describe('authenticator results', () => {
 
 describe('route metadata', () => {
   it('tags every route with its feature and leaves public routes without security', async () => {
-    const seen: Record<string, unknown>[] = [];
+    // The schema object of a route is changed in place by the route rules; collect the objects.
+    const seen: { url: string; schema: Record<string, unknown> }[] = [];
+    const methods = ['get', 'post', 'put', 'patch', 'delete'];
     const wrap = (feature: ApiFeature): ApiFeature => ({
       name: feature.name,
       routes: async (scope) => {
-        scope.addHook('onRoute', (route) => {
-          seen.push(route as unknown as Record<string, unknown>);
+        const watching = new Proxy(scope, {
+          get(target, property, receiver) {
+            const value: unknown = Reflect.get(target, property, receiver);
+            if (typeof property !== 'string' || !methods.includes(property)) return value;
+            return (
+              url: string,
+              options: { schema?: Record<string, unknown> },
+              ...rest: unknown[]
+            ) => {
+              if (options.schema !== undefined) seen.push({ url, schema: options.schema });
+              return (value as (...args: unknown[]) => unknown).call(target, url, options, ...rest);
+            };
+          },
         });
-        await scope.register(feature.routes);
+        await feature.routes(watching, {});
       },
     });
     await start({ features: [wrap(fixtureFeature()), wrap(fixturePublicFeature())] });
-    const schemaOf = (url: string) =>
-      seen.find((route) => String(route['url']).endsWith(url))?.['schema'] as Record<
-        string,
-        unknown
-      >;
+    const schemaOf = (url: string) => seen.find((route) => route.url.endsWith(url))?.schema ?? {};
     expect(schemaOf('/things')['tags']).toEqual(['fixtures']);
     expect(schemaOf('/site')['tags']).toEqual(['public-fixtures']);
     expect(schemaOf('/site')['security']).toEqual([]);

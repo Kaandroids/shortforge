@@ -5,7 +5,13 @@ import type { Authenticate } from './auth.js';
 import { apiErrorHandler } from './error-handler.js';
 import { createRouteIndex } from './not-found.js';
 import { refuseBodyOnRead } from './no-body.js';
-import { API_PREFIX, registerFeature, type ApiFeature } from './route-rules.js';
+import {
+  API_PREFIX,
+  registerFeature,
+  verifyRoutes,
+  type ApiFeature,
+  type CheckedRoute,
+} from './route-rules.js';
 
 export interface ApiOptions {
   authenticate: Authenticate;
@@ -43,10 +49,16 @@ export async function registerApi(app: FastifyInstance, options: ApiOptions): Pr
       });
 
       // Here: @fastify/swagger and the built-in feature with GET /openapi.json.
-      const context = { authenticate: options.authenticate };
+      const checked: CheckedRoute[] = [];
+      const context = { authenticate: options.authenticate, checked };
       for (const feature of options.features) {
         await registerFeature(scope, feature, context);
       }
+
+      // Defence in depth: nothing may have changed a route since its rules were applied.
+      scope.addHook('onReady', () => {
+        verifyRoutes(checked);
+      });
 
       scope.setNotFoundHandler((request) => routes.handler(request));
     },
