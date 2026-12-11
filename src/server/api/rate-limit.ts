@@ -49,7 +49,9 @@ function callerKey(request: FastifyRequest): string {
 
 /**
  * The value that a route limit counts by, without its route prefix. A function runs before
- * validation, so it must treat `request.body` and `request.query` as `unknown`.
+ * validation, so it must treat `request.body` and `request.query` as `unknown`. The value is
+ * lowercased and NFC-normalised here, so a function key must return the same canonical form that
+ * the lookup uses. Methods that share one route options object share one counter.
  */
 export function routeLimitValue(
   request: FastifyRequest,
@@ -81,21 +83,9 @@ export function routeLimitValue(
  * plugin's counter (`createRateLimit`) and answer with the Problem themselves.
  */
 export async function createLimiters(scope: FastifyInstance): Promise<Limiters> {
-  const off = {
-    'x-ratelimit-limit': false,
-    'x-ratelimit-remaining': false,
-    'x-ratelimit-reset': false,
-    'retry-after': false,
-  };
   await scope.register(rateLimit, {
     global: false,
     cache: CACHE_SIZE,
-    addHeaders: off,
-    addHeadersOnExceeding: {
-      'x-ratelimit-limit': false,
-      'x-ratelimit-remaining': false,
-      'x-ratelimit-reset': false,
-    },
   });
 
   const create = (

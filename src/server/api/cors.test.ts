@@ -105,6 +105,17 @@ describe('CORS', () => {
     }
   });
 
+  it('answers an OPTIONS request of a listed origin without a request method with 204 and no credentials', async () => {
+    const { app } = await start(listed);
+    const response = await app.inject({
+      method: 'OPTIONS',
+      url: '/api/v1/things',
+      headers: { origin: listed },
+    });
+    expect(response.statusCode).toBe(204);
+    expect(response.headers['access-control-allow-credentials']).toBeUndefined();
+  });
+
   it('answers an OPTIONS request that is no preflight with a Problem, not plain text', async () => {
     const { app } = await start(listed);
     const response = await app.inject({ method: 'OPTIONS', url: '/api/v1/things' });

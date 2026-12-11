@@ -21,7 +21,9 @@ export async function registerCors(
     credentials: false,
     maxAge: 600,
     optionsSuccessStatus: 204,
-    // An OPTIONS request that is no preflight falls through to the 404/405 handler.
+    // With `true`, an OPTIONS request of a listed origin without `Access-Control-Request-Method`
+    // would get a plain-text 400; with `false` it gets the 204 preflight answer. An OPTIONS
+    // request without a listed origin falls through to the 404/405 Problem.
     strictPreflight: false,
     hideOptionsRoute: true,
   });
