@@ -2,7 +2,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { randomBytes } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
 import { adminUsername } from './admin.js';
-import { adminCookies } from './session.js';
+import { adminStorageState } from './session.js';
 
 const WCAG = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
 
@@ -26,7 +26,7 @@ async function expectNoViolations(page: Page): Promise<void> {
 
 // An address of its own per run, in the documentation range 2001:db8::/32, so that the failed
 // sign-in here shares no sign-in limit with other specs or earlier runs.
-const runAddress = `2001:db8:${randomBytes(2).toString('hex')}::1`;
+const runAddress = `2001:db8:4:${randomBytes(2).toString('hex')}::1`;
 test.use({ extraHTTPHeaders: { 'X-Forwarded-For': runAddress } });
 
 test.describe('signed out', () => {
@@ -67,13 +67,9 @@ test.describe('signed out', () => {
 });
 
 test.describe('the shell, signed in', () => {
-  // One sign-in for the tests of this worker; the sign-out flow is tested in login.spec.ts, on a
+  // The session of the one sign-in of the run; the sign-out flow is tested in login.spec.ts, on a
   // session of its own.
-  test.describe.configure({ mode: 'serial' });
-
-  test.beforeEach(async ({ context, playwright, baseURL }) => {
-    await context.addCookies(await adminCookies(playwright.request, baseURL ?? '', runAddress));
-  });
+  test.use({ storageState: adminStorageState });
 
   test('shows the layout, the navigation and the user menu', async ({ page }) => {
     const problems = cspViolations(page);

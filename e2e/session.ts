@@ -1,41 +1,10 @@
-import type { APIRequest, BrowserContext } from '@playwright/test';
-import { adminPassword, adminUsername } from './admin.js';
+/** Where the signed-in state of the first user is kept for the run; removed by the global teardown. */
+export const adminStorageState = 'test-results/.auth/admin.json';
 
-type Cookies = Parameters<BrowserContext['addCookies']>[0];
+export const limitUsedUp =
+  "the e2e admin's sign-in limit is used up; restart the stack or wait 15 minutes";
 
-const cookies = new Map<string, Promise<Cookies>>();
-
-/**
- * The cookies of one API sign-in as the first user. A spec that needs a signed-in page for many
- * tests signs in once per worker and per address, because every sign-in counts against the
- * username's limit of ten attempts in 15 minutes.
- */
-export function adminCookies(
-  request: APIRequest,
-  baseURL: string,
-  address: string,
-): Promise<Cookies> {
-  const key = `${baseURL} ${address}`;
-  let found = cookies.get(key);
-  if (found === undefined) {
-    found = (async () => {
-      const context = await request.newContext({
-        baseURL,
-        extraHTTPHeaders: { 'X-Forwarded-For': address },
-      });
-      try {
-        const response = await context.post('/api/v1/session', {
-          data: { username: adminUsername, password: adminPassword },
-        });
-        if (response.status() !== 201) {
-          throw new Error(`sign-in as the e2e admin answered ${response.status()}`);
-        }
-        return (await context.storageState()).cookies;
-      } finally {
-        await context.dispose();
-      }
-    })();
-    cookies.set(key, found);
-  }
-  return found;
+/** Throws a clear error when a sign-in as the e2e admin was refused by the limit. */
+export function failOnLimit(status: number): void {
+  if (status === 429) throw new Error(limitUsedUp);
 }

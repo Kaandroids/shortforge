@@ -12,6 +12,7 @@ export default defineConfig({
     trace: 'retain-on-failure',
   },
   globalSetup: './e2e/global-setup.ts',
+  globalTeardown: './e2e/global-teardown.ts',
   projects: [
     // The first-run setup runs first and without retries: the token can be used only once.
     {
@@ -21,11 +22,20 @@ export default defineConfig({
       // A trace would record the token and the password typed into the form.
       use: { ...devices['Desktop Chrome'], trace: 'off' },
     },
+    // One sign-in as the first user, kept for the specs that need a signed-in page.
+    {
+      name: 'auth',
+      testMatch: 'auth.setup.ts',
+      retries: 0,
+      dependencies: ['setup'],
+      use: { ...devices['Desktop Chrome'], trace: 'off' },
+    },
     {
       name: 'chromium',
-      testIgnore: 'setup.spec.ts',
-      dependencies: ['setup'],
-      use: { ...devices['Desktop Chrome'] },
+      testIgnore: ['setup.spec.ts', 'auth.setup.ts'],
+      dependencies: ['auth'],
+      // Several specs type or hold credentials; a trace would record them.
+      use: { ...devices['Desktop Chrome'], trace: 'off' },
     },
   ],
 });

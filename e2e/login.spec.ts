@@ -2,14 +2,18 @@ import AxeBuilder from '@axe-core/playwright';
 import { randomBytes } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
 import { adminPassword, adminUsername } from './admin.js';
+import { failOnLimit } from './session.js';
 
 const WCAG = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
 
 // An address of the documentation range 2001:db8::/32 of its own per run, so that this file shares
 // no sign-in limit with other specs or earlier runs. The test of the limit has another one.
 const group = (): string => randomBytes(2).toString('hex');
-const runAddress = `2001:db8:${group()}:${group()}::3`;
+const runAddress = `2001:db8:1:${group()}::3`;
 test.use({ extraHTTPHeaders: { 'X-Forwarded-For': runAddress } });
+
+// A name that is no user's: a failed attempt must not count against the first user's own limit.
+const unknownName = (): string => `nobody-${group()}${group()}`;
 
 const usernameField = (page: Page) => page.getByLabel('Username');
 const passwordField = (page: Page) => page.getByLabel('Password', { exact: true });
@@ -18,7 +22,13 @@ const signInButton = (page: Page) => page.getByRole('button', { name: 'Sign in' 
 async function signIn(page: Page): Promise<void> {
   await usernameField(page).fill(adminUsername);
   await passwordField(page).fill(adminPassword);
-  await signInButton(page).click();
+  const [response] = await Promise.all([
+    page.waitForResponse(
+      (r) => r.request().method() === 'POST' && r.url().endsWith('/api/v1/session'),
+    ),
+    signInButton(page).click(),
+  ]);
+  failOnLimit(response.status());
 }
 
 async function expectNoViolations(page: Page): Promise<void> {
@@ -87,12 +97,13 @@ test('wrong credentials show one error, keep the username and focus the password
   page,
 }) => {
   await page.goto('/admin/login');
-  await usernameField(page).fill(adminUsername);
+  const name = unknownName();
+  await usernameField(page).fill(name);
   await passwordField(page).fill('not-the-right-password');
   await signInButton(page).click();
   await expect(page.getByRole('alert')).toHaveText('Invalid username or password');
   await expect(page.getByRole('alert')).toHaveCount(1);
-  await expect(usernameField(page)).toHaveValue(adminUsername);
+  await expect(usernameField(page)).toHaveValue(name);
   await expect(passwordField(page)).toHaveValue('');
   await expect(passwordField(page)).toBeFocused();
   await expect(page).toHaveURL(/\/admin\/login$/);
@@ -118,13 +129,30 @@ test('empty fields are refused in the browser with an error beside each field', 
 
 test('the form is usable with the keyboard alone', async ({ page }) => {
   await page.goto('/admin/login');
+  // The answer is refused: this test needs no session, only proof that Enter sends the form.
+  const sent: unknown[] = [];
+  await page.route('**/api/v1/session', (route) => {
+    sent.push(route.request().postDataJSON());
+    return route.fulfill({
+      status: 401,
+      contentType: 'application/problem+json',
+      json: {
+        type: 'urn:shortforge:problem:unauthenticated',
+        title: 'Invalid username or password',
+        status: 401,
+        detail: 'Invalid username or password.',
+        requestId: 'e2e',
+      },
+    });
+  });
   await usernameField(page).focus();
-  await page.keyboard.type(adminUsername);
+  await page.keyboard.type('keyboard-user');
   await page.keyboard.press('Tab');
   await expect(passwordField(page)).toBeFocused();
-  await page.keyboard.type(adminPassword);
+  await page.keyboard.type('keyboard-password');
   await page.keyboard.press('Enter');
-  await expect(page.getByRole('heading', { level: 1, name: 'Links' })).toBeVisible();
+  await expect(page.getByRole('alert')).toHaveText('Invalid username or password');
+  expect(sent).toEqual([{ username: 'keyboard-user', password: 'keyboard-password' }]);
 });
 
 test('an unreachable server shows the network error and keeps the fields', async ({ page }) => {
@@ -173,7 +201,7 @@ test('the sign-in screen has no accessibility violation with an error and with f
   await signInButton(page).click();
   await expect(page.getByText('Enter your username')).toBeVisible();
   await expectNoViolations(page);
-  await usernameField(page).fill(adminUsername);
+  await usernameField(page).fill(unknownName());
   await passwordField(page).fill('not-the-right-password');
   await signInButton(page).click();
   await expect(page.getByRole('alert')).toBeVisible();
@@ -182,7 +210,7 @@ test('the sign-in screen has no accessibility violation with an error and with f
 
 test.describe('the sign-in limit', () => {
   // An address of its own, new for every run.
-  const limitedAddress = `2001:db8:${group()}:${group()}::4`;
+  const limitedAddress = `2001:db8:2:${group()}::4`;
   test.use({ extraHTTPHeaders: { 'X-Forwarded-For': limitedAddress } });
 
   test('the 11th wrong attempt shows the time to wait', async ({ page }) => {
@@ -200,7 +228,7 @@ test.describe('the sign-in limit', () => {
     await expect(page.getByRole('alert')).toHaveText(
       /^Too many attempts\. Try again in (1 minute|\d+ minutes)\.$/,
     );
-    await expect(passwordField(page)).toBeFocused();
+    await expect(passwordField(page)).toHaveValue('');
     await expectNoViolations(page);
   });
 });

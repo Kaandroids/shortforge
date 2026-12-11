@@ -23,6 +23,16 @@ function retryText(seconds: number | undefined): string {
   return minutes === 1 ? t('web.login.retry1') : t('web.login.retry', { minutes });
 }
 
+/** What shows when something other than an API answer goes wrong. */
+function genericError(): ApiError {
+  return new ApiError({
+    status: 500,
+    slug: 'server-error',
+    title: t('problem.server-error.title'),
+    detail: t('problem.server-error.detail'),
+  });
+}
+
 /** The sign-in screen: outside the shell, sending JSON to `POST /session`, never a page post. */
 export function LoginPage() {
   usePageTitle(t('web.login.title'));
@@ -89,15 +99,15 @@ export function LoginPage() {
     setBusy(true);
     try {
       await api('POST', '/session', {
-        body: { username, password },
+        body: { username: username.trim(), password },
         schema: userRefSchema,
         on401: 'throw',
       });
     } catch (caught) {
       setBusy(false);
-      if (!(caught instanceof ApiError)) throw caught;
-      if (caught.status === 400 && caught.errors.length > 0) {
-        const byField = caught.fieldErrors();
+      const error = caught instanceof ApiError ? caught : genericError();
+      if (error.status === 400 && error.errors.length > 0) {
+        const byField = error.fieldErrors();
         const next: Partial<Record<Field, string>> = {};
         for (const field of ['username', 'password'] as const) {
           const message = byField[field];
@@ -109,12 +119,11 @@ export function LoginPage() {
           return;
         }
       }
-      setFailure(caught);
-      // The username stays; a refused password is typed again.
-      if (caught.status === 401 || caught.status === 429) {
-        setPassword('');
-        focusField('password');
-      }
+      setFailure(error);
+      // The username stays; a refused password is typed again, so the field is empty and, for
+      // wrong credentials, focused.
+      if (error.status === 401 || error.status === 429) setPassword('');
+      if (error.status === 401) focusField('password');
       return;
     }
     void navigate(safeNext(params.get('next')), { replace: true });
@@ -148,7 +157,7 @@ export function LoginPage() {
           )}
         </Alert>
       )}
-      <form noValidate onSubmit={(event) => void submit(event)}>
+      <form method="post" noValidate onSubmit={(event) => void submit(event)}>
         <Stack>
           <TextInput
             ref={usernameRef}

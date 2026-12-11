@@ -57,6 +57,16 @@ describe('the sign-in screen', () => {
     expect(posts(calls)[0]?.body).toEqual({ username: 'alice', password: 'correct horse battery' });
   });
 
+  it('sends the username without surrounding blanks', async () => {
+    const calls = mockApi({ ...signedIn, 'POST /session': good });
+    const user = userEvent.setup();
+    renderWithProviders(<AppRoutes />, '/login');
+    await fill(user, '  alice ', 'correct horse battery');
+    await submit(user);
+    await screen.findByRole('heading', { level: 1, name: 'Links' });
+    expect(posts(calls)[0]?.body).toEqual({ username: 'alice', password: 'correct horse battery' });
+  });
+
   it('lands on the start page without a requested route', async () => {
     mockApi({ ...signedIn, 'POST /session': good });
     const user = userEvent.setup();
@@ -191,6 +201,8 @@ describe('the sign-in screen', () => {
       'Too many attempts. Try again in 14 minutes.',
     );
     expect(screen.getByLabelText<HTMLInputElement>('Username').value).toBe('alice');
+    expect(screen.getByLabelText<HTMLInputElement>('Password').value).toBe('');
+    expect(document.activeElement).not.toBe(screen.getByLabelText('Password'));
   });
 
   it.each([
