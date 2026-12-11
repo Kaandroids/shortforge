@@ -1,5 +1,6 @@
 import type {
   FastifyInstance,
+  FastifyReply,
   FastifyRequest,
   RouteOptions,
   preValidationAsyncHookHandler,
@@ -7,6 +8,8 @@ import type {
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { problem, problemSchema, ProblemError } from '../../shared/problem.js';
+import { t } from '../../shared/strings.js';
+import type { Config } from '../operations/index.js';
 import { REFUSED_QUERY_NAMES } from './credentials-in-url.js';
 import { refuseBody } from './no-body.js';
 import type { Authenticate } from './auth.js';
@@ -38,11 +41,16 @@ export interface CheckedRoute {
   limiters: readonly preValidationAsyncHookHandler[];
   identify: preValidationAsyncHookHandler;
   requireAuth: preValidationAsyncHookHandler;
+  requireSession: preValidationAsyncHookHandler;
+  checkOrigin: preValidationAsyncHookHandler;
+  checkOriginIfPresent: preValidationAsyncHookHandler;
 }
 
 export interface RouteContext {
   authenticate: Authenticate;
   limiters: Limiters;
+  /** `checkOrigin` compares the `Origin` header with `config.publicUrl`. */
+  config: Config;
   /** Receives every route that `routeRules` has checked. */
   checked?: CheckedRoute[];
 }
@@ -72,6 +80,10 @@ const FORBIDDEN_SCOPE_CALLS = [
 /** The only keys a route may set in `config`. */
 const CONFIG_KEYS: readonly string[] = ['auth', 'limit'];
 
+/** A route may use these methods only; any other would skip the Origin and body checks. */
+const ROUTE_METHODS = new Set(['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE']);
+
+/** The methods that change state: they carry the Origin check and may carry a body. */
 const bodyMethods = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
 function isStrictObject(schema: unknown): boolean {
@@ -119,14 +131,23 @@ function checkPath(where: string, path: string): void {
 /** The 401 that `identify` remembers until `requireAuth` has let the rate limits count it. */
 const remembered = new WeakMap<object, ProblemError>();
 
-function createHooks(context: RouteContext): {
+interface Hooks {
   identify: preValidationAsyncHookHandler;
   requireAuth: preValidationAsyncHookHandler;
-} {
+  requireSession: preValidationAsyncHookHandler;
+  checkOrigin: preValidationAsyncHookHandler;
+  checkOriginIfPresent: preValidationAsyncHookHandler;
+}
+
+function originNotAllowed(): ProblemError {
+  return problem.forbidden(t('api.originDetail'), t('api.originTitle'));
+}
+
+function createHooks(context: RouteContext): Hooks {
   return {
-    async identify(request: FastifyRequest) {
+    async identify(request: FastifyRequest, reply: FastifyReply) {
       try {
-        request.auth = await context.authenticate(request);
+        request.auth = await context.authenticate(request, reply);
       } catch (error) {
         if (!(error instanceof ProblemError)) throw error;
         remembered.set(request, error);
@@ -140,6 +161,30 @@ function createHooks(context: RouteContext): {
       const known = typeof caller === 'object' && caller !== null && 'user' in caller;
       return known ? Promise.resolve() : Promise.reject(problem.unauthenticated());
     },
+    requireSession(request: FastifyRequest) {
+      // Fails closed: only a session passes.
+      return request.auth?.via === 'session'
+        ? Promise.resolve()
+        : Promise.reject(problem.forbidden(t('api.sessionOnly')));
+    },
+    checkOrigin(request: FastifyRequest) {
+      // A key needs no Origin; a session must come from this site's own pages.
+      // Fails closed: only a key is exempt.
+      if (!bodyMethods.has(request.method) || request.auth?.via === 'key') {
+        return Promise.resolve();
+      }
+      return request.headers.origin === context.config.publicUrl
+        ? Promise.resolve()
+        : Promise.reject(originNotAllowed());
+    },
+    checkOriginIfPresent(request: FastifyRequest) {
+      // No cookie is used yet, so a missing header passes; a foreign one does not.
+      const origin = request.headers.origin;
+      if (!bodyMethods.has(request.method) || origin === undefined) return Promise.resolve();
+      return origin === context.config.publicUrl
+        ? Promise.resolve()
+        : Promise.reject(originNotAllowed());
+    },
   };
 }
 
@@ -148,19 +193,26 @@ function createHooks(context: RouteContext): {
  * Fastify adds for each `GET`, and installs what the framework guarantees.
  */
 export function routeRules(feature: string, context: RouteContext) {
-  const { identify, requireAuth } = createHooks(context);
+  const { identify, requireAuth, requireSession, checkOrigin, checkOriginIfPresent } =
+    createHooks(context);
   return (routeOptions: RouteOptions): void => {
     const methods = Array.isArray(routeOptions.method)
       ? routeOptions.method
       : [routeOptions.method];
+    const unsupported = methods.filter((method) => !ROUTE_METHODS.has(method));
+    if (unsupported.length > 0) {
+      throw new Error(
+        `${feature}: ${unsupported.join('|')} is not allowed; use GET, HEAD, POST, PUT, PATCH or DELETE`,
+      );
+    }
     const path = routeOptions.url.startsWith(API_PREFIX)
       ? routeOptions.url.slice(API_PREFIX.length)
       : routeOptions.url;
     const where = `${feature}: ${methods.join('|')} ${path}`;
     const config = (routeOptions.config ??= {});
     const auth = (config.auth ??= 'required');
-    if (auth !== 'required' && auth !== 'none') {
-      throw new Error(`${where}: config.auth must be 'required' or 'none'`);
+    if (auth !== 'required' && auth !== 'session' && auth !== 'none') {
+      throw new Error(`${where}: config.auth must be 'required', 'session' or 'none'`);
     }
     // First: the rate-limit plugin's own route hook has already added a hook to such a route, and
     // the CORS plugin merges `config.cors` over its own options.
@@ -220,6 +272,8 @@ export function routeRules(feature: string, context: RouteContext) {
     response['5xx'] ??= problemResponse;
     schema['tags'] = [feature];
     if (auth === 'none') schema['security'] = [];
+    // A key cannot do what a session-only route does, so the document names the cookie alone.
+    if (auth === 'session') schema['security'] = [{ cookieAuth: [] }];
     routeOptions.bodyLimit = BODY_LIMIT;
 
     // The limiters go between `identify` and `requireAuth`; a failed authentication is counted
@@ -227,11 +281,19 @@ export function routeRules(feature: string, context: RouteContext) {
     const { limiters } = context;
     const own = config.limit === undefined ? [] : limiters.forRoute(methods, path, config.limit);
     const limits = auth === 'none' ? [limiters.public, ...own] : [limiters.caller, ...own];
-    const hooks: preValidationAsyncHookHandler[] =
-      auth === 'none' ? limits : [identify, ...limits, requireAuth];
-    if (methods.some((method) => bodyMethods.has(method)) && schema['body'] === undefined) {
-      hooks.push(refuseBody);
-    }
+    const changesState = methods.some((method) => bodyMethods.has(method));
+    const hooks = expectedHooks({
+      public: auth === 'none',
+      session: auth === 'session',
+      changesState,
+      identify,
+      limiters: limits,
+      requireAuth,
+      requireSession,
+      checkOrigin,
+      checkOriginIfPresent,
+    });
+    if (changesState && schema['body'] === undefined) hooks.push(refuseBody);
     routeOptions.preValidation = hooks;
     context.checked?.push({
       where,
@@ -241,19 +303,52 @@ export function routeRules(feature: string, context: RouteContext) {
       options: routeOptions,
       identify,
       requireAuth,
+      requireSession,
+      checkOrigin,
+      checkOriginIfPresent,
       limiters: limits,
     });
   };
 }
 
 /**
+ * The hooks that open `preValidation`, in order. Authentication comes first; the limits count
+ * every request before it is refused; the session and Origin steps follow `requireAuth`, so a
+ * missing credential is a 401 before any 403.
+ */
+function expectedHooks(route: {
+  public: boolean;
+  session: boolean;
+  changesState: boolean;
+  identify: preValidationAsyncHookHandler;
+  limiters: readonly preValidationAsyncHookHandler[];
+  requireAuth: preValidationAsyncHookHandler;
+  requireSession: preValidationAsyncHookHandler;
+  checkOrigin: preValidationAsyncHookHandler;
+  checkOriginIfPresent: preValidationAsyncHookHandler;
+}): preValidationAsyncHookHandler[] {
+  if (route.public) {
+    return [...route.limiters, ...(route.changesState ? [route.checkOriginIfPresent] : [])];
+  }
+  return [
+    route.identify,
+    ...route.limiters,
+    route.requireAuth,
+    ...(route.session ? [route.requireSession] : []),
+    ...(route.changesState ? [route.checkOrigin] : []),
+  ];
+}
+
+/**
  * The final check, after every feature has registered. A public route (`routeRules` recorded
  * `auth: 'none'` and its `METHOD path` is public) must start its `preValidation` with its
- * limiters; every other route with `identify`, its limiters and `requireAuth`. No route has a
- * hook that runs before them.
+ * limiters and, when it changes state, the optional Origin check; every other route with
+ * `identify`, its limiters, `requireAuth`, `requireSession` (session-only routes) and
+ * `checkOrigin` (state-changing routes). No route has a hook that runs before them.
  */
 export function verifyRoutes(routes: readonly CheckedRoute[]): void {
-  for (const { where, auth, methods, path, options, identify, requireAuth, limiters } of routes) {
+  for (const route of routes) {
+    const { where, auth, methods, path, options } = route;
     const public_ =
       auth === 'none' &&
       methods.every((method) =>
@@ -263,12 +358,17 @@ export function verifyRoutes(routes: readonly CheckedRoute[]): void {
       );
     const record = options as unknown as Record<string, unknown>;
     const pre = record['preValidation'];
-    const expected = public_ ? [...limiters] : [identify, ...limiters, requireAuth];
+    const expected = expectedHooks({
+      ...route,
+      public: public_,
+      session: auth === 'session',
+      changesState: methods.some((method) => bodyMethods.has(method)),
+    });
     const first = Array.isArray(pre) ? (pre as unknown[]).slice(0, expected.length) : [];
     if (first.length !== expected.length || expected.some((hook, index) => first[index] !== hook)) {
       throw new Error(
         public_
-          ? `${where}: the rate limits are not the first preValidation step`
+          ? `${where}: the rate limits and the Origin check are not the first preValidation steps`
           : `${where}: authentication is not the first preValidation step`,
       );
     }

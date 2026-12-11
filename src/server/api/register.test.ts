@@ -108,6 +108,24 @@ describe('authentication', () => {
     expect(response.json<{ title: string }>().title).toBe('Key revoked');
   });
 
+  it('gives the authenticator the parsed cookies and the reply, so it can set a cookie', async () => {
+    const seen: (string | undefined)[] = [];
+    const authenticate: Authenticate = (request, reply) => {
+      seen.push(request.cookies['sf_session']);
+      void reply.header('Set-Cookie', 'sf_session=next; Path=/');
+      return Promise.resolve({ user: { id: 'u1', username: 'test' }, via: 'session' });
+    };
+    const { app } = await start({ authenticate });
+    const response = await app.inject({
+      method: 'GET',
+      url: '/api/v1/whoami',
+      headers: { cookie: 'sf_session=abc; other=1' },
+    });
+    expect(response.statusCode).toBe(200);
+    expect(seen).toEqual(['abc']);
+    expect(response.headers['set-cookie']).toBe('sf_session=next; Path=/');
+  });
+
   it('answers a failing authenticator with the generic 500', async () => {
     const authenticate: Authenticate = () => Promise.reject(new Error('auth-secret-probe'));
     const { app } = await start({ authenticate });

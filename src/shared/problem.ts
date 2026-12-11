@@ -94,12 +94,14 @@ export const problem = {
     new ProblemError('validation', { errors, detail }),
   unauthenticated: (title?: string): ProblemError =>
     new ProblemError('unauthenticated', { title, headers: { 'WWW-Authenticate': 'Bearer' } }),
-  forbidden: (detail: string): ProblemError => new ProblemError('forbidden', { detail }),
+  forbidden: (detail: string, title?: string): ProblemError =>
+    new ProblemError('forbidden', { detail, title }),
   notFound: (detail?: string): ProblemError => new ProblemError('not-found', { detail }),
   methodNotAllowed: (allow: string[]): ProblemError =>
     new ProblemError('method-not-allowed', { headers: { Allow: allow.join(', ') } }),
-  conflict: (field?: string, message?: string): ProblemError =>
+  conflict: (field?: string, message?: string, detail?: string): ProblemError =>
     new ProblemError('conflict', {
+      detail,
       errors: field === undefined ? undefined : [{ field, message: message ?? '' }],
     }),
   payloadTooLarge: (): ProblemError => new ProblemError('payload-too-large'),
@@ -111,3 +113,16 @@ export const problem = {
     }),
   unavailable: (detail?: string): ProblemError => new ProblemError('unavailable', { detail }),
 };
+
+/** Names each field error `<part>.<field>`, for a domain error that reaches a route. Returns the same error. */
+export function prefixFields(error: ProblemError, part: 'body' | 'query' | 'params'): ProblemError {
+  if (error.errors !== undefined) {
+    const prefix = `${part}.`;
+    // Assigned through a cast: the member is readonly for everyone else.
+    (error as { errors: FieldError[] }).errors = error.errors.map(({ field, message }) => ({
+      field: field.startsWith(prefix) ? field : `${prefix}${field}`,
+      message,
+    }));
+  }
+  return error;
+}

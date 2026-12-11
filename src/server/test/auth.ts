@@ -12,11 +12,13 @@ const session: AuthContext = {
 
 /**
  * A stand-in for the accounts module's authenticator, for tests only: two bearer keys and one
- * session cookie. Anything else is no caller.
+ * session cookie (the reply is not used). Anything else is no caller.
  */
 export const stubAuthenticate: Authenticate = (request) => {
   const header = request.headers.authorization;
-  if (header?.startsWith('Bearer ')) {
+  // Like the real function: a Bearer header decides alone and never falls back to the cookie,
+  // and a header with another scheme is ignored.
+  if (header !== undefined && /^bearer(\s|$)/i.test(header)) {
     const token = header.slice('Bearer '.length);
     return Promise.resolve(Object.hasOwn(keys, token) ? (keys[token] ?? null) : null);
   }

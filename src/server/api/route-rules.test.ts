@@ -131,10 +131,41 @@ describe('route rules', () => {
     }
   });
 
-  it('refuses an auth value other than required or none', async () => {
-    expect(await registrationError('get', '/x', { config: { auth: 'session' as never } })).toMatch(
+  it('refuses an auth value other than required, session or none', async () => {
+    expect(await registrationError('get', '/x', { config: { auth: 'admin' as never } })).toMatch(
       /config\.auth/,
     );
+  });
+
+  it.each(['OPTIONS', 'TRACE', 'QUERY'])('refuses the method %s', async (method) => {
+    const feature: ApiFeature = {
+      name: 'rules',
+      routes: (scope) =>
+        Promise.resolve().then(() => {
+          scope.route({
+            method,
+            url: '/x',
+            schema: { summary: 'Rule', response: ok },
+            handler: () => ({ ok: true }),
+          });
+        }),
+    };
+    await expect(buildTestApp({ features: [feature] })).rejects.toThrow(/is not allowed/);
+  });
+
+  it('refuses a route registered for all methods', async () => {
+    const feature: ApiFeature = {
+      name: 'rules',
+      routes: (scope) =>
+        Promise.resolve().then(() => {
+          scope.all('/x', { schema: { summary: 'Rule', response: ok } }, () => ({ ok: true }));
+        }),
+    };
+    await expect(buildTestApp({ features: [feature] })).rejects.toThrow(/is not allowed/);
+  });
+
+  it('accepts auth session', async () => {
+    expect(await registrationError('post', '/x', { config: { auth: 'session' } })).toBeUndefined();
   });
 
   it.each(['onRequest', 'preParsing', 'preValidation'])(
@@ -225,6 +256,9 @@ describe('route rules', () => {
   describe('the final check', () => {
     const identify = () => Promise.resolve();
     const requireAuth = () => Promise.resolve();
+    const requireSession = () => Promise.resolve();
+    const checkOrigin = () => Promise.resolve();
+    const checkOriginIfPresent = () => Promise.resolve();
     const limiter = () => Promise.resolve();
     const route = (
       extra: Record<string, unknown>,
@@ -236,6 +270,9 @@ describe('route rules', () => {
       path: '/x',
       identify,
       requireAuth,
+      requireSession,
+      checkOrigin,
+      checkOriginIfPresent,
       limiters: [limiter],
       options: {
         config: { auth: 'required' },
@@ -260,6 +297,56 @@ describe('route rules', () => {
       }).toThrow(/first preValidation/);
       expect(() => {
         verifyRoutes([route({ preValidation: [] })]);
+      }).toThrow(/first preValidation/);
+    });
+
+    it('requires requireSession on a session-only route', () => {
+      const ordinary = { auth: 'session' };
+      expect(() => {
+        verifyRoutes([
+          route({ preValidation: [identify, limiter, requireAuth, requireSession] }, ordinary),
+        ]);
+      }).not.toThrow();
+      expect(() => {
+        verifyRoutes([route({}, ordinary)]);
+      }).toThrow(/first preValidation/);
+    });
+
+    it('requires checkOrigin on a state-changing route', () => {
+      const post = { methods: ['POST'] };
+      expect(() => {
+        verifyRoutes([
+          route({ preValidation: [identify, limiter, requireAuth, checkOrigin] }, post),
+        ]);
+      }).not.toThrow();
+      expect(() => {
+        verifyRoutes([route({}, post)]);
+      }).toThrow(/first preValidation/);
+    });
+
+    it('requires the session step before the Origin step on a session-only POST', () => {
+      const recorded = { auth: 'session', methods: ['PATCH'] };
+      const steps = [identify, limiter, requireAuth, requireSession, checkOrigin];
+      expect(() => {
+        verifyRoutes([route({ preValidation: steps }, recorded)]);
+      }).not.toThrow();
+      expect(() => {
+        verifyRoutes([route({ preValidation: steps.filter((s) => s !== checkOrigin) }, recorded)]);
+      }).toThrow(/first preValidation/);
+      expect(() => {
+        verifyRoutes([
+          route({ preValidation: steps.filter((s) => s !== requireSession) }, recorded),
+        ]);
+      }).toThrow(/first preValidation/);
+    });
+
+    it('requires the optional Origin check on a state-changing public route', () => {
+      const publicPost = { auth: 'none', methods: ['POST'], path: '/session', limiters: [] };
+      expect(() => {
+        verifyRoutes([route({ preValidation: [checkOriginIfPresent] }, publicPost)]);
+      }).not.toThrow();
+      expect(() => {
+        verifyRoutes([route({ preValidation: [] }, publicPost)]);
       }).toThrow(/first preValidation/);
     });
 
