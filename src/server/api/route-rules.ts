@@ -81,6 +81,24 @@ function isStrictObject(schema: unknown): boolean {
 /** Errors are sent as `application/problem+json`, and the document says so. */
 const problemResponse = { content: { 'application/problem+json': { schema: problemSchema } } };
 
+/**
+ * A named error response is sent as `application/problem+json`: a bare schema is wrapped, and
+ * a response that declares other content types is refused.
+ */
+function asProblemResponse(where: string, status: string, entry: unknown): unknown {
+  if (entry === problemResponse) return entry;
+  const content =
+    typeof entry === 'object' && entry !== null && !(entry instanceof z.ZodType)
+      ? (entry as { content?: unknown }).content
+      : undefined;
+  if (content === undefined) return { content: { 'application/problem+json': { schema: entry } } };
+  const types = typeof content === 'object' && content !== null ? Object.keys(content) : [];
+  if (types.length !== 1 || types[0] !== 'application/problem+json') {
+    throw new Error(`${where}: the ${status} response must be application/problem+json`);
+  }
+  return entry;
+}
+
 function hasSuccessResponse(response: unknown): boolean {
   if (typeof response !== 'object' || response === null) return false;
   return Object.keys(response).some((key) => /^2(\d\d|xx)$/i.test(key));
@@ -194,6 +212,10 @@ export function routeRules(feature: string, context: RouteContext) {
 
     schema['querystring'] ??= z.strictObject({});
     const response = schema['response'] as Record<string, unknown>;
+    for (const [status, entry] of Object.entries(response)) {
+      if (!/^[45]/.test(status)) continue;
+      response[status] = asProblemResponse(where, status, entry);
+    }
     response['4xx'] ??= problemResponse;
     response['5xx'] ??= problemResponse;
     schema['tags'] = [feature];

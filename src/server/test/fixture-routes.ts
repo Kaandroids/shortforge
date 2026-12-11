@@ -3,7 +3,7 @@ import { sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { ApiFeature } from '../api/index.js';
 import type { Db } from '../operations/index.js';
-import { problem } from '../../shared/problem.js';
+import { problem, problemSchema } from '../../shared/problem.js';
 import { pageInfo, pagedQuerySchema, pagedResponseSchema } from '../../shared/pagination.js';
 
 const thing = z.object({ id: z.string(), name: z.string() });
@@ -100,7 +100,12 @@ export function fixtureFeature(db?: Db): ApiFeature {
       );
       scope.get(
         '/conflict',
-        { schema: { summary: 'Always conflicts', response: { 200: z.object({}) } } },
+        {
+          schema: {
+            summary: 'Always conflicts',
+            response: { 200: z.object({}), 409: problemSchema },
+          },
+        },
         () => {
           throw problem.conflict();
         },

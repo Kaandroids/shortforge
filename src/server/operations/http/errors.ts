@@ -128,6 +128,8 @@ export function createFrameworkErrors(
 ): (error: FastifyError, request: FastifyRequest, reply: FastifyReply) => void {
   return (error, request, reply) => {
     applyResponseHeaders(config, request, reply);
+    // An answer of the API is for one caller and not to be reused, as in the API scope.
+    if (pathOf(request.url).startsWith('/api/')) void reply.header('Cache-Control', 'no-store');
     respondWithError(request, reply, error);
     loggedRequests.add(request);
     logRequest({

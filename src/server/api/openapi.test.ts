@@ -116,7 +116,7 @@ describe('the OpenAPI document', () => {
     for (const operations of Object.values(document.paths)) {
       for (const operation of Object.values(operations)) {
         for (const [status, response] of Object.entries(operation.responses)) {
-          if (!/^[45]XX$/.test(status)) continue;
+          if (!/^[45]/.test(status)) continue;
           seen += 1;
           expect(Object.keys(response.content ?? {})).toEqual(['application/problem+json']);
           expect(JSON.stringify(response.content?.['application/problem+json']?.schema)).toContain(
@@ -126,6 +126,7 @@ describe('the OpenAPI document', () => {
       }
     }
     expect(seen).toBeGreaterThan(0);
+    expect(Object.keys(document.paths['/conflict']?.['get']?.responses ?? {})).toContain('409');
   });
 
   it('marks public routes with no security and shows no request body for a body-less DELETE', async () => {
