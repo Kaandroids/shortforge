@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
-import { createUser, type Passwords } from '../accounts/index.js';
+import { createApiKey, createUser, type Passwords } from '../accounts/index.js';
 import type { Db } from '../operations/index.js';
 import { testConfig } from './config.js';
 
@@ -61,4 +61,14 @@ export async function signIn(
   const match = typeof header === 'string' ? /^([^=]+=[^;]*)/.exec(header) : null;
   if (match?.[1] === undefined) throw new Error('sign-in set no cookie');
   return match[1];
+}
+
+/** Creates a key through `createApiKey` and returns the `Authorization` header that carries it. */
+export async function bearerFor(
+  db: Db,
+  userId: string,
+  name = 'test key',
+): Promise<{ authorization: string }> {
+  const created = await createApiKey(db, { userId, name }, { actor: null });
+  return { authorization: `Bearer ${created.key}` };
 }

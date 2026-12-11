@@ -132,7 +132,7 @@ e2e/
 
 | Module | `index.ts` adds |
 |---|---|
-| `accounts` (new) | `createAccounts`, `Accounts`, `AccountsDeps`, `Passwords`, `createUser`, `hasUsers`, `findUserByUsername`, `resetPassword`, `purgeExpiredSessions`, `OPERATOR`, `UserRef` |
+| `accounts` (new) | `createAccounts`, `Accounts`, `AccountsDeps`, `Passwords`, `createUser`, `hasUsers`, `findUserByUsername`, `resetPassword`, `purgeExpiredSessions`, `OPERATOR`, `UserRef`, `createApiKey` (test support: `bearerFor` creates keys through it) |
 | `api` | `createAttemptLimit`, `AttemptLimit`; `ApiRouteConfig.auth` gains `'session'`, `RouteLimit.key` gains `'network'` |
 | `operations` | `AuditContext`, `createSetupGate`, `SetupGate`, `prepareSetupToken`, `registerSetupRedirect`, `siteFeature`, `getSiteName`, `networkKey` |
 | `src/shared` | `accounts.ts`, `site.ts` (schemas); `prefixFields` in `problem.ts` |
