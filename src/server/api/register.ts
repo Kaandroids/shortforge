@@ -3,6 +3,7 @@ import { serializerCompiler, validatorCompiler } from 'fastify-type-provider-zod
 import type { Config } from '../operations/index.js';
 import type { Authenticate } from './auth.js';
 import { registerCors } from './cors.js';
+import { refuseCredentialsInUrl } from './credentials-in-url.js';
 import { apiErrorHandler } from './error-handler.js';
 import { createRouteIndex } from './not-found.js';
 import { refuseBodyOnRead } from './no-body.js';
@@ -26,8 +27,7 @@ export interface ApiOptions {
 /**
  * Registers the `/api/v1` scope: validation and serialisation through Zod, JSON only, the
  * request-level rules, the features with their route rules, 404 and 405, and the error handler.
- * CORS, the rate limits and the OpenAPI document are installed here too; the credential refusal
- * belongs to a later issue and is installed at the marked place.
+ * CORS, the rate limits, the credential refusal and the OpenAPI document are installed here too.
  */
 export async function registerApi(app: FastifyInstance, options: ApiOptions): Promise<void> {
   await app.register(
@@ -47,7 +47,8 @@ export async function registerApi(app: FastifyInstance, options: ApiOptions): Pr
       const limiters = await createLimiters(scope);
       scope.decorateRequest('auth', null);
       scope.addHook('onRequest', limiters.address);
-      // Here: the credential refusal.
+      // Before authentication, which runs in the routes' `preValidation`.
+      scope.addHook('onRequest', refuseCredentialsInUrl);
       scope.addHook('onRequest', refuseBodyOnRead);
 
       // After CORS, so that its `OPTIONS *` route is not recorded.
