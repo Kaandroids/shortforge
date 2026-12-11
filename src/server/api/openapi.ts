@@ -9,7 +9,7 @@ import { API_PREFIX } from './route-rules.js';
 /** Registers `@fastify/swagger` in the scope, so that it sees the API routes only. */
 export async function registerOpenApi(
   scope: FastifyInstance,
-  options: { config: Config; version: string },
+  options: { config: Config; version: string; features: readonly ApiFeature[] },
 ): Promise<void> {
   const secure = options.config.publicUrl.startsWith('https:');
   await scope.register(swagger, {
@@ -28,6 +28,7 @@ export async function registerOpenApi(
         },
       },
       security: [{ bearerAuth: [] }, { cookieAuth: [] }],
+      tags: options.features.map(({ name }) => ({ name })),
     },
     transform: (input) => {
       const result = jsonSchemaTransform(input);

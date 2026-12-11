@@ -21,6 +21,7 @@ interface Document {
   info: { title: string; version: string };
   servers: { url: string }[];
   security: unknown[];
+  tags: { name: string }[];
   components: {
     schemas: Record<string, unknown>;
     securitySchemes: Record<string, { name?: string }>;
@@ -85,6 +86,13 @@ describe('the OpenAPI document', () => {
       ].sort(),
     );
     expect(document.paths['/openapi.json']?.['get']?.tags).toEqual(['api']);
+    const listed = document.tags.map((tag) => tag.name);
+    expect(listed).toEqual(['api', 'fixtures', 'public-fixtures']);
+    for (const operations of Object.values(document.paths)) {
+      for (const operation of Object.values(operations)) {
+        for (const tag of operation.tags ?? []) expect(listed).toContain(tag);
+      }
+    }
     expect(document.paths['/things']?.['post']?.tags).toEqual(['fixtures']);
     expect(document.paths['/site']?.['get']?.tags).toEqual(['public-fixtures']);
   });

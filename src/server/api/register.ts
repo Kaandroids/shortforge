@@ -56,10 +56,11 @@ export async function registerApi(app: FastifyInstance, options: ApiOptions): Pr
         routes.record(route);
       });
 
-      await registerOpenApi(scope, options);
+      const features = [openapiFeature(), ...options.features];
+      await registerOpenApi(scope, { ...options, features });
       const checked: CheckedRoute[] = [];
       const context = { authenticate: options.authenticate, limiters, checked };
-      for (const feature of [openapiFeature(), ...options.features]) {
+      for (const feature of features) {
         await registerFeature(scope, feature, context);
       }
 

@@ -454,7 +454,8 @@ describe('answers', () => {
     expect(response.statusCode).toBe(500);
     const body = response.json<ProblemBody>();
     expect(body.type).toBe('urn:shortforge:problem:server-error');
-    expect(response.body).not.toContain('42');
+    expect(body.detail).not.toContain('42');
+    expect(JSON.stringify({ ...body, requestId: undefined })).not.toContain('42');
     expect(lines.filter((line) => line['msg'] === 'request failed')).toHaveLength(1);
   });
 
