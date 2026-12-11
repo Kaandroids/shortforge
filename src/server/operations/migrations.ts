@@ -140,18 +140,8 @@ export async function runMigrations(
       });
       if (sqlState(err) === '55P03') throw new StartupError(t('migrations.lockTimeout'));
       if (running !== undefined && !(err instanceof StartupAborted)) {
-        log.error(
-          {
-            migration: running.tag,
-            errorClass: err instanceof Error ? err.name : 'unknown',
-            code: sqlState(err),
-            constraint:
-              isRecord(err) && typeof err['constraint'] === 'string'
-                ? err['constraint']
-                : undefined,
-          },
-          t('migrations.failedLog'),
-        );
+        // The `err` serializer keeps the class, code, constraint and stack, never the message.
+        log.error({ migration: running.tag, err }, t('migrations.failedLog'));
         throw new StartupError(t('migrations.failed', { tag: running.tag }), { cause: err });
       }
       throw err;
