@@ -551,3 +551,36 @@ describe('request log', () => {
     expect(routes).toEqual(['/things/:id', null]);
   });
 });
+
+describe('host independence', () => {
+  it('ignores Host and the forwarded host and protocol', async () => {
+    const { app } = await build();
+    const headers = {
+      host: 'evil.example',
+      'x-forwarded-host': 'evil.example',
+      'x-forwarded-proto': 'http',
+    };
+    for (const url of ['/', '/admin']) {
+      const response = await app.inject({ method: 'GET', url, headers });
+      if (url === '/') {
+        expect(response.statusCode).toBe(302);
+        expect(response.headers['location']).toBe('/admin');
+      } else {
+        expect(response.statusCode).toBe(200);
+      }
+      expect(JSON.stringify(response.headers)).not.toContain('evil.example');
+      expect(response.body).not.toContain('evil.example');
+    }
+  });
+});
+
+describe('server options', () => {
+  it('limits how long a request and a connection may take', async () => {
+    const { app } = await build();
+    expect(app.initialConfig).toMatchObject({
+      requestTimeout: 30_000,
+      connectionTimeout: 60_000,
+      keepAliveTimeout: 5_000,
+    });
+  });
+});
