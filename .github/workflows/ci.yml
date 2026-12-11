@@ -167,6 +167,10 @@ jobs:
             echo "POSTGRES_PASSWORD=${POSTGRES_PASSWORD}"
             echo "POSTGRES_DB=${POSTGRES_DB}"
             echo "SHORTFORGE_DOMAIN=localhost"
+            # The browser tests reach the published port through the Docker bridge gateway, which
+            # lies in Docker's default 172.16.0.0/12 range. Trust that range only, so the tests
+            # do not rely on the default of every private address and each sets its own address.
+            echo "TRUST_PROXY=172.16.0.0/12"
           } > .env
       - name: Build the image and start the stack
         run: docker compose -f compose.yaml -f compose.dev.yaml up -d --build --wait --wait-timeout 120

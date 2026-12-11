@@ -10,7 +10,8 @@ import { testConfig } from '../test/config.js';
 import { createTestDatabase, skipWithoutDatabase, type TestDatabase } from '../test/database.js';
 import { createAccounts } from './index.js';
 import { LOGIN_USERNAME_LIMIT, loginUsernameKey } from './limits.js';
-import { hashingGate, type Passwords } from './passwords.js';
+import { createHashingGate } from './hashing-gate.js';
+import type { Passwords } from './passwords.js';
 
 const MINUTE = 60_000;
 const password = 'probe-password-77c1e0aa';
@@ -59,6 +60,11 @@ describe.skipIf(skipWithoutDatabase)('login rate limits against PostgreSQL', () 
     const text = JSON.stringify(log.lines);
     expect(text).not.toContain(password);
     expect(text).not.toContain(wrong);
+    // Counters hold names, but nothing writes them to the log.
+    // Only the audit line of the test's own `createUser` carries a name.
+    const limited = JSON.stringify(log.lines.filter((line) => line['event'] !== 'user.created'));
+    expect(limited.toLowerCase()).not.toContain('ghost');
+    expect(limited.toLowerCase()).not.toContain('alice');
   });
 
   async function appFor(
@@ -319,27 +325,37 @@ describe.skipIf(skipWithoutDatabase)('login rate limits against PostgreSQL', () 
   });
 
   describe('hashing bound', () => {
-    it('runs at most two real Argon2id verifications at once under concurrent sign-ins', async () => {
-      // The limits stop a flood before the gate; what passes is still served two at a time.
-      const config = testConfig({ TRUST_PROXY: 'none' });
-      const accounts = createAccounts({ db, config });
-      await accounts.ready;
-      const { app } = await buildTestApp({
-        config,
-        authenticate: accounts.authenticate,
-        features: [accounts.feature],
+    it('lets two verifications run and the rest wait while ten sign-ins are in flight', async () => {
+      // The real gate with its production size; the work behind it waits on a deferred promise.
+      const gate = createHashingGate({ concurrency: 2, queue: 32 });
+      const releases: (() => void)[] = [];
+      const held = (): Promise<false> =>
+        gate.run(
+          () =>
+            new Promise<false>((resolve) => {
+              releases.push(() => {
+                resolve(false);
+              });
+            }),
+        );
+      const app = await appFor({
+        passwords: { ...fakePasswords(), verifyDummy: held, verify: held },
       });
-      await app.ready();
-      apps.push(app);
-      const before = hashingGate.stats().peak;
-      const responses = await Promise.all(
-        Array.from({ length: 10 }, (_, i) =>
-          login(app, `ghost-${i}`, wrong, `198.51.100.${i + 10}`),
-        ),
+      const responses = Array.from({ length: 10 }, (_, i) =>
+        login(app, `ghost-${i}`, wrong, `198.51.100.${i + 10}`),
       );
-      expect(responses.every((r) => r.statusCode === 401)).toBe(true);
-      expect(hashingGate.stats().peak).toBeLessThanOrEqual(2);
-      expect(hashingGate.stats().peak).toBeGreaterThanOrEqual(before);
-    }, 60_000);
+      await vi.waitFor(() => {
+        expect(gate.stats()).toMatchObject({ running: 2, waiting: 8 });
+      });
+      // Releasing one work item lets the next waiter in: still two running.
+      while (gate.stats().running > 0) {
+        releases.shift()?.();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      }
+      expect((await Promise.all(responses)).map((r) => r.statusCode)).toEqual(
+        Array.from({ length: 10 }, () => 401),
+      );
+      expect(gate.stats()).toMatchObject({ running: 0, waiting: 0, peak: 2 });
+    });
   });
 });

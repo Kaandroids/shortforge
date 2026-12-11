@@ -1,7 +1,10 @@
 import { expect, test } from '@playwright/test';
 
-// Its own address (a TEST-NET one), so that no other spec shares this counter.
-test.use({ extraHTTPHeaders: { 'x-forwarded-for': '203.0.113.34' } });
+// A random address of the documentation range 2001:db8::/32, new for every run, so that neither
+// another spec nor a re-run shares this counter. The stack trusts the Docker bridge (TRUST_PROXY).
+const group = (): string => Math.floor(Math.random() * 0xffff).toString(16);
+const address = `2001:db8:${group()}:${group()}::1`;
+test.use({ extraHTTPHeaders: { 'x-forwarded-for': address } });
 
 test('the 11th sign-in attempt from one address in 15 minutes gets 429 with Retry-After', async ({
   request,

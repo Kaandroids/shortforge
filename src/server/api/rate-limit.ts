@@ -186,7 +186,7 @@ export function createAttemptLimit(spec: {
         entries.delete(oldest.value);
       }
       if (entry.count > spec.max) {
-        const left = entry.windowStart + spec.timeWindowMs - at;
+        const left = Math.min(spec.timeWindowMs, entry.windowStart + spec.timeWindowMs - at);
         throw problem.rateLimited(Math.max(1, Math.ceil(left / 1000)));
       }
     },

@@ -11,8 +11,6 @@ export interface AccountsDeps {
   config: Config;
   /** Test seam: the hashing functions; default the Argon2id implementation of passwords.ts. */
   passwords?: Passwords;
-  /** Test seam: the clock of the username limit; default `Date.now`. */
-  now?: () => number;
 }
 
 export interface Accounts {
@@ -23,7 +21,7 @@ export interface Accounts {
 }
 
 /** Builds the accounts part of the API: the authenticator and the feature with its routes. */
-export function createAccounts({ db, config, passwords, now }: AccountsDeps): Accounts {
+export function createAccounts({ db, config, passwords }: AccountsDeps): Accounts {
   // Starts the dummy hash at once, so the first unknown-user sign-in costs the same as any other.
   const ready =
     passwords === undefined ? prepareDummyHash().then(() => undefined) : Promise.resolve();
@@ -37,7 +35,7 @@ export function createAccounts({ db, config, passwords, now }: AccountsDeps): Ac
       name: 'accounts',
       routes: async (scope) => {
         // One store per app instance, shared by sign-in and the password checks of later routes.
-        const usernameLimit = createAttemptLimit({ ...LOGIN_USERNAME_LIMIT, now });
+        const usernameLimit = createAttemptLimit(LOGIN_USERNAME_LIMIT);
         const deps = { ...shared, usernameLimit };
         await scope.register(sessionRoutes(deps));
         await scope.register(meRoutes(deps));
