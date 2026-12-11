@@ -530,6 +530,7 @@ They are written through `audit()` with the M1 allow list, which already holds e
 | `user.password_changed` | the user | `requestId`, `count` (keys revoked) | issue 11 |
 | `apikey.created`, `apikey.revoked` | the user | `keyId`, `keyName` | issue 7 |
 | `setup.completed` | the new user | `requestId` | issue 6 |
+| `site.renamed` | the user | `requestId` (not the name) | issue 9 |
 | `setup.failed` | none | `requestId` | issue 6 (wrong or missing token) |
 
 ### First-run setup (issue 6)

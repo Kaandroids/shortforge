@@ -6,16 +6,24 @@ ENV PATH=$PNPM_HOME:$PATH
 RUN corepack enable
 WORKDIR /app
 
-# All dependencies, for the build.
+# All dependencies, for the build. pnpm reads the licence data from the store, which is a cache
+# mount that only this RUN can see, so the raw list of the production packages is written here, in
+# the same step as the install, for the About screen.
 FROM base AS deps
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
-RUN --mount=type=cache,id=pnpm,target=/pnpm/store pnpm install --frozen-lockfile
+RUN --mount=type=cache,id=pnpm,target=/pnpm/store \
+    pnpm install --frozen-lockfile \
+    && pnpm licenses list --prod --json > /tmp/licences.json
 
 # Builds the admin app and the server.
 FROM deps AS build
 COPY tsconfig*.json vite.config.ts ./
 COPY src ./src
+COPY scripts ./scripts
 RUN pnpm build
+# Every production package, direct and transitive, with its licence. The script fails on an empty
+# or invalid list, so that an image cannot ship without it.
+RUN pnpm exec tsx scripts/third-party.ts < /tmp/licences.json > dist/third-party.json
 
 # Production dependencies only.
 FROM base AS prod-deps

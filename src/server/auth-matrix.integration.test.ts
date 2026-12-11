@@ -4,7 +4,14 @@ import { z } from 'zod';
 import { problemSchema } from '../shared/problem.js';
 import { createAccounts } from './accounts/index.js';
 import type { ApiFeature } from './api/index.js';
-import { runMigrations, setLogger, type Config, type Db } from './operations/index.js';
+import {
+  createSetupGate,
+  runMigrations,
+  setLogger,
+  siteFeature,
+  type Config,
+  type Db,
+} from './operations/index.js';
 import { buildTestApp } from './test/app.js';
 import { bearerFor, createTestUser, fakePasswords, signIn } from './test/accounts.js';
 import { captureLogger } from './test/capture-logger.js';
@@ -85,7 +92,14 @@ describe.skipIf(skipWithoutDatabase)('the authentication matrix', () => {
     db = testDb.database.db;
     setLogger(captureLogger().logger);
     await runMigrations(testDb.database.pool, { log: captureLogger().logger });
-    app = await buildMatrixApp(testConfig(), [matrixFeature]);
+    const config = testConfig();
+    const site = siteFeature({
+      db,
+      config,
+      setup: createSetupGate({ db, hasUsers: () => Promise.resolve(true) }),
+      createUser: () => Promise.reject(new Error('not used')),
+    });
+    app = await buildMatrixApp(config, [matrixFeature, site]);
     // All users are equal: the session rows run for a first and a second user.
     for (let n = 0; n < 2; n++) {
       const created = await createTestUser(db, { passwords });
@@ -144,8 +158,10 @@ describe.skipIf(skipWithoutDatabase)('the authentication matrix', () => {
       ['PATCH', '/only-session', valid],
       ['DELETE', '/only-session', valid],
       ['DELETE', '/only-session-bodyless', undefined],
+      ['PATCH', '/site', { siteName: 'x' }],
+      ['GET', '/about', undefined],
     ] as const)('%s %s', (method, url, payload) => {
-      const sessionOnly = url.startsWith('/only-session');
+      const sessionOnly = url.startsWith('/only-session') || url === '/site' || url === '/about';
       const changes = method !== 'GET';
 
       it('answers 401 without a credential, before any Origin or session rule', async () => {

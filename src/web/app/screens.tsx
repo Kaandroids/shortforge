@@ -3,6 +3,7 @@ import type { StringKey } from '../../shared/strings.js';
 import { LoginPage } from '../accounts/LoginPage.js';
 import { LinksPage } from '../links/LinksPage.js';
 import { ToolsPage } from '../links/ToolsPage.js';
+import { AboutPage } from '../operations/AboutPage.js';
 import { SetupPage } from '../operations/SetupPage.js';
 
 /** One screen of the admin app. A module adds a screen by adding an entry to `screens`. */
@@ -28,6 +29,12 @@ export const screens: ScreenDef[] = [
     element: <ToolsPage />,
     layout: 'shell',
     nav: { label: 'web.nav.tools', order: 20 },
+  },
+  {
+    path: '/about',
+    element: <AboutPage />,
+    layout: 'shell',
+    nav: { label: 'web.nav.about', order: 50 },
   },
   { path: '/login', element: <LoginPage />, layout: 'public' },
   { path: '/setup', element: <SetupPage />, layout: 'public' },
