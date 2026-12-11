@@ -60,3 +60,14 @@ export function createTrustCheck(trustProxy: readonly string[]): (peer: string) 
     return family === 0 ? false : list.check(address, family === 6 ? 'ipv6' : 'ipv4');
   };
 }
+
+/** What the network limits count by: an IPv4 address itself, an IPv6 address by its /48. */
+export function networkKey(ip: string | undefined): string {
+  const address = normaliseAddress(ip);
+  if (address === unknown || isIP(address) === 4) return address;
+  const prefix = expandV6(address)
+    .slice(0, 3)
+    .map((group) => group.toString(16))
+    .join(':');
+  return `${new URL(`http://[${prefix}::]`).hostname.slice(1, -1)}/48`;
+}

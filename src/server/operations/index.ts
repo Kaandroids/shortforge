@@ -24,7 +24,7 @@ export {
 } from './settings.js';
 export { createLogger, getLogger, setLogger, type Logger } from './logger.js';
 export { audit, AUDIT_FIELDS, type AuditActor, type AuditContext } from './audit.js';
-export { addressKey, createTrustCheck, normaliseAddress } from './http/address.js';
+export { addressKey, createTrustCheck, networkKey, normaliseAddress } from './http/address.js';
 export { createFrameworkErrors } from './http/errors.js';
 export { registerOperationsHttp, type OperationsHttpOptions } from './http/register.js';
 export { getSiteName } from './site.js';

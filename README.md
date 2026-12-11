@@ -33,6 +33,8 @@ To serve a domain with automatic TLS, set `SHORTFORGE_DOMAIN` in `.env`, point t
 docker compose -f compose.yaml -f compose.caddy.yaml up -d
 ```
 
+Set `TRUST_PROXY` in `.env` to the address of your reverse proxy, or to `none` when nothing sits in front of the application (the Caddy override sets it). Left unset, the application believes `X-Forwarded-For` from every private address, the sign-in limits can be bypassed with forged headers, and startup logs a warning. See [Running behind a proxy](#running-behind-a-proxy).
+
 Back up the database with `docker compose exec db pg_dump -U shortforge shortforge > backup.sql` (use your `POSTGRES_USER` and `POSTGRES_DB`).
 
 ## Running behind a proxy

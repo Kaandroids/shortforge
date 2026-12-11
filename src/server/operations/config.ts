@@ -18,6 +18,8 @@ export interface Config {
   readonly allowDuplicateUrls: boolean;
   readonly keywordLength: number;
   readonly trustProxy: readonly string[];
+  /** True when `TRUST_PROXY` is unset or empty, so the default range is in use. */
+  readonly trustProxyIsDefault: boolean;
   readonly corsOrigins: readonly string[];
   readonly homeUrl: string | undefined;
   readonly logLevel: LogLevel;
@@ -211,6 +213,7 @@ export function parseConfig(env: Record<string, string | undefined>): ConfigResu
     allowDuplicateUrls: v.ALLOW_DUPLICATE_URLS,
     keywordLength: v.KEYWORD_LENGTH,
     trustProxy: v.TRUST_PROXY,
+    trustProxyIsDefault: (env.TRUST_PROXY ?? '').trim() === '',
     corsOrigins: v.CORS_ORIGINS,
     homeUrl: v.HOME_URL,
     logLevel: v.LOG_LEVEL,
