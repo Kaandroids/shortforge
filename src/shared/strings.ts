@@ -93,6 +93,7 @@ export const catalogue = {
   'accounts.passwordInvalid': 'Use 12 to 128 characters',
   'accounts.usernameTaken': 'This username is already taken',
   'accounts.userNotFound': 'No user has this username',
+  'accounts.invalidCredentials': 'Invalid username or password',
   'accounts.busy': 'Too many sign-ins are being checked; try again in a moment.',
 } as const;
 

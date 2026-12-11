@@ -5,10 +5,8 @@ import { prepareProcess } from './node-version.js';
 
 prepareProcess(process);
 
-const [{ fileURLToPath }, { denyAll }, { buildApp }, { serve, t }, { runCli }] = await Promise.all([
-  import('node:url'),
-  import('./api/index.js'),
-  import('./app.js'),
+const [{ createCliApp }, { serve, t }, { runCli }] = await Promise.all([
+  import('./compose.js'),
   import('./operations/index.js'),
   import('./run-cli.js'),
 ]);
@@ -18,16 +16,7 @@ const code = await runCli(process.argv.slice(2), {
   stderr: process.stderr,
   serve: () =>
     serve({
-      createApp: ({ config, logger, database, version }) =>
-        buildApp({
-          config,
-          version,
-          logger,
-          database,
-          authenticate: denyAll,
-          features: [],
-          webRoot: fileURLToPath(new URL('../web', import.meta.url)),
-        }),
+      createApp: createCliApp,
     }),
 });
 process.exit(code);

@@ -1,19 +1,29 @@
 import type { FastifyInstance } from 'fastify';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { problemSchema } from '../shared/problem.js';
-import type { ApiFeature } from './api/index.js';
+import { createAccounts } from './accounts/index.js';
+import type { ApiFeature, Authenticate } from './api/index.js';
+import { runMigrations, setLogger, type Config, type Db } from './operations/index.js';
 import { buildTestApp } from './test/app.js';
+import { createTestUser, fakePasswords, signIn } from './test/accounts.js';
+import { stubAuthenticate } from './test/auth.js';
+import { captureLogger } from './test/capture-logger.js';
 import { testConfig } from './test/config.js';
+import { createTestDatabase, skipWithoutDatabase, type TestDatabase } from './test/database.js';
 
-// The authentication matrix: every kind of route against every kind of credential. It runs
-// against the stub authenticator; sessions and keys switch it to the real `authenticate`, and
-// every issue that adds a session-only route adds its row.
+// The authentication matrix: every kind of route against every kind of credential. Sessions are
+// real: the cookies come from `POST /session` and are checked by the accounts `authenticate`.
+// API keys arrive with their own issue, so a Bearer header is still answered by the stub's two
+// keys; the real `authenticate` refuses every Bearer header until then. Every issue that adds a
+// session-only route adds its row.
 
 const ORIGIN = testConfig().publicUrl;
-const cookie = { cookie: 'sf_session=test-session' };
+let cookie = { cookie: '' };
 const key = { authorization: 'Bearer test-key' };
 const ok = { 200: z.object({ ok: z.boolean() }) };
+
+const STUB_KEY_HEADERS = new Set(['Bearer test-key', 'Bearer test-key-2']);
 
 const SESSION_ONLY_DETAIL = 'This action needs a signed-in session; an API key cannot do it';
 
@@ -53,30 +63,50 @@ const matrixFeature: ApiFeature = {
   },
 };
 
-const publicFeature: ApiFeature = {
-  name: 'matrix-public',
-  routes: (scope) => {
-    scope.post(
-      '/session',
-      {
-        config: { auth: 'none' },
-        schema: { summary: 'Public', body: z.strictObject({ name: z.string() }), response: ok },
-      },
-      () => ({ ok: true }),
-    );
-    return Promise.resolve();
-  },
-};
-
-describe('the authentication matrix (stub authenticator)', () => {
+describe.skipIf(skipWithoutDatabase)('the authentication matrix', () => {
+  let testDb: TestDatabase;
+  let db: Db;
   let app: FastifyInstance;
+  const passwords = fakePasswords();
+  const users: { username: string; password: string }[] = [];
+  const cookies: string[] = [];
+
+  /** Sessions are real; a Bearer header goes to the stub's two keys until API keys exist. */
+  async function buildMatrixApp(config: Config, features: ApiFeature[]) {
+    const accounts = createAccounts({ db, config, passwords });
+    // Only the stub's two valid keys reach the stub; every other header is judged by the real code.
+    const authenticate: Authenticate = (request, reply) =>
+      STUB_KEY_HEADERS.has(request.headers.authorization ?? '')
+        ? stubAuthenticate(request, reply)
+        : accounts.authenticate(request, reply);
+    const { app: built } = await buildTestApp({
+      config,
+      authenticate,
+      features: [accounts.feature, ...features],
+    });
+    await built.ready();
+    return built;
+  }
 
   beforeAll(async () => {
-    ({ app } = await buildTestApp({ features: [matrixFeature, publicFeature] }));
-    await app.ready();
+    testDb = await createTestDatabase();
+    db = testDb.database.db;
+    setLogger(captureLogger().logger);
+    await runMigrations(testDb.database.pool, { log: captureLogger().logger });
+    app = await buildMatrixApp(testConfig(), [matrixFeature]);
+    // All users are equal: the session rows run for a first and a second user.
+    for (let n = 0; n < 2; n++) {
+      const created = await createTestUser(db, { passwords });
+      users.push(created);
+      cookies.push(await signIn(app, created.username, created.password));
+    }
   });
   afterAll(async () => {
     await app.close();
+    await testDb.drop();
+  });
+  beforeEach(() => {
+    cookie = { cookie: cookies[0] ?? '' };
   });
 
   const call = (
@@ -94,101 +124,186 @@ describe('the authentication matrix (stub authenticator)', () => {
 
   const valid = { name: 'x' };
 
-  describe.each([
-    ['GET', '/either', undefined],
-    ['POST', '/either', valid],
-    ['GET', '/only-session', undefined],
-    ['POST', '/only-session', valid],
-    ['PATCH', '/only-session', valid],
-    ['DELETE', '/only-session', valid],
-    ['DELETE', '/only-session-bodyless', undefined],
-  ] as const)('%s %s', (method, url, payload) => {
-    const sessionOnly = url.startsWith('/only-session');
-    const changes = method !== 'GET';
+  describe.each([[0], [1]])('signed in as user %i', (index) => {
+    beforeEach(() => {
+      cookie = { cookie: cookies[index] ?? '' };
+    });
 
-    it('answers 401 without a credential, before any Origin or session rule', async () => {
-      const response = await call(method, url, { origin: 'https://evil.example' }, payload);
+    describe.each([
+      ['GET', '/either', undefined],
+      ['POST', '/either', valid],
+      ['GET', '/only-session', undefined],
+      ['POST', '/only-session', valid],
+      ['PATCH', '/only-session', valid],
+      ['DELETE', '/only-session', valid],
+      ['DELETE', '/only-session-bodyless', undefined],
+    ] as const)('%s %s', (method, url, payload) => {
+      const sessionOnly = url.startsWith('/only-session');
+      const changes = method !== 'GET';
+
+      it('answers 401 without a credential, before any Origin or session rule', async () => {
+        const response = await call(method, url, { origin: 'https://evil.example' }, payload);
+        expect(response.statusCode).toBe(401);
+        expect(response.headers['www-authenticate']).toBe('Bearer');
+        expect(response.json<{ title: string }>().title).toBe('Authentication required');
+      });
+
+      it('lets a session with the site Origin through', async () => {
+        const response = await call(method, url, { ...cookie, origin: ORIGIN }, payload);
+        expect(response.statusCode).toBe(200);
+      });
+
+      it(
+        changes
+          ? 'refuses a session without Origin with 403 "Origin not allowed"'
+          : 'lets a session read without Origin',
+        async () => {
+          const response = await call(method, url, cookie, payload);
+          if (!changes) return expect(response.statusCode).toBe(200);
+          expect(response.statusCode).toBe(403);
+          const body = response.json<{ title: string; detail: string }>();
+          expect(body.title).toBe('Origin not allowed');
+          expect(body.detail).toBe("This request must come from this site's admin interface.");
+          expect(response.headers['content-type']).toContain('application/problem+json');
+          expect(problemSchema.safeParse(response.json()).success).toBe(true);
+        },
+      );
+
+      it.each(['https://evil.example', 'null', `${ORIGIN}/`, `${ORIGIN}.evil.example`])(
+        changes
+          ? 'refuses a session with the Origin %s'
+          : 'does not look at the Origin %s of a read',
+        async (origin) => {
+          const response = await call(method, url, { ...cookie, origin }, payload);
+          expect(response.statusCode).toBe(changes ? 403 : 200);
+        },
+      );
+
+      it(
+        sessionOnly
+          ? 'refuses a valid key with 403 and the fixed detail'
+          : 'lets a valid key through without Origin',
+        async () => {
+          const response = await call(method, url, key, payload);
+          if (!sessionOnly) return expect(response.statusCode).toBe(200);
+          expect(response.statusCode).toBe(403);
+          const body = response.json<{ type: string; title: string; detail: string }>();
+          expect(body.type).toBe('urn:shortforge:problem:forbidden');
+          expect(body.title).toBe('Forbidden');
+          expect(body.detail).toBe(SESSION_ONLY_DETAIL);
+          expect(problemSchema.safeParse(response.json()).success).toBe(true);
+        },
+      );
+
+      it('lets a key with a foreign Origin through where keys are allowed', async () => {
+        const response = await call(
+          method,
+          url,
+          { ...key, origin: 'https://evil.example' },
+          payload,
+        );
+        expect(response.statusCode).toBe(sessionOnly ? 403 : 200);
+      });
+
+      it('answers 401 for a bad or revoked key', async () => {
+        const response = await call(method, url, { authorization: 'Bearer revoked-key' }, payload);
+        expect(response.statusCode).toBe(401);
+      });
+
+      it('answers 401 for a bad key even with a valid cookie', async () => {
+        const headers = { ...cookie, origin: ORIGIN, authorization: 'Bearer revoked-key' };
+        const response = await call(method, url, headers, payload);
+        expect(response.statusCode).toBe(401);
+      });
+
+      it('answers 401 for a Bearer header without a key, even with a valid cookie', async () => {
+        const headers = { ...cookie, origin: ORIGIN, authorization: 'Bearer' };
+        const response = await call(method, url, headers, payload);
+        expect(response.statusCode).toBe(401);
+      });
+
+      it('lets the cookie decide when Authorization has another scheme', async () => {
+        const headers = { ...cookie, origin: ORIGIN, authorization: 'Basic dXNlcjpwdw==' };
+        const response = await call(method, url, headers, payload);
+        expect(response.statusCode).toBe(200);
+      });
+
+      it('answers 401 for another scheme without a cookie', async () => {
+        const response = await call(method, url, { authorization: 'Basic dXNlcjpwdw==' }, payload);
+        expect(response.statusCode).toBe(401);
+      });
+    });
+  });
+
+  describe('GET /me (session or key)', () => {
+    it('answers 401 without a credential, and the user for a session', async () => {
+      expect((await call('GET', '/me')).statusCode).toBe(401);
+      const response = await call('GET', '/me', cookie);
+      expect(response.statusCode).toBe(200);
+      expect(response.json<{ username: string }>().username).toBe(users[0]?.username);
+    });
+
+    it('answers the second user for their session', async () => {
+      const response = await call('GET', '/me', { cookie: cookies[1] ?? '' });
+      expect(response.json<{ username: string }>().username).toBe(users[1]?.username);
+    });
+
+    it('needs no Origin for a read, and refuses a bad key even with a valid cookie', async () => {
+      expect(
+        (await call('GET', '/me', { ...cookie, origin: 'https://evil.example' })).statusCode,
+      ).toBe(200);
+      expect(
+        (await call('GET', '/me', { ...cookie, authorization: 'Bearer nope' })).statusCode,
+      ).toBe(401);
+      expect(
+        (await call('GET', '/me', { ...cookie, authorization: 'Basic dXNlcjpwdw==' })).statusCode,
+      ).toBe(200);
+    });
+  });
+
+  describe('DELETE /session (session only)', () => {
+    let fresh: string;
+    beforeEach(async () => {
+      fresh = await signIn(app, users[0]?.username ?? '', users[0]?.password ?? '');
+    });
+    const del = (headers: Record<string, string>) => call('DELETE', '/session', headers);
+
+    it('answers 401 without a credential, before any Origin rule', async () => {
+      const response = await del({ origin: 'https://evil.example' });
       expect(response.statusCode).toBe(401);
       expect(response.headers['www-authenticate']).toBe('Bearer');
-      expect(response.json<{ title: string }>().title).toBe('Authentication required');
     });
 
-    it('lets a session with the site Origin through', async () => {
-      const response = await call(method, url, { ...cookie, origin: ORIGIN }, payload);
-      expect(response.statusCode).toBe(200);
+    it('refuses a session without the site Origin, and keeps the session', async () => {
+      expect((await del({ cookie: fresh })).statusCode).toBe(403);
+      expect((await del({ cookie: fresh, origin: 'https://evil.example' })).statusCode).toBe(403);
+      expect((await call('GET', '/me', { cookie: fresh })).statusCode).toBe(200);
     });
 
-    it(
-      changes
-        ? 'refuses a session without Origin with 403 "Origin not allowed"'
-        : 'lets a session read without Origin',
-      async () => {
-        const response = await call(method, url, cookie, payload);
-        if (!changes) return expect(response.statusCode).toBe(200);
-        expect(response.statusCode).toBe(403);
-        const body = response.json<{ title: string; detail: string }>();
-        expect(body.title).toBe('Origin not allowed');
-        expect(body.detail).toBe("This request must come from this site's admin interface.");
-        expect(response.headers['content-type']).toContain('application/problem+json');
-        expect(problemSchema.safeParse(response.json()).success).toBe(true);
-      },
-    );
-
-    it.each(['https://evil.example', 'null', `${ORIGIN}/`, `${ORIGIN}.evil.example`])(
-      changes ? 'refuses a session with the Origin %s' : 'does not look at the Origin %s of a read',
-      async (origin) => {
-        const response = await call(method, url, { ...cookie, origin }, payload);
-        expect(response.statusCode).toBe(changes ? 403 : 200);
-      },
-    );
-
-    it(
-      sessionOnly
-        ? 'refuses a valid key with 403 and the fixed detail'
-        : 'lets a valid key through without Origin',
-      async () => {
-        const response = await call(method, url, key, payload);
-        if (!sessionOnly) return expect(response.statusCode).toBe(200);
-        expect(response.statusCode).toBe(403);
-        const body = response.json<{ type: string; title: string; detail: string }>();
-        expect(body.type).toBe('urn:shortforge:problem:forbidden');
-        expect(body.title).toBe('Forbidden');
-        expect(body.detail).toBe(SESSION_ONLY_DETAIL);
-        expect(problemSchema.safeParse(response.json()).success).toBe(true);
-      },
-    );
-
-    it('lets a key with a foreign Origin through where keys are allowed', async () => {
-      const response = await call(method, url, { ...key, origin: 'https://evil.example' }, payload);
-      expect(response.statusCode).toBe(sessionOnly ? 403 : 200);
+    it('refuses a valid key with the fixed detail, a bad key with 401', async () => {
+      const refused = await del({ ...key });
+      expect(refused.statusCode).toBe(403);
+      expect(refused.json<{ detail: string }>().detail).toBe(SESSION_ONLY_DETAIL);
+      expect((await del({ authorization: 'Bearer revoked-key' })).statusCode).toBe(401);
+      expect(
+        (await del({ cookie: fresh, origin: ORIGIN, authorization: 'Bearer nope' })).statusCode,
+      ).toBe(401);
+      expect((await call('GET', '/me', { cookie: fresh })).statusCode).toBe(200);
     });
 
-    it('answers 401 for a bad or revoked key', async () => {
-      const response = await call(method, url, { authorization: 'Bearer revoked-key' }, payload);
-      expect(response.statusCode).toBe(401);
+    it('signs out with the site Origin, and lets the cookie decide next to Basic', async () => {
+      const response = await del({
+        cookie: fresh,
+        origin: ORIGIN,
+        authorization: 'Basic dXNlcjpwdw==',
+      });
+      expect(response.statusCode).toBe(204);
+      expect((await call('GET', '/me', { cookie: fresh })).statusCode).toBe(401);
     });
 
-    it('answers 401 for a bad key even with a valid cookie', async () => {
-      const headers = { ...cookie, origin: ORIGIN, authorization: 'Bearer revoked-key' };
-      const response = await call(method, url, headers, payload);
-      expect(response.statusCode).toBe(401);
-    });
-
-    it('answers 401 for a Bearer header without a key, even with a valid cookie', async () => {
-      const headers = { ...cookie, origin: ORIGIN, authorization: 'Bearer' };
-      const response = await call(method, url, headers, payload);
-      expect(response.statusCode).toBe(401);
-    });
-
-    it('lets the cookie decide when Authorization has another scheme', async () => {
-      const headers = { ...cookie, origin: ORIGIN, authorization: 'Basic dXNlcjpwdw==' };
-      const response = await call(method, url, headers, payload);
-      expect(response.statusCode).toBe(200);
-    });
-
-    it('answers 401 for another scheme without a cookie', async () => {
-      const response = await call(method, url, { authorization: 'Basic dXNlcjpwdw==' }, payload);
-      expect(response.statusCode).toBe(401);
+    it('lets the second user sign out too', async () => {
+      const second = await signIn(app, users[1]?.username ?? '', users[1]?.password ?? '');
+      expect((await del({ cookie: second, origin: ORIGIN })).statusCode).toBe(204);
     });
   });
 
@@ -235,24 +350,28 @@ describe('the authentication matrix (stub authenticator)', () => {
     });
   });
 
-  describe('a public POST', () => {
-    it('passes without Origin', async () => {
-      expect((await call('POST', '/session', {}, valid)).statusCode).toBe(200);
+  describe('a public POST (the real POST /session)', () => {
+    // Wrong credentials: a request that passes the Origin rule ends in the sign-in's own 401.
+    const credentials = { username: 'nobody-here', password: 'not-a-password' };
+
+    it('passes the Origin rule without Origin', async () => {
+      expect((await call('POST', '/session', {}, credentials)).statusCode).toBe(401);
     });
 
-    it('passes with the site Origin', async () => {
-      expect((await call('POST', '/session', { origin: ORIGIN }, valid)).statusCode).toBe(200);
+    it('passes the Origin rule with the site Origin', async () => {
+      const response = await call('POST', '/session', { origin: ORIGIN }, credentials);
+      expect(response.statusCode).toBe(401);
     });
 
     it.each(['https://evil.example', 'null'])('refuses the Origin %s with 403', async (origin) => {
-      const response = await call('POST', '/session', { origin }, valid);
+      const response = await call('POST', '/session', { origin }, credentials);
       expect(response.statusCode).toBe(403);
       expect(response.json<{ title: string }>().title).toBe('Origin not allowed');
     });
 
     it('refuses a foreign Origin even with a cookie', async () => {
       const headers = { ...cookie, origin: 'https://evil.example' };
-      expect((await call('POST', '/session', headers, valid)).statusCode).toBe(403);
+      expect((await call('POST', '/session', headers, credentials)).statusCode).toBe(403);
     });
   });
 
@@ -271,16 +390,23 @@ describe('the authentication matrix (stub authenticator)', () => {
 
   describe('the Origin is compared with the configured PUBLIC_URL', () => {
     it('follows PUBLIC_URL for session and public routes', async () => {
-      const { app: other } = await buildTestApp({
-        config: testConfig({ PUBLIC_URL: 'https://short.example' }),
-        features: [matrixFeature, publicFeature],
-      });
+      const other = await buildMatrixApp(testConfig({ PUBLIC_URL: 'https://short.example' }), [
+        matrixFeature,
+      ]);
+      const secure = await signIn(other, users[0]?.username ?? '', users[0]?.password ?? '');
+      expect(secure.startsWith('__Host-sf_session=')).toBe(true);
       const post = (url: string, headers: Record<string, string>) =>
-        other.inject({ method: 'POST', url: `/api/v1${url}`, headers, payload: valid });
+        other.inject({
+          method: 'POST',
+          url: `/api/v1${url}`,
+          headers,
+          payload: url === '/session' ? { username: 'nobody-here', password: 'x' } : valid,
+        });
       const site = 'https://short.example';
-      expect((await post('/only-session', { ...cookie, origin: site })).statusCode).toBe(200);
-      expect((await post('/only-session', { ...cookie, origin: ORIGIN })).statusCode).toBe(403);
-      expect((await post('/session', { origin: site })).statusCode).toBe(200);
+      const withCookie = { cookie: secure };
+      expect((await post('/only-session', { ...withCookie, origin: site })).statusCode).toBe(200);
+      expect((await post('/only-session', { ...withCookie, origin: ORIGIN })).statusCode).toBe(403);
+      expect((await post('/session', { origin: site })).statusCode).toBe(401);
       expect((await post('/session', { origin: ORIGIN })).statusCode).toBe(403);
       await other.close();
     });

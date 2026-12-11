@@ -42,3 +42,24 @@ export const passwordSchema = z
     },
     { message: t('accounts.passwordInvalid') },
   );
+
+/** The sign-in body. The password is only verified, so it has no composition rule here. */
+export const loginBodySchema = z.strictObject({
+  username: z.string().min(1).max(64),
+  password: z.string().min(1).max(PASSWORD_INPUT_LIMIT),
+});
+
+/** A user as the session routes show it. */
+export const userRefSchema = z
+  .object({ id: z.uuid(), username: z.string() })
+  .meta({ id: 'UserRef' });
+
+/** The signed-in user, from `GET /me`. Dates are ISO 8601 UTC strings. */
+export const meSchema = z
+  .object({
+    id: z.uuid(),
+    username: z.string(),
+    createdAt: z.iso.datetime(),
+    lastLoginAt: z.iso.datetime().nullable(),
+  })
+  .meta({ id: 'Me' });

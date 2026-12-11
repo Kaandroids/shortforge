@@ -8,3 +8,5 @@ export {
   resetPassword,
   type UserRef,
 } from './users.js';
+export { createAccounts, type Accounts, type AccountsDeps } from './feature.js';
+export { purgeExpiredSessions } from './sessions.js';
