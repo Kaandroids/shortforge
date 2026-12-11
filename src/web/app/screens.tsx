@@ -4,6 +4,7 @@ import { UsersPage } from '../accounts/UsersPage.js';
 import { LoginPage } from '../accounts/LoginPage.js';
 import { LinksPage } from '../links/LinksPage.js';
 import { ToolsPage } from '../links/ToolsPage.js';
+import { AboutPage } from '../operations/AboutPage.js';
 import { SetupPage } from '../operations/SetupPage.js';
 
 /** One screen of the admin app. A module adds a screen by adding an entry to `screens`. */
@@ -35,6 +36,12 @@ export const screens: ScreenDef[] = [
     element: <UsersPage />,
     layout: 'shell',
     nav: { label: 'web.nav.users', order: 30 },
+  },
+  {
+    path: '/about',
+    element: <AboutPage />,
+    layout: 'shell',
+    nav: { label: 'web.nav.about', order: 50 },
   },
   { path: '/login', element: <LoginPage />, layout: 'public' },
   { path: '/setup', element: <SetupPage />, layout: 'public' },

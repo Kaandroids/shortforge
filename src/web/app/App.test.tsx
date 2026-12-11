@@ -39,7 +39,7 @@ describe('the layout', () => {
     expect(within(banner).getByRole('link', { name: 'My links' })).toBeTruthy();
     const nav = within(banner).getByRole('navigation', { name: 'Main' });
     const links = within(nav).getAllByRole('link');
-    expect(links.map((link) => link.textContent)).toEqual(['Links', 'Tools', 'Users']);
+    expect(links.map((link) => link.textContent)).toEqual(['Links', 'Tools', 'Users', 'About']);
     expect(within(nav).getByRole('link', { name: 'Links' }).getAttribute('aria-current')).toBe(
       'page',
     );

@@ -28,7 +28,10 @@ export async function createCliApp(deps: {
     logger,
     database,
     authenticate: accounts.authenticate,
-    features: [accounts.feature, siteFeature({ db: database.db, config, setup, createUser })],
+    features: [
+      accounts.feature,
+      siteFeature({ db: database.db, config, setup, createUser, version }),
+    ],
     setupRequired: setup.required,
     webRoot: fileURLToPath(new URL('../web', import.meta.url)),
   });

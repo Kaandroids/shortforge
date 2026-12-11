@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { meSchema, userSchema } from '../../shared/accounts.js';
 import { pagedResponseSchema } from '../../shared/pagination.js';
-import { setupStatusSchema, siteSchema } from '../../shared/site.js';
+import { aboutSchema, setupStatusSchema, siteSchema } from '../../shared/site.js';
 import { t } from '../../shared/strings.js';
 import { api } from './client.js';
 
@@ -10,6 +10,7 @@ export const queryKeys = {
   site: ['site'] as const,
   setup: ['setup'] as const,
   users: ['users'] as const,
+  about: ['about'] as const,
 };
 
 /** The signed-in user. A 401 sends the browser to the login route (see the API client). */
@@ -66,5 +67,15 @@ export function useUsers(page: number) {
   return useQuery({
     queryKey: [...queryKeys.users, page],
     queryFn: () => api('GET', `/users?page=${page}`, { schema: pagedUsersSchema }),
+  });
+}
+
+/** The version, the credit and the third-party list. Session only; nothing changes while open. */
+export function useAbout() {
+  return useQuery({
+    queryKey: queryKeys.about,
+    queryFn: () => api('GET', '/about', { schema: aboutSchema }),
+    staleTime: 5 * 60_000,
+    retry: false,
   });
 }

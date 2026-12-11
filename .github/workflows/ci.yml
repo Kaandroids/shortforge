@@ -90,6 +90,8 @@ jobs:
       - run: docker build --tag shortforge:ci .
       - name: Check that no test code is in the image
         run: docker run --rm --entrypoint sh shortforge:ci -c 'test ! -e /app/dist/server/test && test -z "$(find /app/dist \( -name "*.test.*" -o -name "*.spec.*" \))"'
+      - name: Check that the image contains the third-party list
+        run: docker run --rm --entrypoint sh shortforge:ci -c 'test -s /app/dist/third-party.json && grep -q "\"licence\"" /app/dist/third-party.json'
       - name: Check that the image contains the migrations
         run: docker run --rm --entrypoint sh shortforge:ci -c 'test -f /app/drizzle/meta/_journal.json && ls /app/drizzle/*.sql'
       - name: Check the Caddyfile
