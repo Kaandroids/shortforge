@@ -75,6 +75,8 @@ export const catalogue = {
   'problem.server-error.detail': 'The server could not complete the request. Try again later.',
   'problem.unavailable.title': 'Service unavailable',
   'problem.unavailable.detail': 'The service is not available right now. Try again later.',
+  'api.bodyNotAccepted': 'A body is not accepted here',
+  'api.invalidJson': 'The body is not valid JSON',
   'logger.request': 'request',
   'logger.requestFailed': 'request failed',
   'logger.errorHandlerFailed': 'error handler failed',
