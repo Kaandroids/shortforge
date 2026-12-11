@@ -43,6 +43,17 @@ describe('authentication', () => {
     expect(body.requestId).toBe(response.headers['x-request-id']);
   });
 
+  it.each(['?callback=fn', '?format=jsonp&jsonp=fn'])(
+    'answers a YOURLS-style call %s without a credential with 401 before validating',
+    async (query) => {
+      const { app } = await start();
+      const response = await app.inject({ method: 'GET', url: `/api/v1/things${query}` });
+      expect(response.statusCode).toBe(401);
+      expect(response.headers['www-authenticate']).toBe('Bearer');
+      expect(response.json<ProblemBody>().type).toBe('urn:shortforge:problem:unauthenticated');
+    },
+  );
+
   it('answers 401 for an unknown key', async () => {
     const { app } = await start();
     const response = await app.inject({
@@ -483,6 +494,19 @@ describe('answers', () => {
       const response = await app.inject({ method: method as 'GET', url, ...extra });
       expect(response.statusCode).toBe(status);
       expect(Math.floor(response.statusCode / 100)).toBe(Math.floor(status / 100));
+    }
+  });
+});
+
+describe('Cache-Control', () => {
+  it('is no-store on a success, a Problem and a 404', async () => {
+    const { app } = await start();
+    const ok = await app.inject({ method: 'GET', url: '/api/v1/whoami', headers: key });
+    const denied = await app.inject({ method: 'GET', url: '/api/v1/whoami' });
+    const missing = await app.inject({ method: 'GET', url: '/api/v1/nope', headers: key });
+    expect([ok.statusCode, denied.statusCode, missing.statusCode]).toEqual([200, 401, 404]);
+    for (const response of [ok, denied, missing]) {
+      expect(response.headers['cache-control']).toBe('no-store');
     }
   });
 });
