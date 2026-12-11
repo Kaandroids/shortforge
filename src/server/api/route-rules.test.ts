@@ -137,6 +137,33 @@ describe('route rules', () => {
     );
   });
 
+  it.each(['OPTIONS', 'TRACE', 'QUERY'])('refuses the method %s', async (method) => {
+    const feature: ApiFeature = {
+      name: 'rules',
+      routes: (scope) =>
+        Promise.resolve().then(() => {
+          scope.route({
+            method,
+            url: '/x',
+            schema: { summary: 'Rule', response: ok },
+            handler: () => ({ ok: true }),
+          });
+        }),
+    };
+    await expect(buildTestApp({ features: [feature] })).rejects.toThrow(/is not allowed/);
+  });
+
+  it('refuses a route registered for all methods', async () => {
+    const feature: ApiFeature = {
+      name: 'rules',
+      routes: (scope) =>
+        Promise.resolve().then(() => {
+          scope.all('/x', { schema: { summary: 'Rule', response: ok } }, () => ({ ok: true }));
+        }),
+    };
+    await expect(buildTestApp({ features: [feature] })).rejects.toThrow(/is not allowed/);
+  });
+
   it('accepts auth session', async () => {
     expect(await registrationError('post', '/x', { config: { auth: 'session' } })).toBeUndefined();
   });

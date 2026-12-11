@@ -80,6 +80,9 @@ const FORBIDDEN_SCOPE_CALLS = [
 /** The only keys a route may set in `config`. */
 const CONFIG_KEYS: readonly string[] = ['auth', 'limit'];
 
+/** A route may use these methods only; any other would skip the Origin and body checks. */
+const ROUTE_METHODS = new Set(['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE']);
+
 /** The methods that change state: they carry the Origin check and may carry a body. */
 const bodyMethods = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
@@ -159,13 +162,15 @@ function createHooks(context: RouteContext): Hooks {
       return known ? Promise.resolve() : Promise.reject(problem.unauthenticated());
     },
     requireSession(request: FastifyRequest) {
-      return request.auth?.via === 'key'
-        ? Promise.reject(problem.forbidden(t('api.sessionOnly')))
-        : Promise.resolve();
+      // Fails closed: only a session passes.
+      return request.auth?.via === 'session'
+        ? Promise.resolve()
+        : Promise.reject(problem.forbidden(t('api.sessionOnly')));
     },
     checkOrigin(request: FastifyRequest) {
       // A key needs no Origin; a session must come from this site's own pages.
-      if (!bodyMethods.has(request.method) || request.auth?.via !== 'session') {
+      // Fails closed: only a key is exempt.
+      if (!bodyMethods.has(request.method) || request.auth?.via === 'key') {
         return Promise.resolve();
       }
       return request.headers.origin === context.config.publicUrl
@@ -194,6 +199,12 @@ export function routeRules(feature: string, context: RouteContext) {
     const methods = Array.isArray(routeOptions.method)
       ? routeOptions.method
       : [routeOptions.method];
+    const unsupported = methods.filter((method) => !ROUTE_METHODS.has(method));
+    if (unsupported.length > 0) {
+      throw new Error(
+        `${feature}: ${unsupported.join('|')} is not allowed; use GET, HEAD, POST, PUT, PATCH or DELETE`,
+      );
+    }
     const path = routeOptions.url.startsWith(API_PREFIX)
       ? routeOptions.url.slice(API_PREFIX.length)
       : routeOptions.url;

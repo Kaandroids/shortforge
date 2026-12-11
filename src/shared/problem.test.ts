@@ -83,6 +83,9 @@ describe('problem', () => {
     const result = prefixFields(error, 'body');
     expect(result).toBe(error);
     expect(result.errors).toEqual([{ field: 'body.username', message: 'taken' }]);
+    expect(prefixFields(result, 'body').errors).toEqual([
+      { field: 'body.username', message: 'taken' },
+    ]);
     expect(prefixFields(problem.notFound(), 'params').errors).toBeUndefined();
   });
 });

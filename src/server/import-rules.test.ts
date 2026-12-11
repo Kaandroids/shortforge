@@ -35,6 +35,11 @@ describe('module boundaries', () => {
       "import './operations/http/health.js';",
     ],
     ['a deep import of api from cli.ts', 'src/server/cli.ts', "import './api/register.js';"],
+    [
+      'a deep api import from a folder not listed',
+      'src/server/links/a.ts',
+      "import '../api/register.js';",
+    ],
     ['operations importing api', 'src/server/operations/a.ts', "import '../api/index.js';"],
     [
       'operations importing api from a subfolder',

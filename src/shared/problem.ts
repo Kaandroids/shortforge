@@ -57,7 +57,7 @@ export class ProblemError extends Error {
   readonly status: number;
   readonly title: string;
   readonly detail: string;
-  errors: FieldError[] | undefined;
+  readonly errors: FieldError[] | undefined;
   readonly retryAfter: number | undefined;
   readonly headers: Record<string, string>;
 
@@ -117,8 +117,10 @@ export const problem = {
 /** Names each field error `<part>.<field>`, for a domain error that reaches a route. Returns the same error. */
 export function prefixFields(error: ProblemError, part: 'body' | 'query' | 'params'): ProblemError {
   if (error.errors !== undefined) {
-    error.errors = error.errors.map(({ field, message }) => ({
-      field: `${part}.${field}`,
+    const prefix = `${part}.`;
+    // Assigned through a cast: the member is readonly for everyone else.
+    (error as { errors: FieldError[] }).errors = error.errors.map(({ field, message }) => ({
+      field: field.startsWith(prefix) ? field : `${prefix}${field}`,
       message,
     }));
   }

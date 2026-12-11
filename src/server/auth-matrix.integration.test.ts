@@ -268,4 +268,21 @@ describe('the authentication matrix (stub authenticator)', () => {
     expect(document.paths['/session']?.['post']?.security).toEqual([]);
     expect(document.security).toEqual([{ bearerAuth: [] }, { cookieAuth: [] }]);
   });
+
+  describe('the Origin is compared with the configured PUBLIC_URL', () => {
+    it('follows PUBLIC_URL for session and public routes', async () => {
+      const { app: other } = await buildTestApp({
+        config: testConfig({ PUBLIC_URL: 'https://short.example' }),
+        features: [matrixFeature, publicFeature],
+      });
+      const post = (url: string, headers: Record<string, string>) =>
+        other.inject({ method: 'POST', url: `/api/v1${url}`, headers, payload: valid });
+      const site = 'https://short.example';
+      expect((await post('/only-session', { ...cookie, origin: site })).statusCode).toBe(200);
+      expect((await post('/only-session', { ...cookie, origin: ORIGIN })).statusCode).toBe(403);
+      expect((await post('/session', { origin: site })).statusCode).toBe(200);
+      expect((await post('/session', { origin: ORIGIN })).statusCode).toBe(403);
+      await other.close();
+    });
+  });
 });
