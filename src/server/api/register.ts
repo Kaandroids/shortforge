@@ -1,3 +1,4 @@
+import cookie from '@fastify/cookie';
 import type { FastifyInstance } from 'fastify';
 import { serializerCompiler, validatorCompiler } from 'fastify-type-provider-zod';
 import type { Config } from '../operations/index.js';
@@ -45,6 +46,8 @@ export async function registerApi(app: FastifyInstance, options: ApiOptions): Pr
       // CORS answers preflights before `limitAddress`, so they are not counted.
       await registerCors(scope, options.config.corsOrigins);
       const limiters = await createLimiters(scope);
+      // Parses the session cookie; no secret and no signing.
+      await scope.register(cookie);
       scope.decorateRequest('auth', null);
       // Every answer of the API, errors and 404 included, is for one caller and not to be reused.
       scope.addHook('onRequest', (_request, reply, done) => {
@@ -65,7 +68,12 @@ export async function registerApi(app: FastifyInstance, options: ApiOptions): Pr
       const features = [openapiFeature(), ...options.features];
       await registerOpenApi(scope, { ...options, features });
       const checked: CheckedRoute[] = [];
-      const context = { authenticate: options.authenticate, limiters, checked };
+      const context = {
+        authenticate: options.authenticate,
+        limiters,
+        checked,
+        config: options.config,
+      };
       for (const feature of features) {
         await registerFeature(scope, feature, context);
       }
