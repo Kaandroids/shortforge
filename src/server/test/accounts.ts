@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import type { FastifyInstance } from 'fastify';
 import { createUser, type Passwords } from '../accounts/index.js';
 import type { Db } from '../operations/index.js';
 import { testConfig } from './config.js';
@@ -42,4 +43,22 @@ export async function createTestUser(
   const password = input.password ?? randomBytes(12).toString('hex');
   const user = await createUser(db, { username, password }, { actor: null }, input.passwords);
   return { id: user.id, username: user.username, password };
+}
+
+/** Signs in through `POST /api/v1/session` and returns the `Cookie` header of the new session. */
+export async function signIn(
+  app: FastifyInstance,
+  username: string,
+  password: string,
+): Promise<string> {
+  const response = await app.inject({
+    method: 'POST',
+    url: '/api/v1/session',
+    payload: { username, password },
+  });
+  if (response.statusCode !== 201) throw new Error(`sign-in answered ${response.statusCode}`);
+  const header = response.headers['set-cookie'];
+  const match = typeof header === 'string' ? /^([^=]+=[^;]*)/.exec(header) : null;
+  if (match?.[1] === undefined) throw new Error('sign-in set no cookie');
+  return match[1];
 }

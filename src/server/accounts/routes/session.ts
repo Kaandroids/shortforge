@@ -1,0 +1,121 @@
+import { and, eq } from 'drizzle-orm';
+import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
+import { z } from 'zod';
+import {
+  canonicalUsernameOrUndefined,
+  loginBodySchema,
+  userRefSchema,
+} from '../../../shared/accounts.js';
+import { problem } from '../../../shared/problem.js';
+import { t } from '../../../shared/strings.js';
+import { audit, type Config, type Db } from '../../operations/index.js';
+import type { Passwords } from '../passwords.js';
+import { sessions, users } from '../schema.js';
+import {
+  clearSessionCookie,
+  deleteSessionById,
+  expiredOf,
+  insertSession,
+  presentedToken,
+  setSessionCookie,
+} from '../sessions.js';
+import { sha256Hex } from '../tokens.js';
+
+export interface SessionRouteDeps {
+  db: Db;
+  config: Config;
+  passwords: Passwords;
+}
+
+export const sessionRoutes =
+  ({ db, config, passwords }: SessionRouteDeps): FastifyPluginAsyncZod =>
+  (scope) => {
+    scope.post(
+      '/session',
+      {
+        config: { auth: 'none' },
+        schema: {
+          summary: 'Sign in',
+          description:
+            'Creates a session and sets the session cookie. A wrong password and an unknown username give the same answer.',
+          body: loginBodySchema,
+          response: { 201: userRefSchema },
+        },
+      },
+      async (request, reply) => {
+        const { username, password } = request.body;
+        // A name that cannot exist is verified against the dummy hash, like an unknown one.
+        const canonical = canonicalUsernameOrUndefined(username);
+        const [user] =
+          canonical === undefined
+            ? []
+            : await db
+                .select({
+                  id: users.id,
+                  username: users.username,
+                  passwordHash: users.passwordHash,
+                })
+                .from(users)
+                .where(eq(users.username, canonical));
+        // Every hash and verification runs before BEGIN, so no transaction waits on the gate.
+        const valid =
+          user === undefined
+            ? await passwords.verifyDummy(password)
+            : await passwords.verify(user.passwordHash, password);
+        if (user === undefined || !valid) {
+          audit('auth.login_failed', null, { requestId: request.id });
+          throw problem.unauthenticated(t('accounts.invalidCredentials'));
+        }
+        const rehash = passwords.needsRehash(user.passwordHash)
+          ? await passwords.hash(password)
+          : undefined;
+
+        const presented = presentedToken(request, config);
+        const now = Date.now();
+        const created = await db.transaction(async (tx) => {
+          if (presented !== undefined) {
+            await tx.delete(sessions).where(eq(sessions.tokenHash, sha256Hex(presented)));
+          }
+          await tx.delete(sessions).where(expiredOf(user.id, now));
+          const made = await insertSession(tx, user.id, now);
+          await tx
+            .update(users)
+            .set({
+              lastLoginAt: new Date(now),
+              ...(rehash === undefined ? {} : { passwordHash: rehash }),
+            })
+            .where(
+              rehash === undefined
+                ? eq(users.id, user.id)
+                : and(eq(users.id, user.id), eq(users.passwordHash, user.passwordHash)),
+            );
+          return made;
+        });
+        setSessionCookie(reply, config, created.token, created.expiresAt, now);
+        audit('auth.login', { id: user.id, username: user.username }, { requestId: request.id });
+        reply.code(201);
+        return { id: user.id, username: user.username };
+      },
+    );
+
+    scope.delete(
+      '/session',
+      {
+        config: { auth: 'session' },
+        schema: {
+          summary: 'Sign out',
+          description: 'Deletes the session of the cookie and clears the cookie.',
+          response: { 204: z.null() },
+        },
+      },
+      async (request, reply) => {
+        const auth = request.auth;
+        if (auth?.sessionId === undefined) throw problem.unauthenticated();
+        await deleteSessionById(db, auth.sessionId);
+        clearSessionCookie(reply, config);
+        audit('auth.logout', auth.user, { requestId: request.id });
+        return reply.code(204).send(null);
+      },
+    );
+    return Promise.resolve();
+  };
