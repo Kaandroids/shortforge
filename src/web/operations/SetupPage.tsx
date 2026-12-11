@@ -62,7 +62,7 @@ function SetupForm({ statusError }: { statusError: ApiError | undefined }) {
   function check(): Partial<Record<Field, string>> {
     const found: Partial<Record<Field, string>> = {};
     if (!siteNameSchema.safeParse(siteName).success) {
-      found.siteName = t('web.setup.siteNameInvalid');
+      found.siteName = t('site.nameInvalid');
     }
     if (!usernameSchema.safeParse(username).success) {
       found.username = t('accounts.usernameInvalid');
@@ -94,7 +94,7 @@ function SetupForm({ statusError }: { statusError: ApiError | undefined }) {
       if (caught.status === 400 && caught.errors.length > 0) {
         const byField = caught.fieldErrors();
         const next: Partial<Record<Field, string>> = {};
-        for (const field of ['siteName', 'username', 'password'] as const) {
+        for (const field of ['token', 'siteName', 'username', 'password'] as const) {
           const message = byField[field];
           if (message !== undefined) next[field] = message;
         }
@@ -160,7 +160,7 @@ function SetupForm({ statusError }: { statusError: ApiError | undefined }) {
             autoCapitalize="none"
             spellCheck={false}
             required
-            error={tokenRejected ? true : undefined}
+            error={tokenRejected ? t('setup.tokenInvalid') : errors.token}
           />
           <TextInput
             name="siteName"

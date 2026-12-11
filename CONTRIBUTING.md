@@ -27,8 +27,10 @@ The checks CI runs ([ADR 0024](docs/adr/0024-ci-checks.md)):
 pnpm lint          # ESLint and Prettier check
 pnpm typecheck     # tsc --noEmit
 pnpm test          # Vitest unit, integration and component tests (needs the db service and .env)
-pnpm e2e           # Playwright against the built image under Compose
+pnpm e2e           # Playwright against the built image under Compose; needs a fresh database (`down -v` first)
 ```
+
+The browser tests take the one-time setup token from `E2E_SETUP_TOKEN`, or read it from the Compose logs.
 
 ## Workflow
 

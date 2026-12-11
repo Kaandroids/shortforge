@@ -1,9 +1,7 @@
 import { execFileSync } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
 
 // Finds the one-time setup token for the setup spec: `E2E_SETUP_TOKEN`, or the last `setup.token`
-// line in the logs of the Compose stack. It also makes the password of the first user, which the
-// setup spec creates, unless the caller gives one in `E2E_ADMIN_PASSWORD`.
+// line in the logs of the Compose stack. The first user comes from e2e/admin.ts.
 function tokenFromComposeLogs(): string | undefined {
   let output: string;
   try {
@@ -39,5 +37,4 @@ function tokenFromComposeLogs(): string | undefined {
 
 export default function globalSetup(): void {
   process.env['E2E_SETUP_TOKEN'] ||= tokenFromComposeLogs() ?? '';
-  process.env['E2E_ADMIN_PASSWORD'] ||= randomBytes(18).toString('base64url');
 }

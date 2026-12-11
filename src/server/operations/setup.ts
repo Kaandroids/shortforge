@@ -14,9 +14,10 @@ function sha256(value: string): Buffer {
  */
 export function tokenMatches(token: string | undefined, storedHash: string | undefined): boolean {
   const presented = sha256(token ?? '');
-  const stored = Buffer.from(storedHash ?? '', 'hex');
-  // The comparison runs in every case, so a missing hash costs the same as a wrong one.
-  const equal = stored.length === presented.length && timingSafeEqual(presented, stored);
+  const decoded = Buffer.from(storedHash ?? '', 'hex');
+  // A missing or malformed hash is compared against zeros, so the comparison always runs.
+  const stored = decoded.length === presented.length ? decoded : Buffer.alloc(presented.length);
+  const equal = timingSafeEqual(presented, stored) && decoded.length === presented.length;
   return equal && token !== undefined && token !== '' && storedHash !== undefined;
 }
 

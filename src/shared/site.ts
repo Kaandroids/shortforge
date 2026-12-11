@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import { passwordSchema, usernameSchema } from './accounts.js';
+import { t } from './strings.js';
 
 /** The public facts about the site, from `GET /site`. */
 export const siteSchema = z
@@ -13,7 +15,11 @@ export const siteSchema = z
 export type Site = z.infer<typeof siteSchema>;
 
 /** The site name: 1 to 64 characters after trimming. */
-export const siteNameSchema = z.string().trim().min(1).max(64);
+export const siteNameSchema = z
+  .string()
+  .trim()
+  .min(1, t('site.nameInvalid'))
+  .max(64, t('site.nameInvalid'));
 
 /** Whether first-run setup is still open, from `GET /setup`. */
 export const setupStatusSchema = z.object({ required: z.boolean() }).meta({ id: 'SetupStatus' });
@@ -25,8 +31,8 @@ export const setupStatusSchema = z.object({ required: z.boolean() }).meta({ id: 
 export const setupBodySchema = z.strictObject({
   token: z.string().max(200).optional(),
   siteName: siteNameSchema,
-  username: z.string().max(64),
-  password: z.string().max(512),
+  username: usernameSchema,
+  password: passwordSchema,
 });
 
 /** The answer of `POST /setup`. */

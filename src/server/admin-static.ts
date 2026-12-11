@@ -1,5 +1,6 @@
 import fastifyStatic from '@fastify/static';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { requestPath } from './operations/index.js';
 
 // A missing file with one of these extensions is a 404, not the app shell.
 const staticFile = /\.(js|css|map|png|jpg|svg|ico|webp|woff2?|txt|json)$/i;
@@ -25,7 +26,8 @@ export async function registerAdminStatic(app: FastifyInstance, webRoot: string)
  * client-side route, a plain 404 for a missing file.
  */
 export async function shellFallback(request: FastifyRequest, reply: FastifyReply): Promise<void> {
-  const path = request.url.split('?', 1)[0] ?? '';
+  // The decoded path, as the setup redirect and the security headers read it.
+  const path = requestPath(request.url) ?? request.url.split('?', 1)[0] ?? '';
   if (!isShellPath(path)) {
     await reply.code(404).type('text/plain; charset=utf-8').send('Not Found');
     return;

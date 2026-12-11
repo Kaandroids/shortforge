@@ -1,11 +1,11 @@
 import AxeBuilder from '@axe-core/playwright';
 import { randomBytes } from 'node:crypto';
 import { expect, test } from '@playwright/test';
+import { adminPassword, adminUsername } from './admin.js';
 
 const WCAG = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
 
-// The first user of the test installation.
-const username = 'e2e-admin';
+const username = adminUsername;
 
 // An address of its own per run, so that the setup limit of 10 attempts is not shared.
 const runAddress = `2001:db8:${randomBytes(2).toString('hex')}::2`;
@@ -116,7 +116,7 @@ test('the right token creates the first user, lands on sign-in, and the user sig
   page,
 }) => {
   const token = process.env['E2E_SETUP_TOKEN'] ?? '';
-  const password = process.env['E2E_ADMIN_PASSWORD'] ?? '';
+  const password = adminPassword;
   expect(token, 'the setup token must be in E2E_SETUP_TOKEN or in the Compose logs').not.toBe('');
 
   await page.goto('/admin/setup');

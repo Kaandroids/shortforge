@@ -101,6 +101,7 @@ export const catalogue = {
   'setup.tokenInvalidDetail':
     'Use the token from the server log, or restart the container to get a new one.',
   'setup.tokenLog': 'setup token: open /admin/setup and enter it',
+  'site.nameInvalid': 'Use 1 to 64 characters',
   'site.defaultName': 'Shortforge',
   'web.documentTitle': '{screen} · {site}',
   'web.skipLink': 'Skip to content',
@@ -140,7 +141,6 @@ export const catalogue = {
   'web.setup.token': 'Setup token',
   'web.setup.siteName': 'Site name',
   'web.setup.siteNameHint': '1 to 64 characters. You can change it later on the About screen.',
-  'web.setup.siteNameInvalid': 'Use 1 to 64 characters',
   'web.setup.username': 'Username',
   'web.setup.usernameHint': '3 to 64 characters: letters, digits, dot, underscore or hyphen.',
   'web.setup.password': 'Password',

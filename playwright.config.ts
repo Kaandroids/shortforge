@@ -18,7 +18,8 @@ export default defineConfig({
       name: 'setup',
       testMatch: 'setup.spec.ts',
       retries: 0,
-      use: { ...devices['Desktop Chrome'] },
+      // A trace would record the token and the password typed into the form.
+      use: { ...devices['Desktop Chrome'], trace: 'off' },
     },
     {
       name: 'chromium',

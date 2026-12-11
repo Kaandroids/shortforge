@@ -25,6 +25,14 @@ docker compose pull
 docker compose up -d
 ```
 
+**First-run setup.** While no user exists, the application writes a one-time setup token to its log. Read it with:
+
+```sh
+docker compose logs shortforge | grep setup.token
+```
+
+The line is JSON with `"event":"setup.token"` and the token in its `token` field. Open <http://127.0.0.1:3000/admin>, which leads to the setup screen, enter the token, the site name and the first username and password, then sign in. The token works once. If you missed it, restart the container (`docker compose restart shortforge`): each start without a user makes a new token.
+
 Set `SHORTFORGE_VERSION` in `.env` to run a specific release (the default is `latest`). The application listens on <http://127.0.0.1:3000>, on this machine only; PostgreSQL is not published. `/admin` is the admin app and `GET /healthz` reports the version, the database state and the client address as the application sees it.
 
 To serve a domain with automatic TLS, set `SHORTFORGE_DOMAIN` in `.env`, point the domain at your machine and add the Caddy override. Only Caddy listens publicly, on ports 80 and 443:
@@ -83,6 +91,8 @@ docker compose -f compose.yaml -f compose.dev.yaml up -d --build --wait
 pnpm e2e
 docker compose -f compose.yaml -f compose.dev.yaml down -v
 ```
+
+`pnpm e2e` needs a fresh database: run `down -v` first, as above. The setup spec creates the first user with the one-time setup token, which comes from `E2E_SETUP_TOKEN` or from the Compose logs (the Compose variables must be set for that). A database that already has a user skips the setup spec; set `E2E_ADMIN_USERNAME` and `E2E_ADMIN_PASSWORD` if its first user is not the default one in `e2e/admin.ts`.
 
 Install the browser once with `pnpm exec playwright install chromium`.
 

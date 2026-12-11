@@ -224,6 +224,15 @@ describe.skipIf(skipWithoutDatabase)('first-run setup against PostgreSQL', () =>
     it('answers 400 with the field list, and a failed attempt keeps the token usable', async () => {
       const token = await makeToken();
       const app = await appFor();
+      const both = await post(app, body(token, { siteName: '   ', username: 'al' }));
+      expect(both.statusCode).toBe(400);
+      expect(
+        problemSchema
+          .parse(both.json())
+          .errors?.map((error) => error.field)
+          .sort(),
+      ).toEqual(['body.siteName', 'body.username']);
+
       const bad = await post(app, body(token, { siteName: '   ' }));
       expect(bad.statusCode).toBe(400);
       expect(problemSchema.parse(bad.json()).errors?.map((error) => error.field)).toEqual([
@@ -287,7 +296,7 @@ describe.skipIf(skipWithoutDatabase)('first-run setup against PostgreSQL', () =>
         payload: body(token),
         remoteAddress: '10.9.8.7',
       });
-      expect([201, 429]).toContain(other.statusCode);
+      expect(other.statusCode).toBe(201);
     });
 
     it('applies the public limit of 120 a minute to GET /setup and GET /site together', async () => {
