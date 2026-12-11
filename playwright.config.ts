@@ -32,10 +32,17 @@ export default defineConfig({
     },
     {
       name: 'chromium',
-      testIgnore: ['setup.spec.ts', 'auth.setup.ts'],
+      testIgnore: ['setup.spec.ts', 'auth.setup.ts', 'about.spec.ts'],
       dependencies: ['auth'],
       // Several specs type or hold credentials; a trace would record them.
       use: { ...devices['Desktop Chrome'], trace: 'off' },
+    },
+    // Changes the site name, which the other specs read: it runs after all of them.
+    {
+      name: 'about',
+      testMatch: 'about.spec.ts',
+      dependencies: ['chromium'],
+      use: { ...devices['Desktop Chrome'] },
     },
   ],
 });

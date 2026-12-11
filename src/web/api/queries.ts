@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { meSchema } from '../../shared/accounts.js';
-import { setupStatusSchema, siteSchema } from '../../shared/site.js';
+import { aboutSchema, setupStatusSchema, siteSchema } from '../../shared/site.js';
 import { t } from '../../shared/strings.js';
 import { api } from './client.js';
 
@@ -8,6 +8,7 @@ export const queryKeys = {
   me: ['me'] as const,
   site: ['site'] as const,
   setup: ['setup'] as const,
+  about: ['about'] as const,
 };
 
 /** The signed-in user. A 401 sends the browser to the login route (see the API client). */
@@ -53,6 +54,16 @@ export function useSetupStatus() {
     queryFn: () => api('GET', '/setup', { schema: setupStatusSchema }),
     staleTime: 0,
     gcTime: 0,
+    retry: false,
+  });
+}
+
+/** The version, the credit and the third-party list. Session only; nothing changes while open. */
+export function useAbout() {
+  return useQuery({
+    queryKey: queryKeys.about,
+    queryFn: () => api('GET', '/about', { schema: aboutSchema }),
+    staleTime: 5 * 60_000,
     retry: false,
   });
 }

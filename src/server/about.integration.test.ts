@@ -240,9 +240,9 @@ describe.skipIf(skipWithoutDatabase)('GET /about and PATCH /site against Postgre
   it('lists both routes in the OpenAPI document, session only', async () => {
     const app = await appWith(undefined);
     const response = await app.inject({ method: 'GET', url: '/api/v1/openapi.json' });
-    const paths = (
-      response.json() as { paths: Record<string, Record<string, { security?: unknown }>> }
-    ).paths;
+    const { paths } = response.json<{
+      paths: Record<string, Record<string, { security?: unknown }>>;
+    }>();
     expect(paths['/about']?.['get']?.security).toEqual([{ cookieAuth: [] }]);
     expect(paths['/site']?.['patch']?.security).toEqual([{ cookieAuth: [] }]);
   });
