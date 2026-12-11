@@ -1,4 +1,4 @@
-import { eq, sql } from 'drizzle-orm';
+import { asc, count, eq, sql } from 'drizzle-orm';
 import {
   canonicalUsername,
   canonicalUsernameOrUndefined,
@@ -10,6 +10,7 @@ import { t } from '../../shared/strings.js';
 import { audit, type AuditActor, type AuditContext, type Db } from '../operations/index.js';
 import { isUniqueViolation } from './db-errors.js';
 import { argon2Passwords, type Passwords } from './passwords.js';
+import { revokeAllApiKeys } from './api-keys.js';
 import { sessions, users } from './schema.js';
 
 export interface UserRef {
@@ -120,5 +121,128 @@ export async function resetPassword(
     targetUserId: target.id,
     targetUsername: target.username,
     count: 0,
+  });
+}
+
+/** A user as the user list shows it. Dates are ISO 8601 UTC strings; a missing time is null. */
+export interface UserInfo {
+  id: string;
+  username: string;
+  createdAt: string;
+  lastLoginAt: string | null;
+}
+
+const infoColumns = {
+  id: users.id,
+  username: users.username,
+  createdAt: users.createdAt,
+  lastLoginAt: users.lastLoginAt,
+};
+
+function toInfo(row: {
+  id: string;
+  username: string;
+  createdAt: Date;
+  lastLoginAt: Date | null;
+}): UserInfo {
+  return {
+    id: row.id,
+    username: row.username,
+    createdAt: row.createdAt.toISOString(),
+    lastLoginAt: row.lastLoginAt?.toISOString() ?? null,
+  };
+}
+
+/** One page of users ordered by username, and the number of all users. Never selects the hash. */
+export async function listUsers(
+  db: Db,
+  { page, pageSize }: { page: number; pageSize: number },
+): Promise<{ items: UserInfo[]; totalItems: number }> {
+  const rows = await db
+    .select(infoColumns)
+    .from(users)
+    .orderBy(asc(users.username))
+    .limit(pageSize)
+    .offset((page - 1) * pageSize);
+  const [total] = await db.select({ value: count() }).from(users);
+  return { items: rows.map(toInfo), totalItems: total?.value ?? 0 };
+}
+
+/** The user with this id as the list shows it, or undefined. */
+export async function getUserInfo(db: Db, id: string): Promise<UserInfo | undefined> {
+  const [row] = await db.select(infoColumns).from(users).where(eq(users.id, id));
+  return row === undefined ? undefined : toInfo(row);
+}
+
+/** Namespace 2 is accounts; object 1 is the deletion of users. */
+const USER_DELETION_LOCK = [2, 1] as const;
+
+/**
+ * Deletes a user for another user. Deletions are serialised by an advisory lock, and the caller
+ * must still exist, so two users deleting each other cannot leave none. The sessions and keys go
+ * by cascade. Deleting oneself is a conflict; an unknown id is a not-found error.
+ */
+export async function deleteUser(
+  db: Db,
+  input: { callerId: string; targetId: string },
+  ctx: AuditContext,
+): Promise<void> {
+  const target = await db.transaction(async (tx) => {
+    await tx.execute(
+      sql`SELECT pg_advisory_xact_lock(${USER_DELETION_LOCK[0]}, ${USER_DELETION_LOCK[1]})`,
+    );
+    const [caller] = await tx
+      .select({ id: users.id })
+      .from(users)
+      .where(eq(users.id, input.callerId));
+    if (caller === undefined) throw problem.unauthenticated();
+    if (input.targetId === input.callerId) {
+      throw problem.conflict(undefined, undefined, t('accounts.cannotDeleteSelf'));
+    }
+    const [deleted] = await tx
+      .delete(users)
+      .where(eq(users.id, input.targetId))
+      .returning({ id: users.id, username: users.username });
+    return deleted;
+  });
+  if (target === undefined) throw problem.notFound(t('accounts.userNotFound'));
+  audit('user.deleted', ctx.actor, {
+    requestId: ctx.requestId,
+    targetUserId: target.id,
+    targetUsername: target.username,
+  });
+}
+
+/**
+ * A reset by another user: replaces the hash, deletes every session of the target and, unless
+ * told not to, revokes all the target's API keys, in one transaction. The caller has checked that
+ * the target is not the caller.
+ */
+export async function setPasswordById(
+  db: Db,
+  input: { userId: string; newPassword: string; revokeApiKeys: boolean },
+  ctx: AuditContext,
+  passwords: Passwords = argon2Passwords,
+): Promise<void> {
+  const checked = checkPassword(input.newPassword);
+  if ('error' in checked) throw problem.validation([checked.error]);
+  const passwordHash = await passwords.hash(checked.password);
+  const result = await db.transaction(async (tx) => {
+    const [updated] = await tx
+      .update(users)
+      .set({ passwordHash })
+      .where(eq(users.id, input.userId))
+      .returning({ id: users.id, username: users.username });
+    if (updated === undefined) return undefined;
+    await tx.delete(sessions).where(eq(sessions.userId, updated.id));
+    const revoked = input.revokeApiKeys ? await revokeAllApiKeys(tx, updated.id) : 0;
+    return { user: updated, revoked };
+  });
+  if (result === undefined) throw problem.notFound(t('accounts.userNotFound'));
+  audit('user.password_reset', ctx.actor, {
+    requestId: ctx.requestId,
+    targetUserId: result.user.id,
+    targetUsername: result.user.username,
+    count: result.revoked,
   });
 }

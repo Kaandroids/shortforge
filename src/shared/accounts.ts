@@ -108,3 +108,30 @@ export const apiKeySchema = z
 export const createdApiKeySchema = apiKeySchema
   .extend({ key: z.string() })
   .meta({ id: 'CreatedApiKey' });
+
+/** A user as the user list shows it. Dates are ISO 8601 UTC strings; a missing time is null. */
+export const userSchema = z
+  .object({
+    id: z.uuid(),
+    username: z.string(),
+    createdAt: z.iso.datetime(),
+    lastLoginAt: z.iso.datetime().nullable(),
+  })
+  .meta({ id: 'User' });
+
+/** The body of `POST /users`: the new account and the caller's own password. */
+export const newUserBodySchema = z.strictObject({
+  username: usernameSchema,
+  password: passwordSchema,
+  currentPassword: currentPasswordSchema,
+});
+
+/** The body of `DELETE /users/:id`. */
+export const deleteUserBodySchema = z.strictObject({ currentPassword: currentPasswordSchema });
+
+/** The body of `POST /users/:id/password`. The target's API keys are revoked unless told not to. */
+export const passwordResetBodySchema = z.strictObject({
+  password: passwordSchema,
+  currentPassword: currentPasswordSchema,
+  revokeApiKeys: z.boolean().default(true),
+});

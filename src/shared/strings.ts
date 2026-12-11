@@ -100,6 +100,8 @@ export const catalogue = {
   'accounts.keyNameCharacters': 'Do not use control or text-direction characters',
   'accounts.currentPasswordWrong': 'The current password is wrong',
   'accounts.keyNotFound': 'No API key with this id',
+  'accounts.cannotDeleteSelf': 'You cannot delete your own account.',
+  'accounts.useAccountScreen': 'Change your own password on the account screen.',
   'accounts.busy': 'Too many sign-ins are being checked; try again in a moment.',
   'setup.tokenInvalid': 'Setup token invalid',
   'setup.tokenInvalidDetail':

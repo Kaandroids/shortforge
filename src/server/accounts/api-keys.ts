@@ -107,6 +107,19 @@ export async function revokeApiKey(
   if (owned === undefined) throw problem.notFound(t('accounts.keyNotFound'));
 }
 
+/**
+ * Revokes every active key of the user, inside the caller's transaction, and returns how many it
+ * revoked. Keys that were revoked before keep their first time.
+ */
+export async function revokeAllApiKeys(tx: Pick<Db, 'update'>, userId: string): Promise<number> {
+  const revoked = await tx
+    .update(apiKeys)
+    .set({ revokedAt: new Date() })
+    .where(and(eq(apiKeys.userId, userId), isNull(apiKeys.revokedAt)))
+    .returning({ id: apiKeys.id });
+  return revoked.length;
+}
+
 /** The active key with this value and its user, or undefined for an unknown or revoked key. */
 export async function findApiKey(
   db: Db,
