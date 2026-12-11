@@ -406,7 +406,11 @@ Every other answer goes through `onSend`. Route code must not use `reply.hijack(
 
 ### Timeouts
 
-`buildApp` sets `requestTimeout: 30_000`, `connectionTimeout: 60_000` and `keepAliveTimeout: 5_000`. The `Caddyfile` gives a client 30 seconds to send a request body (`read_body 30s`) and masks client addresses (IPv4 /16, IPv6 /32) and drops the query string in Caddy's log.
+`buildApp` sets `requestTimeout: 30_000`, `headersTimeout: 30_000` (never above the request timeout), `connectionTimeout: 60_000` and `keepAliveTimeout: 75_000`. These limits are the application's own; Caddy's `read_body 30s` is independent of them.
+
+**Rule: the proxy's idle timeout towards the application is shorter than the application's `keepAliveTimeout`.** Otherwise the proxy reuses a connection that the application has just closed, and a POST fails with a 502. The `Caddyfile` sets `keepalive 60s` on the upstream transport; for another proxy, nginx `keepalive_timeout` and the 60 s default of an AWS load balancer fit.
+
+Caddy's access log is off. The `Caddyfile`'s global `log` filters Caddy's own lines (errors, TLS): client addresses are masked to IPv4 /16 and IPv6 /32 (`request>remote_ip`, `request>client_ip`, `remote_ip`, `remote`), the query is cut from `request>uri` and `request>headers` is deleted. `debug` must stay off, because it writes raw addresses into message text, and a site-level `log` block must repeat the same `format filter`. CI runs the shipped Caddyfile against the pinned image with no upstream and checks that the 502 error line holds the path only.
 
 ### Client address (`operations/http/address.ts`)
 
