@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, it } from 'vitest';
+import pino from 'pino';
 import { buildApp } from './app.js';
-import { createDatabase } from './database.js';
-import { readVersion } from './operations/index.js';
+import { createDatabase, readVersion } from './operations/index.js';
 
 const databaseUrl = process.env['DATABASE_URL'];
 const inCi = process.env['CI'] === 'true';
@@ -24,7 +24,7 @@ describe.skipIf(skip)('GET /healthz against PostgreSQL', () => {
     const app = await buildApp({
       version: readVersion(),
       checkDatabase: database.check,
-      logLevel: 'silent',
+      logger: pino({ level: 'silent' }),
     });
     const response = await app.inject({ method: 'GET', url: '/healthz' });
     await app.close();

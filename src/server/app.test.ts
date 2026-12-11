@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, afterEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
+import pino from 'pino';
 import { buildApp } from './app.js';
 
 const webRoot = mkdtempSync(join(tmpdir(), 'shortforge-web-'));
@@ -24,7 +25,7 @@ describe('GET /healthz', () => {
     app = await buildApp({
       version: '1.2.3',
       checkDatabase: () => Promise.resolve(),
-      logLevel: 'silent',
+      logger: pino({ level: 'silent' }),
     });
     const response = await app.inject({ method: 'GET', url: '/healthz' });
     expect(response.statusCode).toBe(200);
@@ -35,7 +36,7 @@ describe('GET /healthz', () => {
     app = await buildApp({
       version: '1.2.3',
       checkDatabase: () => Promise.reject(new Error('down')),
-      logLevel: 'silent',
+      logger: pino({ level: 'silent' }),
     });
     const response = await app.inject({ method: 'GET', url: '/healthz' });
     expect(response.statusCode).toBe(503);
@@ -49,7 +50,7 @@ describe('admin app', () => {
       version: '1.2.3',
       checkDatabase: () => Promise.resolve(),
       webRoot,
-      logLevel: 'silent',
+      logger: pino({ level: 'silent' }),
     });
   }
 
