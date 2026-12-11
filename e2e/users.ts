@@ -26,7 +26,9 @@ function context(
 ): Promise<APIRequestContext> {
   return playwright.request.newContext({
     baseURL,
-    ...(storageState === undefined ? {} : { storageState }),
+    // The test runner's own `use` options reach new contexts too: say explicitly that a context
+    // without a stored session starts without cookies, or a sign-in would end the admin's session.
+    storageState: storageState ?? { cookies: [], origins: [] },
     extraHTTPHeaders: { 'X-Forwarded-For': address, Origin: origin },
   });
 }
@@ -72,6 +74,7 @@ export async function meStatus(
   if ('context' in credential) return (await credential.context.get('/api/v1/me')).status();
   const bearer = await playwright.request.newContext({
     baseURL,
+    storageState: { cookies: [], origins: [] },
     extraHTTPHeaders: { 'X-Forwarded-For': address, Authorization: `Bearer ${credential.key}` },
   });
   try {

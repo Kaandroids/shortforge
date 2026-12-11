@@ -11,6 +11,12 @@ const address = runAddress(6);
 test.use({ storageState: adminStorageState, extraHTTPHeaders: { 'X-Forwarded-For': address } });
 
 async function expectNoViolations(page: Page): Promise<void> {
+  // A dialog fades in: its colours are measured only once every transition has ended.
+  await page.evaluate(
+    `Promise.allSettled(document.getAnimations()
+      .filter((a) => a.effect.getComputedTiming().iterations !== Infinity)
+      .map((a) => a.finished)).then(() => true)`,
+  );
   const results = await new AxeBuilder({ page }).withTags(WCAG).analyze();
   expect(
     results.violations.map(
@@ -22,9 +28,12 @@ async function expectNoViolations(page: Page): Promise<void> {
 
 /** Goes through the pages of the list until the user's row is shown. */
 async function rowOf(page: Page, username: string): Promise<Locator> {
-  const row = page.getByRole('row').filter({ has: page.getByText(username, { exact: true }) });
+  // The cell holds the name, and "You" next to it on your own row.
+  const name = new RegExp(`^${username}( You)?$`);
+  const row = page.getByRole('row').filter({ has: page.getByRole('cell', { name }) });
   for (let pageNumber = 0; pageNumber < 20; pageNumber += 1) {
-    await expect(page.getByRole('table')).not.toHaveAttribute('aria-busy', 'true');
+    // Only the loaded table has column headers; until then the list shows placeholders.
+    await expect(page.getByRole('columnheader', { name: 'Username' })).toBeVisible();
     if ((await row.count()) > 0) return row;
     const next = page.getByRole('button', { name: 'Next page' });
     if (await next.isDisabled()) break;
@@ -176,7 +185,7 @@ test('your own row offers no Reset or Delete, and the list has no accessibility 
 }) => {
   await openUsers(page);
   const own = await rowOf(page, adminUsername);
-  await expect(own.getByText('You')).toBeVisible();
+  await expect(own.getByText('You', { exact: true })).toBeVisible();
   await expect(own.getByRole('button')).toHaveCount(0);
   await expect(
     own.getByRole('link', { name: 'Change your password on the Account screen' }),
