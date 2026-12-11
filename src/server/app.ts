@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import Fastify, { LogController, type FastifyBaseLogger, type FastifyInstance } from 'fastify';
+import { registerApi, type ApiFeature, type Authenticate } from './api/index.js';
 import { registerAdminStatic, registerRootRedirect, shellFallback } from './admin-static.js';
 import {
   createFrameworkErrors,
@@ -20,6 +21,10 @@ export interface AppOptions {
   version: string;
   /** Directory with the built admin app. When missing, `/admin` is not served. */
   webRoot?: string;
+  /** Identifies the caller of an authenticated API route. */
+  authenticate: Authenticate;
+  /** The API features, in registration order. */
+  features: ApiFeature[];
 }
 
 export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
@@ -49,6 +54,13 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   });
   registerRootRedirect(app);
   if (serveAdmin) await registerAdminStatic(app, webRoot);
+
+  await registerApi(app, {
+    authenticate: options.authenticate,
+    features: options.features,
+    config,
+    version: options.version,
+  });
 
   return app;
 }

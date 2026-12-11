@@ -34,4 +34,26 @@ describe('problem', () => {
     expect(limited.headers).toEqual({ 'Retry-After': '7' });
     expect(limited.retryAfter).toBe(7);
   });
+
+  it.each([
+    ['validation', 400, problem.validation([{ field: 'body', message: 'm' }])],
+    ['unauthenticated', 401, problem.unauthenticated()],
+    ['forbidden', 403, problem.forbidden('no')],
+    ['not-found', 404, problem.notFound()],
+    ['method-not-allowed', 405, problem.methodNotAllowed(['GET'])],
+    ['conflict', 409, problem.conflict('keyword', 'taken')],
+    ['payload-too-large', 413, problem.payloadTooLarge()],
+    ['unsupported-media-type', 415, problem.unsupportedMediaType()],
+    ['rate-limited', 429, problem.rateLimited(3)],
+    ['unavailable', 503, problem.unavailable()],
+  ] as const)('the %s helper gives status %i, its slug and its URN type', (slug, status, error) => {
+    expect(error.slug).toBe(slug);
+    expect(error.status).toBe(status);
+    const body = error.toBody('id-1');
+    expect(problemSchema.parse(body)).toEqual(body);
+    expect(body.type).toBe(`urn:shortforge:problem:${slug}`);
+    expect(body.requestId).toBe('id-1');
+    expect(body.title).not.toBe('');
+    expect(body.detail).not.toBe('');
+  });
 });

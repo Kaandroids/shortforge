@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { buildApp, type AppOptions } from '../app.js';
+import { stubAuthenticate } from './auth.js';
 import { testConfig } from './config.js';
 import { captureLogger } from './capture-logger.js';
 
@@ -16,6 +17,8 @@ export async function buildTestApp(overrides: Partial<AppOptions> = {}): Promise
     logger,
     database: { check: () => Promise.resolve() },
     version: '1.2.3',
+    authenticate: stubAuthenticate,
+    features: [],
     ...overrides,
   });
   return { app, lines };

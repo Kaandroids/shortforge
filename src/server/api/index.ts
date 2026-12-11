@@ -1,3 +1,5 @@
 // Public exports of the api module. Other modules import only this file.
-// The framework under /api/v1 arrives with the API framework issue.
-export {};
+export { denyAll } from './auth.js';
+export type { ApiRouteConfig, AuthContext, Authenticate, RouteLimit } from './auth.js';
+export { registerApi, type ApiOptions } from './register.js';
+export { PUBLIC_ROUTES, type ApiFeature } from './route-rules.js';

@@ -5,8 +5,9 @@ import { prepareProcess } from './node-version.js';
 
 prepareProcess(process);
 
-const [{ fileURLToPath }, { buildApp }, { serve, t }, { runCli }] = await Promise.all([
+const [{ fileURLToPath }, { denyAll }, { buildApp }, { serve, t }, { runCli }] = await Promise.all([
   import('node:url'),
+  import('./api/index.js'),
   import('./app.js'),
   import('./operations/index.js'),
   import('./run-cli.js'),
@@ -23,6 +24,8 @@ const code = await runCli(process.argv.slice(2), {
           version,
           logger,
           database,
+          authenticate: denyAll,
+          features: [],
           webRoot: fileURLToPath(new URL('../web', import.meta.url)),
         }),
     }),
