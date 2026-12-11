@@ -35,3 +35,17 @@
   outline: 2px solid var(--mantine-primary-color-filled);
   outline-offset: 2px;
 }
+
+.chevron {
+  width: 6px;
+  height: 6px;
+  margin-top: -3px;
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  transform: rotate(45deg);
+}
+
+[aria-expanded='true'] > * > .chevron {
+  margin-top: 3px;
+  transform: rotate(225deg);
+}

@@ -91,6 +91,24 @@ describe('api', () => {
     expect((await failure(api('GET', '/b'))).retryAfter).toBe(30);
   });
 
+  it('falls back to the slug of the status for a problem type it does not know', async () => {
+    const body = (type: string) => ({
+      type,
+      title: 'Odd',
+      status: 409,
+      detail: 'Odd.',
+      requestId: 'r',
+    });
+    mockApi({
+      'GET /a': json(409, body('urn:shortforge:problem:no-such-slug')),
+      'GET /b': json(409, body('https://example.com/problem')),
+      'GET /c': json(409, body('urn:shortforge:problem:toString')),
+    });
+    for (const path of ['/a', '/b', '/c']) {
+      expect((await failure(api('GET', path))).slug).toBe('conflict');
+    }
+  });
+
   it('turns an answer that is not Problem Details into a generic server error', async () => {
     mockApi({
       'GET /html': new Response('<html>Bad gateway</html>', {

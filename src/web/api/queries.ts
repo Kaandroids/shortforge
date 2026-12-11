@@ -1,5 +1,4 @@
 import { useQuery } from '@tanstack/react-query';
-import { useState } from 'react';
 import { meSchema } from '../../shared/accounts.js';
 import { siteSchema } from '../../shared/site.js';
 import { t } from '../../shared/strings.js';
@@ -28,6 +27,7 @@ export function useSite() {
     staleTime: 5 * 60_000,
     // A failed read is not repeated whenever a component mounts; the fallback name serves.
     retryOnMount: false,
+    refetchOnWindowFocus: false,
   });
 }
 
@@ -37,13 +37,10 @@ export function useSiteName(): string {
 }
 
 /**
- * False until `GET /site` has answered once, with data or with an error; true from then on, also
- * while a later refetch runs. A screen waits for it so that the site name does not change under
- * the reader, and never goes back to waiting.
+ * False until `GET /site` has answered once, with data or with an error. A screen waits for it so
+ * that the site name does not change under the reader. The query is not refetched on focus or on
+ * mount, so a failed read does not send a screen back to waiting.
  */
 export function useSiteSettled(): boolean {
-  const site = useSite();
-  const [settled, setSettled] = useState(false);
-  if (!settled && !site.isPending) setSettled(true);
-  return settled || !site.isPending;
+  return !useSite().isPending;
 }

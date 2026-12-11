@@ -19,7 +19,7 @@ function hasControl(value: string): boolean {
 export function safeNext(next: string | null | undefined): string {
   if (typeof next !== 'string' || !next.startsWith('/')) return '/';
   if (next.includes('\\') || next.includes('//') || hasControl(next)) return '/';
-  const path = next.split(/[?#]/, 1)[0] ?? '';
+  const path = (next.split(/[?#]/, 1)[0] ?? '').toLowerCase();
   if (['/login', '/setup'].some((route) => path === route || path.startsWith(`${route}/`))) {
     return '/';
   }

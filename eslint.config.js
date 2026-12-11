@@ -51,10 +51,19 @@ const productionIgnores = [...testFiles, 'src/server/test/**'];
 // Every visible text of the admin app comes from the string catalogue (src/shared/strings.ts), and
 // the app navigates through the router only (docs/design/M2-accounts-and-setup.md, "Screens").
 const visibleAttributes =
-  '/^(label|placeholder|title|alt|description|error|content|aria-label|aria-description|aria-roledescription)$/';
+  '/^(label|placeholder|title|alt|description|error|content|confirmLabel|aria-label|aria-description|aria-roledescription)$/';
 const inlineTextMessage =
   'Visible text comes from the string catalogue: use t() from src/shared/strings.ts.';
+// A text chosen by a condition: {x ? 'A' : 'B'} and {x && 'A'}, up to three levels deep.
+const textLiteral = ':matches(Literal[value=/\\S/], TemplateLiteral)';
+const conditionalText = (root) =>
+  [1, 2, 3].map((depth) => ({
+    selector: `${root} ${'> :matches(ConditionalExpression, LogicalExpression) '.repeat(depth)}> ${textLiteral}`,
+    message: inlineTextMessage,
+  }));
 const inlineText = [
+  ...conditionalText(':matches(JSXElement, JSXFragment) > JSXExpressionContainer'),
+  ...conditionalText(`JSXAttribute[name.name=${visibleAttributes}] > JSXExpressionContainer`),
   // <p>Some text</p>
   { selector: 'JSXText[value=/\\S/]', message: inlineTextMessage },
   // <p>{'Some text'}</p> and <p>{`Some ${text}`}</p>

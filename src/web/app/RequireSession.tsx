@@ -1,4 +1,4 @@
-import { Alert, Button, Center, Code, Loader, Text, Title } from '@mantine/core';
+import { Alert, Button, Center, Code, Loader, Stack, Text, Title } from '@mantine/core';
 import type { ReactNode } from 'react';
 import { t } from '../../shared/strings.js';
 import { ApiError } from '../api/client.js';
@@ -43,7 +43,12 @@ export function RequireSession({ children }: { children: ReactNode }) {
   }
   return (
     <Center mih="100vh" component="main" id="content">
-      <Loader role="status" aria-label={t('web.loading')} />
+      <Stack align="center" gap="xs">
+        <Loader role="status" aria-label={t('web.loading')} />
+        <Text size="sm" c="dimmed">
+          {t('web.loadingText')}
+        </Text>
+      </Stack>
     </Center>
   );
 }

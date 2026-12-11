@@ -19,6 +19,8 @@ import type { LoginState } from './next.js';
 import { navEntries, type NavEntry, type ScreenDef } from './screens.js';
 import './shell.css';
 
+const NAVBAR_ID = 'main-navigation';
+
 function isActive(pathname: string, path: string): boolean {
   return path === '/' ? pathname === '/' : pathname === path || pathname.startsWith(`${path}/`);
 }
@@ -93,6 +95,7 @@ function UserMenu({
               <Text size="sm" fw={500}>
                 {name}
               </Text>
+              <span className="chevron" aria-hidden="true" />
             </Group>
           </UnstyledButton>
         </Menu.Target>
@@ -158,6 +161,8 @@ export function Shell({ screens }: { screens: readonly ScreenDef[] }) {
                 setOpened((value) => !value);
               }}
               size="sm"
+              aria-expanded={opened}
+              aria-controls={NAVBAR_ID}
               aria-label={opened ? t('web.nav.close') : t('web.nav.open')}
             />
           )}
@@ -173,7 +178,7 @@ export function Shell({ screens }: { screens: readonly ScreenDef[] }) {
           />
         </Group>
       </AppShell.Header>
-      <AppShell.Navbar component="div" p="md">
+      <AppShell.Navbar component="div" id={NAVBAR_ID} p="md">
         {!wide && opened ? (
           <NavLinks
             entries={entries}

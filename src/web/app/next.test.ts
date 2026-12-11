@@ -37,6 +37,9 @@ describe('safeNext', () => {
     ['the login route', '/login'],
     ['the login route with a query', '/login?next=/users'],
     ['below the login route', '/login/x'],
+    ['the login route in capitals', '/LOGIN'],
+    ['below the login route in mixed case', '/Login/x?y=1'],
+    ['the setup route in capitals', '/Setup'],
     ['the setup route', '/setup'],
     ['the setup route with a fragment', '/setup#a'],
   ])('answers the start page for %s', (_name, next) => {

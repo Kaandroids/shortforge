@@ -33,16 +33,29 @@ describe('the admin app takes every visible text from the catalogue', () => {
     ['a literal placeholder', page('<TextInput placeholder="Search" />')],
     ['a literal aria-label', page('<button aria-label="Close" />')],
     ['a literal title', page('<Alert title="Oops" />')],
+    ['a literal confirmLabel', page('<Dialog confirmLabel="Delete" />')],
+    ['a conditional text child', page("<p>{x ? 'A' : 'B'}</p>")],
+    ['a conditional with one literal branch', page("<p>{x ? t('a') : 'B'}</p>")],
+    ['a logical text child', page("<p>{x && 'A'}</p>")],
+    ['a nested conditional text child', page("<p>{x ? (y ? t('a') : 'B') : t('c')}</p>")],
+    ['a conditional template child', page('<p>{x ? `A ${y}` : t("b")}</p>')],
+    ['a conditional label', page("<TextInput label={x ? 'A' : 'B'} />")],
+    ['a logical label', page("<TextInput label={x && 'A'} />")],
+    ['a conditional confirmLabel', page("<Dialog confirmLabel={x ? t('a') : 'Delete'} />")],
   ])('refuses %s', async (_name, code) => {
     const found = await messages('src/web/Fixture.tsx', code);
-    expect(found).toHaveLength(1);
-    expect(found[0]).toContain('string catalogue');
+    // One message for each literal text of a condition.
+    expect(found.length).toBeGreaterThan(0);
+    expect(found.every((message) => message.includes('string catalogue'))).toBe(true);
   });
 
   it.each([
     ['text from t()', page('<p>{t("web.nav.links")}</p>')],
     ['a variable as text', page('<p>{name}</p>')],
     ['a space between elements', page("<div><b>{t('a')}</b>{' '}<i>{t('b')}</i></div>")],
+    ['conditional texts from t()', page("<p>{x ? t('a') : t('b')}</p>")],
+    ['a conditional class name', page("<div className={x ? 'a b' : 'c'} />")],
+    ['a blank branch', page("<p>{x ? t('a') : ''}</p>")],
     ['a class name', page('<div className="a b" id="content" />')],
     ['an attribute that is not text', page('<TextInput name="username" type="text" />')],
     ['a label from t()', page('<TextInput label={t("web.login.username")} />')],

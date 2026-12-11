@@ -99,6 +99,7 @@ export const catalogue = {
   'web.documentTitle': '{screen} · {site}',
   'web.skipLink': 'Skip to content',
   'web.loading': 'Loading',
+  'web.loadingText': 'Loading…',
   'web.tryAgain': 'Try again',
   'web.requestId': 'Request id:',
   'web.networkError.title': 'The server cannot be reached',

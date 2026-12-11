@@ -3,10 +3,10 @@ import type { Config } from './config.js';
 import type { Db } from './database.js';
 import { getSetting } from './settings.js';
 
-/** The stored site name, or "Shortforge" (the settings default). */
+/** The stored site name, or "Shortforge" (the default of the setting). */
 export async function getSiteName(db: Db): Promise<string> {
-  const name = await getSetting(db, 'site_name');
-  return name ?? 'Shortforge';
+  // `site_name` always has a default, so this is never undefined.
+  return (await getSetting(db, 'site_name')) as string;
 }
 
 /** The body of `GET /site`. */

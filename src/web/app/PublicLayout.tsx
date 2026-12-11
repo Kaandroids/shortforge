@@ -1,4 +1,4 @@
-import { Center, Loader, Paper } from '@mantine/core';
+import { Center, Loader, Paper, Stack, Text } from '@mantine/core';
 import { Outlet } from 'react-router';
 import { t } from '../../shared/strings.js';
 import { useSiteSettled } from '../api/queries.js';
@@ -12,7 +12,16 @@ export function PublicLayout() {
   return (
     <Center mih="100vh" p="md">
       <Paper component="main" id="content" withBorder shadow="sm" p="xl" w="100%" maw={420}>
-        {settled ? <Outlet /> : <Loader role="status" aria-label={t('web.loading')} />}
+        {settled ? (
+          <Outlet />
+        ) : (
+          <Stack align="center" gap="xs">
+            <Loader role="status" aria-label={t('web.loading')} />
+            <Text size="sm" c="dimmed">
+              {t('web.loadingText')}
+            </Text>
+          </Stack>
+        )}
       </Paper>
     </Center>
   );

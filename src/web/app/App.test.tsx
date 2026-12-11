@@ -209,11 +209,16 @@ describe('keyboard use', () => {
     const user = userEvent.setup();
     renderWithProviders(<AppRoutes />);
     const burger = await screen.findByRole('button', { name: 'Open navigation' });
+    expect(burger.getAttribute('aria-expanded')).toBe('false');
+    const controlled = burger.getAttribute('aria-controls') ?? '';
+    expect(document.getElementById(controlled)).not.toBeNull();
     expect(screen.queryByRole('navigation')).toBeNull();
     await user.click(burger);
     const nav = await screen.findByRole('navigation', { name: 'Main' });
     expect(within(nav).getAllByRole('link')).toHaveLength(2);
-    expect(screen.getByRole('button', { name: 'Close navigation' })).toBeTruthy();
+    const close = screen.getByRole('button', { name: 'Close navigation' });
+    expect(close.getAttribute('aria-expanded')).toBe('true');
+    expect(document.getElementById(controlled)?.contains(nav)).toBe(true);
     await user.click(within(nav).getByRole('link', { name: 'Tools' }));
     await screen.findByRole('heading', { level: 1, name: 'Tools' });
     await waitFor(() => {
@@ -236,6 +241,7 @@ describe('loading and failure', () => {
     });
     renderWithProviders(<AppRoutes />);
     expect(await screen.findByRole('status', { name: 'Loading' })).toBeTruthy();
+    expect(screen.getByText('Loading…')).toBeTruthy();
     expect(screen.queryByRole('banner')).toBeNull();
     act(() => {
       release();

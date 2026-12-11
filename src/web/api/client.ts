@@ -1,6 +1,7 @@
 import type { z } from 'zod';
 import {
   problemSchema,
+  PROBLEM_SLUGS,
   problemSlugForStatus,
   type FieldError,
   type ProblemSlug,
@@ -92,7 +93,11 @@ async function readError(response: Response): Promise<ApiError> {
   const typed = problem.type.startsWith(PROBLEM_TYPE_PREFIX)
     ? problem.type.slice(PROBLEM_TYPE_PREFIX.length)
     : undefined;
-  const slug = (typed ?? problemSlugForStatus(response.status) ?? 'server-error') as ProblemSlug;
+  // A type this app does not know falls back to the one of the status.
+  const slug: ProblemSlug =
+    typed !== undefined && Object.hasOwn(PROBLEM_SLUGS, typed)
+      ? (typed as ProblemSlug)
+      : (problemSlugForStatus(response.status) ?? 'server-error');
   const header = Number(response.headers.get('Retry-After'));
   return new ApiError({
     status: response.status,

@@ -1,4 +1,5 @@
 import AxeBuilder from '@axe-core/playwright';
+import { randomBytes } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
 
 const WCAG = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
@@ -32,6 +33,11 @@ async function expectNoViolations(page: Page): Promise<void> {
     ),
   ).toEqual([]);
 }
+
+// An address of its own per run, in the documentation range 2001:db8::/32, so that the failed
+// sign-in here shares no sign-in limit with other specs or earlier runs.
+const runAddress = `2001:db8:${randomBytes(2).toString('hex')}::1`;
+test.use({ extraHTTPHeaders: { 'X-Forwarded-For': runAddress } });
 
 test.describe('signed out', () => {
   test('/admin leads to the sign-in page, which renders outside the shell', async ({ page }) => {
