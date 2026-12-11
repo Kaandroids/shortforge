@@ -96,6 +96,9 @@ export const catalogue = {
   'accounts.usernameTaken': 'This username is already taken',
   'accounts.userNotFound': 'No user has this username',
   'accounts.invalidCredentials': 'Invalid username or password',
+  'accounts.keyNameInvalid': 'Use 1 to 64 characters',
+  'accounts.currentPasswordWrong': 'The current password is wrong',
+  'accounts.keyNotFound': 'No API key with this id',
   'accounts.busy': 'Too many sign-ins are being checked; try again in a moment.',
   'setup.tokenInvalid': 'Setup token invalid',
   'setup.tokenInvalidDetail':

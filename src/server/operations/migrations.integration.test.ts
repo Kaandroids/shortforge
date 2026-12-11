@@ -76,9 +76,9 @@ describe.skipIf(skipWithoutDatabase)('runMigrations against PostgreSQL', () => {
     const { logger } = captureLogger();
     const pool = testDb.database.pool;
     expect(await runMigrations(pool, { log: logger })).toEqual({
-      applied: ['0000_settings', '0001_users_sessions'],
+      applied: ['0000_settings', '0001_users_sessions', '0002_api_keys'],
     });
-    expect(await tables(pool)).toEqual(['sessions', 'settings', 'users']);
+    expect(await tables(pool)).toEqual(['api_keys', 'sessions', 'settings', 'users']);
     expect(await runMigrations(pool, { log: logger })).toEqual({ applied: [] });
   });
 

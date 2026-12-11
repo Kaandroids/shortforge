@@ -10,3 +10,5 @@ export {
 } from './users.js';
 export { createAccounts, type Accounts, type AccountsDeps } from './feature.js';
 export { purgeExpiredSessions } from './sessions.js';
+export { createApiKey } from './api-keys.js';
+export { findApiKey, revokeApiKey } from './api-keys.js';

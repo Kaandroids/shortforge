@@ -2,6 +2,7 @@ import type { FastifyReply, FastifyRequest } from 'fastify';
 import { problem } from '../../shared/problem.js';
 import type { AuthContext, Authenticate } from '../api/index.js';
 import type { Config, Db } from '../operations/index.js';
+import { findApiKey, touchApiKey } from './api-keys.js';
 import {
   clearSessionCookie,
   deleteSessionById,
@@ -12,6 +13,7 @@ import {
   slide,
   slideDue,
 } from './sessions.js';
+import { isApiKeyShaped } from './tokens.js';
 
 export interface AuthenticateDeps {
   db: Db;
@@ -19,16 +21,23 @@ export interface AuthenticateDeps {
 }
 
 /** True when the `Authorization` header uses the Bearer scheme; any other scheme is ignored. */
-function isBearer(header: string | undefined): boolean {
+function isBearer(header: string | undefined): header is string {
   return header !== undefined && /^bearer(\s|$)/i.test(header);
 }
 
 /**
- * The Bearer branch. API keys arrive with their own issue, so a Bearer header is refused here:
- * it decides alone, and the cookie is never tried after it.
+ * The Bearer branch. The header decides alone: anything but `Bearer <key>` with a key of the
+ * right form, an unknown key and a revoked key are all the same 401, and the cookie is never
+ * tried after it.
  */
-function authenticateBearer(): Promise<AuthContext | null> {
-  return Promise.reject(problem.unauthenticated());
+async function authenticateBearer(db: Db, header: string): Promise<AuthContext> {
+  const match = /^bearer (\S+)$/i.exec(header);
+  const key = match?.[1];
+  if (key === undefined || !isApiKeyShaped(key)) throw problem.unauthenticated();
+  const found = await findApiKey(db, key);
+  if (found === undefined) throw problem.unauthenticated();
+  await touchApiKey(db, found.id, Date.now());
+  return { user: found.user, via: 'key', keyId: found.id };
 }
 
 /**
@@ -61,6 +70,8 @@ export function createAuthenticate({ db, config }: AuthenticateDeps): Authentica
     return { user: session.user, via: 'session', sessionId: session.id };
   }
 
-  return (request, reply) =>
-    isBearer(request.headers.authorization) ? authenticateBearer() : fromCookie(request, reply);
+  return (request, reply) => {
+    const header = request.headers.authorization;
+    return isBearer(header) ? authenticateBearer(db, header) : fromCookie(request, reply);
+  };
 }

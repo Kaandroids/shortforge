@@ -63,3 +63,42 @@ export const meSchema = z
     lastLoginAt: z.iso.datetime().nullable(),
   })
   .meta({ id: 'Me' });
+
+/** The name of an API key: 1 to 64 characters. */
+export const KEY_NAME_MAX = 64;
+export const keyNameSchema = z
+  .string()
+  .max(KEY_NAME_MAX * 4, t('accounts.keyNameInvalid'))
+  .refine(
+    (name) => {
+      const length = [...name].length;
+      return length >= 1 && length <= KEY_NAME_MAX;
+    },
+    { message: t('accounts.keyNameInvalid') },
+  );
+
+/** The caller's own password, sent again by sensitive actions. It is only verified. */
+export const currentPasswordSchema = z.string().min(1).max(PASSWORD_INPUT_LIMIT);
+
+/** The body of `POST /me/api-keys`. */
+export const apiKeyBodySchema = z.strictObject({
+  name: keyNameSchema,
+  currentPassword: currentPasswordSchema,
+});
+
+/** An API key as the list shows it: never the key itself. Dates are ISO 8601 UTC strings. */
+export const apiKeySchema = z
+  .object({
+    id: z.uuid(),
+    name: z.string(),
+    prefix: z.string(),
+    createdAt: z.iso.datetime(),
+    lastUsedAt: z.iso.datetime().nullable(),
+    revokedAt: z.iso.datetime().nullable(),
+  })
+  .meta({ id: 'ApiKey' });
+
+/** The answer that creates a key: the only place where the full key ever appears. */
+export const createdApiKeySchema = apiKeySchema
+  .extend({ key: z.string() })
+  .meta({ id: 'CreatedApiKey' });

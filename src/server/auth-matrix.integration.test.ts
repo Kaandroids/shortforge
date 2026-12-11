@@ -2,28 +2,26 @@ import type { FastifyInstance } from 'fastify';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { problemSchema } from '../shared/problem.js';
-import { createAccounts } from './accounts/index.js';
-import type { ApiFeature, Authenticate } from './api/index.js';
+import { createAccounts, findApiKey, revokeApiKey } from './accounts/index.js';
+import type { ApiFeature } from './api/index.js';
 import { runMigrations, setLogger, type Config, type Db } from './operations/index.js';
 import { buildTestApp } from './test/app.js';
-import { createTestUser, fakePasswords, signIn } from './test/accounts.js';
-import { stubAuthenticate } from './test/auth.js';
+import { bearerFor, createTestUser, fakePasswords, signIn } from './test/accounts.js';
 import { captureLogger } from './test/capture-logger.js';
 import { testConfig } from './test/config.js';
 import { createTestDatabase, skipWithoutDatabase, type TestDatabase } from './test/database.js';
 
-// The authentication matrix: every kind of route against every kind of credential. Sessions are
-// real: the cookies come from `POST /session` and are checked by the accounts `authenticate`.
-// API keys arrive with their own issue, so a Bearer header is still answered by the stub's two
-// keys; the real `authenticate` refuses every Bearer header until then. Every issue that adds a
-// session-only route adds its row.
+// The authentication matrix: every kind of route against every kind of credential. Credentials
+// are real: the cookies come from `POST /session`, the API keys from `createApiKey`, and both are
+// checked by the accounts `authenticate`. Every issue that adds a session-only route adds its row.
 
 const ORIGIN = testConfig().publicUrl;
 let cookie = { cookie: '' };
-const key = { authorization: 'Bearer test-key' };
+let key = { authorization: '' };
+/** A key that was valid and has been revoked. */
+let revokedKey = { authorization: '' };
+const unknownKey = { authorization: `Bearer sf_${'a'.repeat(43)}` };
 const ok = { 200: z.object({ ok: z.boolean() }) };
-
-const STUB_KEY_HEADERS = new Set(['Bearer test-key', 'Bearer test-key-2']);
 
 const SESSION_ONLY_DETAIL = 'This action needs a signed-in session; an API key cannot do it';
 
@@ -68,24 +66,25 @@ describe.skipIf(skipWithoutDatabase)('the authentication matrix', () => {
   let db: Db;
   let app: FastifyInstance;
   const passwords = fakePasswords();
-  const users: { username: string; password: string }[] = [];
+  const users: { id: string; username: string; password: string }[] = [];
   const cookies: string[] = [];
 
-  /** Sessions are real; a Bearer header goes to the stub's two keys until API keys exist. */
   async function buildMatrixApp(config: Config, features: ApiFeature[]) {
     const accounts = createAccounts({ db, config, passwords });
-    // Only the stub's two valid keys reach the stub; every other header is judged by the real code.
-    const authenticate: Authenticate = (request, reply) =>
-      STUB_KEY_HEADERS.has(request.headers.authorization ?? '')
-        ? stubAuthenticate(request, reply)
-        : accounts.authenticate(request, reply);
     const { app: built } = await buildTestApp({
       config,
-      authenticate,
+      authenticate: accounts.authenticate,
       features: [accounts.feature, ...features],
     });
     await built.ready();
     return built;
+  }
+
+  /** The id of the key behind an Authorization header. */
+  async function keyIdOf(header: { authorization: string }): Promise<string> {
+    const found = await findApiKey(db, header.authorization.slice('Bearer '.length));
+    if (found === undefined) throw new Error('key not found');
+    return found.id;
   }
 
   beforeAll(async () => {
@@ -100,6 +99,9 @@ describe.skipIf(skipWithoutDatabase)('the authentication matrix', () => {
       users.push(created);
       cookies.push(await signIn(app, created.username, created.password));
     }
+    key = await bearerFor(db, users[0]?.id ?? '', 'matrix');
+    revokedKey = await bearerFor(db, users[0]?.id ?? '', 'revoked');
+    await revokeApiKey(db, users[0]?.id ?? '', await keyIdOf(revokedKey), { actor: null });
   });
   afterAll(async () => {
     await app.close();
@@ -205,13 +207,15 @@ describe.skipIf(skipWithoutDatabase)('the authentication matrix', () => {
         expect(response.statusCode).toBe(sessionOnly ? 403 : 200);
       });
 
-      it('answers 401 for a bad or revoked key', async () => {
-        const response = await call(method, url, { authorization: 'Bearer revoked-key' }, payload);
-        expect(response.statusCode).toBe(401);
+      it('answers 401 for a revoked key, an unknown key and a malformed one', async () => {
+        for (const bad of [revokedKey, unknownKey, { authorization: 'Bearer test-key' }]) {
+          const response = await call(method, url, bad, payload);
+          expect(response.statusCode).toBe(401);
+        }
       });
 
       it('answers 401 for a bad key even with a valid cookie', async () => {
-        const headers = { ...cookie, origin: ORIGIN, authorization: 'Bearer revoked-key' };
+        const headers = { ...cookie, origin: ORIGIN, ...revokedKey };
         const response = await call(method, url, headers, payload);
         expect(response.statusCode).toBe(401);
       });
@@ -252,9 +256,7 @@ describe.skipIf(skipWithoutDatabase)('the authentication matrix', () => {
       expect(
         (await call('GET', '/me', { ...cookie, origin: 'https://evil.example' })).statusCode,
       ).toBe(200);
-      expect(
-        (await call('GET', '/me', { ...cookie, authorization: 'Bearer nope' })).statusCode,
-      ).toBe(401);
+      expect((await call('GET', '/me', { ...cookie, ...unknownKey })).statusCode).toBe(401);
       expect(
         (await call('GET', '/me', { ...cookie, authorization: 'Basic dXNlcjpwdw==' })).statusCode,
       ).toBe(200);
@@ -284,10 +286,8 @@ describe.skipIf(skipWithoutDatabase)('the authentication matrix', () => {
       const refused = await del({ ...key });
       expect(refused.statusCode).toBe(403);
       expect(refused.json<{ detail: string }>().detail).toBe(SESSION_ONLY_DETAIL);
-      expect((await del({ authorization: 'Bearer revoked-key' })).statusCode).toBe(401);
-      expect(
-        (await del({ cookie: fresh, origin: ORIGIN, authorization: 'Bearer nope' })).statusCode,
-      ).toBe(401);
+      expect((await del(revokedKey)).statusCode).toBe(401);
+      expect((await del({ cookie: fresh, origin: ORIGIN, ...unknownKey })).statusCode).toBe(401);
       expect((await call('GET', '/me', { cookie: fresh })).statusCode).toBe(200);
     });
 
@@ -307,6 +307,72 @@ describe.skipIf(skipWithoutDatabase)('the authentication matrix', () => {
     });
   });
 
+  describe.each([[0], [1]])('the API key routes, signed in as user %i', (index) => {
+    const own = () => ({ cookie: cookies[index] ?? '' });
+    const withOrigin = () => ({ ...own(), origin: ORIGIN });
+    const password = () => users[index]?.password ?? '';
+    const createBody = () => ({ name: 'matrix', currentPassword: password() });
+    const target = '2f6b1c52-8f35-4c1e-9d0a-0f4c6b2f9a11';
+    const rows = [
+      ['GET', '/me/api-keys', false],
+      ['POST', '/me/api-keys', true],
+      ['DELETE', `/me/api-keys/${target}`, true],
+    ] as const;
+
+    describe.each(rows)('%s %s', (method, url, sessionOnly) => {
+      const payload = () => (method === 'POST' ? createBody() : undefined);
+      // A passing request: 200 for the list, 201 for a creation, 404 for the unknown key id.
+      const passing = method === 'GET' ? 200 : method === 'POST' ? 201 : 404;
+
+      it('answers 401 without a credential', async () => {
+        const response = await call(method, url, { origin: 'https://evil.example' }, payload());
+        expect(response.statusCode).toBe(401);
+        expect(response.headers['www-authenticate']).toBe('Bearer');
+      });
+
+      it('lets a session with the site Origin through', async () => {
+        const response = await call(method, url, withOrigin(), payload());
+        expect(response.statusCode).toBe(passing);
+      });
+
+      it('refuses a session without Origin or with a foreign one on a state change', async () => {
+        if (method === 'GET') return;
+        expect((await call(method, url, own(), payload())).statusCode).toBe(403);
+        const foreign = { ...own(), origin: 'https://evil.example' };
+        expect((await call(method, url, foreign, payload())).statusCode).toBe(403);
+      });
+
+      it(
+        sessionOnly
+          ? 'refuses a valid key with 403 and the fixed detail, also with an invalid body'
+          : 'lets a valid key through without Origin',
+        async () => {
+          const bearer = await bearerFor(db, users[index]?.id ?? '');
+          const response = await call(method, url, bearer, sessionOnly ? { bad: 1 } : undefined);
+          if (!sessionOnly) return expect(response.statusCode).toBe(200);
+          expect(response.statusCode).toBe(403);
+          expect(response.json<{ detail: string }>().detail).toBe(SESSION_ONLY_DETAIL);
+        },
+      );
+
+      it('answers 401 for a revoked or unknown key, even with a valid cookie', async () => {
+        const bad = method === 'POST' ? {} : undefined;
+        expect((await call(method, url, revokedKey, bad)).statusCode).toBe(401);
+        expect((await call(method, url, { ...withOrigin(), ...revokedKey }, bad)).statusCode).toBe(
+          401,
+        );
+        expect((await call(method, url, { ...withOrigin(), ...unknownKey }, bad)).statusCode).toBe(
+          401,
+        );
+      });
+
+      it('lets the cookie decide when Authorization has another scheme', async () => {
+        const headers = { ...withOrigin(), authorization: 'Basic dXNlcjpwdw==' };
+        expect((await call(method, url, headers, payload())).statusCode).toBe(passing);
+      });
+    });
+  });
+
   describe('the key restriction comes before validation', () => {
     it.each(['POST', 'PATCH', 'DELETE'] as const)(
       'gives a key 403 on %s /only-session with an invalid body',
@@ -323,7 +389,7 @@ describe.skipIf(skipWithoutDatabase)('the authentication matrix', () => {
     });
 
     it('gives a failed key 401, not 403', async () => {
-      const response = await call('POST', '/only-session', { authorization: 'Bearer nope' }, {});
+      const response = await call('POST', '/only-session', unknownKey, {});
       expect(response.statusCode).toBe(401);
     });
 
