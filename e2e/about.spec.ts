@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { randomBytes } from 'node:crypto';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import { adminPassword, adminUsername } from './admin.js';
 
 const WCAG = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
@@ -13,14 +13,17 @@ const runAddress = `2001:db8:${randomBytes(2).toString('hex')}::3`;
 test.use({ extraHTTPHeaders: { 'X-Forwarded-For': runAddress }, trace: 'off' });
 test.describe.configure({ mode: 'serial' });
 
+let context: BrowserContext;
 let page: Page;
 
 test.beforeAll(async ({ browser }, testInfo) => {
   const baseURL = testInfo.project.use.baseURL;
-  page = await browser.newPage({
+  // Axe needs a page made from a context of its own.
+  context = await browser.newContext({
     ...(baseURL === undefined ? {} : { baseURL }),
     extraHTTPHeaders: { 'X-Forwarded-For': runAddress },
   });
+  page = await context.newPage();
   // The page shares the session cookie with its requests.
   const response = await page.request.post('/api/v1/session', {
     data: { username: adminUsername, password: adminPassword },
@@ -29,7 +32,7 @@ test.beforeAll(async ({ browser }, testInfo) => {
 });
 
 test.afterAll(async () => {
-  await page.close();
+  await context.close();
 });
 
 test('About shows the version, the YOURLS credit and the third-party list', async () => {
