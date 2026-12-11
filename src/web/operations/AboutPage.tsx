@@ -52,8 +52,8 @@ export function AboutPage() {
 
 function ProductPanel({ about }: { about: About }) {
   return (
-    <Paper withBorder p="lg" component="section">
-      <Title order={2} size="h3" mb="xs">
+    <Paper withBorder p="lg" component="section" aria-labelledby="about-product">
+      <Title order={2} size="h3" id="about-product" mb="xs">
         {t('web.about.product')}
       </Title>
       <Box
@@ -124,8 +124,8 @@ function SiteNamePanel() {
   }
 
   return (
-    <Paper withBorder p="lg" component="section">
-      <Title order={2} size="h3" mb="xs">
+    <Paper withBorder p="lg" component="section" aria-labelledby="about-site-name">
+      <Title order={2} size="h3" id="about-site-name" mb="xs">
         {t('web.about.siteName')}
       </Title>
       {saved ? (
@@ -165,8 +165,8 @@ function SiteNamePanel() {
 
 function ThirdPartyPanel({ components }: { components: About['components'] }) {
   return (
-    <Paper withBorder p="lg" component="section">
-      <Title order={2} size="h3" mb="xs">
+    <Paper withBorder p="lg" component="section" aria-labelledby="about-third-party">
+      <Title order={2} size="h3" id="about-third-party" mb="xs">
         {t('web.about.thirdParty')}
       </Title>
       {components.length === 0 ? (
@@ -181,7 +181,7 @@ function ThirdPartyPanel({ components }: { components: About['components'] }) {
           <Box
             role="region"
             tabIndex={0}
-            aria-label={t('web.about.thirdParty')}
+            aria-label={t('web.about.thirdPartyScroll')}
             mah={260}
             style={{ overflow: 'auto' }}
           >

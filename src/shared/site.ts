@@ -19,7 +19,10 @@ export const siteNameSchema = z
   .string()
   .trim()
   .min(1, t('site.nameInvalid'))
-  .max(64, t('site.nameInvalid'));
+  .max(64, t('site.nameInvalid'))
+  // No control or format characters (bidi overrides, zero-width): the name is shown on the public
+  // sign-in page. U+2028 and U+2029 separate lines and are refused too.
+  .refine((name) => !/[\p{Cc}\p{Cf}\u2028\u2029]/u.test(name), t('site.nameInvalid'));
 
 /** Whether first-run setup is still open, from `GET /setup`. */
 export const setupStatusSchema = z.object({ required: z.boolean() }).meta({ id: 'SetupStatus' });
@@ -63,7 +66,7 @@ export type Component = z.infer<typeof componentSchema>;
 export const aboutSchema = z
   .object({
     version: z.string(),
-    yourls: z.object({ name: z.string(), url: z.string(), licence: z.string() }),
+    yourls: z.object({ name: z.string(), url: httpUrlSchema, licence: z.string() }),
     components: z.array(componentSchema),
   })
   .meta({ id: 'About' });

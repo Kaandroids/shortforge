@@ -16,10 +16,19 @@ interface Child {
 }
 
 function start(env: Record<string, string>): Child {
-  const child = spawn(process.execPath, ['--import', 'tsx', 'src/server/test/serve-fixture.ts'], {
-    env,
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
+  // With `FORBID_OUTBOUND` set, every outbound HTTP call of the child is reported on stderr.
+  const preload =
+    env['FORBID_OUTBOUND'] === undefined ? [] : ['./src/server/test/forbid-outbound.ts'];
+  const child = spawn(
+    process.execPath,
+    [
+      '--import',
+      'tsx',
+      ...preload.flatMap((file) => ['--import', file]),
+      'src/server/test/serve-fixture.ts',
+    ],
+    { env, stdio: ['ignore', 'pipe', 'pipe'] },
+  );
   let out = '';
   let err = '';
   child.stdout.on('data', (chunk: Buffer) => (out += chunk.toString()));
@@ -84,6 +93,15 @@ describe.skipIf(skipWithoutDatabase)('shortforge serve, started and stopped', ()
     expect(exit.code).toBe(0);
     expect(exit.after).toBeLessThan(8000);
     expect(child.stdout()).toContain('shutting down');
+  }, 30_000);
+
+  it('makes no outbound call during the real startup and while serving', async () => {
+    const child = start({ ...baseEnv, FORBID_OUTBOUND: '1' });
+    const port = await listening(child);
+    expect((await fetch(`http://127.0.0.1:${port}/healthz`)).status).toBe(200);
+    child.process.kill('SIGTERM');
+    expect((await child.exited).code).toBe(0);
+    expect(child.stderr()).not.toContain('OUTBOUND');
   }, 30_000);
 
   it('stops on SIGINT too', async () => {

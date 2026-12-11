@@ -56,6 +56,9 @@ describe.skipIf(skipWithoutDatabase)('GET /about and PATCH /site against Postgre
   });
   afterEach(() => {
     vi.restoreAllMocks();
+    const text = JSON.stringify(log.lines);
+    expect(text).not.toContain(probePassword);
+    expect(text).not.toContain('$argon2id$');
   });
 
   async function appWith(thirdParty: string | undefined): Promise<FastifyInstance> {
@@ -190,6 +193,10 @@ describe.skipIf(skipWithoutDatabase)('GET /about and PATCH /site against Postgre
       ['not a string', { siteName: 5 }],
       ['missing', {}],
       ['an unknown field', { siteName: 'ok', other: 1 }],
+      ['a bidi override', { siteName: 'a\u202Eb' }],
+      ['a zero-width space', { siteName: 'a\u200Bb' }],
+      ['a control character', { siteName: 'a\u0007b' }],
+      ['a line separator', { siteName: 'a\u2028b' }],
     ])('answers 400 for %s and keeps the name', async (_label, payload) => {
       const app = await appWith(undefined);
       const { headers } = await signedIn(app);

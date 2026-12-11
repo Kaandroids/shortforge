@@ -35,7 +35,7 @@ describe('the About screen', () => {
       'YOURLS is published under the MIT licence',
     );
     expect(screen.getByText(/never checks for updates/)).toBeTruthy();
-    const list = screen.getByRole('region', { name: 'Third-party software' });
+    const list = screen.getByRole('region', { name: 'Third-party packages' });
     expect(within(list).getByRole('link', { name: 'zod' }).getAttribute('href')).toBe(
       'https://zod.dev',
     );
@@ -65,7 +65,7 @@ describe('the About screen', () => {
     });
     const user = userEvent.setup();
     renderWithProviders(<AppRoutes />, '/about');
-    const field = await screen.findByLabelText<HTMLInputElement>(/^Site name/);
+    const field = await screen.findByRole<HTMLInputElement>('textbox', { name: /^Site name/ });
     expect(field.value).toBe('My links');
     await user.clear(field);
     await user.type(field, 'Our links ');
@@ -83,7 +83,7 @@ describe('the About screen', () => {
     const calls = mockApi(signedIn);
     const user = userEvent.setup();
     renderWithProviders(<AppRoutes />, '/about');
-    await user.clear(await screen.findByLabelText(/^Site name/));
+    await user.clear(await screen.findByRole('textbox', { name: /^Site name/ }));
     await user.click(screen.getByRole('button', { name: 'Save' }));
     expect(await screen.findByText('Use 1 to 64 characters')).toBeTruthy();
     expect(calls.some((call) => call.method === 'PATCH')).toBe(false);
@@ -98,7 +98,7 @@ describe('the About screen', () => {
     });
     const user = userEvent.setup();
     renderWithProviders(<AppRoutes />, '/about');
-    const field = await screen.findByLabelText(/^Site name/);
+    const field = await screen.findByRole('textbox', { name: /^Site name/ });
     await user.type(field, 'x');
     await user.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => {

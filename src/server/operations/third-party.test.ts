@@ -34,11 +34,11 @@ const pnpmOutput = {
       homepage: 'https://orm.drizzle.team',
     },
   ],
-  'MIT OR CC0-1.0': [
+  '(MIT OR CC0-1.0)': [
     {
       name: 'fast-uri',
       versions: ['4.2.4', '3.1.9'],
-      license: 'MIT OR CC0-1.0',
+      license: '(MIT OR CC0-1.0)',
       homepage: 'https://github.com/fastify/fast-uri',
     },
   ],

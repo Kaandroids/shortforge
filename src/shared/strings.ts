@@ -176,6 +176,7 @@ export const catalogue = {
   'web.about.saved': 'The site name was saved.',
   'web.about.thirdParty': 'Third-party software',
   'web.about.thirdPartyHint': 'Shortforge includes these packages. Each is used under its licence.',
+  'web.about.thirdPartyScroll': 'Third-party packages',
   'web.about.thirdPartyEmpty': 'No third-party list in this build.',
   'web.about.colName': 'Name',
   'web.about.colVersion': 'Version',

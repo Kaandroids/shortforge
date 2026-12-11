@@ -221,6 +221,21 @@ describe.skipIf(skipWithoutDatabase)('first-run setup against PostgreSQL', () =>
       expect(log.lines.filter((line) => line['event'] === 'setup.failed')).toHaveLength(5);
     });
 
+    it.each([
+      ['a bidi override', 'a\u202Eb'],
+      ['a zero-width space', 'a\u200Bb'],
+      ['a control character', 'a\u0007b'],
+      ['a line separator', 'a\u2028b'],
+    ])('answers 400 for a site name with %s', async (_label, siteName) => {
+      const token = await makeToken();
+      const app = await appFor();
+      const response = await post(app, body(token, { siteName }));
+      expect(response.statusCode).toBe(400);
+      expect(problemSchema.parse(response.json()).errors?.map((error) => error.field)).toEqual([
+        'body.siteName',
+      ]);
+    });
+
     it('answers 400 with the field list, and a failed attempt keeps the token usable', async () => {
       const token = await makeToken();
       const app = await appFor();
