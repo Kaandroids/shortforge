@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import fastifyStatic from '@fastify/static';
 import Fastify, { type FastifyInstance } from 'fastify';
-import type { DatabaseCheck } from './database.js';
+import type { DatabaseCheck } from './operations/index.js';
 
 // A missing file with one of these extensions is a 404, not the app shell.
 const staticFile = /\.(js|css|map|png|jpg|svg|ico|webp|woff2?|txt|json)$/i;

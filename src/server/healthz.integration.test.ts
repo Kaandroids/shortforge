@@ -1,7 +1,6 @@
 import { afterAll, describe, expect, it } from 'vitest';
 import { buildApp } from './app.js';
-import { createDatabase } from './database.js';
-import { readVersion } from './operations/index.js';
+import { createDatabase, readVersion } from './operations/index.js';
 
 const databaseUrl = process.env['DATABASE_URL'];
 const inCi = process.env['CI'] === 'true';

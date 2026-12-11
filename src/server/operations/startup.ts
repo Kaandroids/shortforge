@@ -1,0 +1,147 @@
+import { constants } from 'node:os';
+import type { FastifyInstance } from 'fastify';
+import { t } from '../../shared/strings.js';
+import { initConfig, type Config } from './config.js';
+import { createDatabase, type Database } from './database.js';
+import { createLogger, setLogger, type Logger } from './logger.js';
+import { readVersion } from './version.js';
+
+/** The startup steps in their fixed order. Later milestones fill in the placeholders. */
+export const startupOrder = [
+  'config',
+  'database',
+  'settings',
+  'setupToken',
+  'listen',
+  'scheduler',
+] as const;
+export type StartupStepName = (typeof startupOrder)[number];
+export type StartupSteps = Record<StartupStepName, (signal: AbortSignal) => Promise<void>>;
+
+/** Thrown by `runStartup` when a signal arrived before the next step. */
+export class StartupAborted extends Error {
+  constructor() {
+    super('startup aborted');
+    this.name = 'StartupAborted';
+  }
+}
+
+/** Thrown when a step has already told the operator what is wrong. */
+class StartupReported extends Error {}
+
+/** Runs each step once, in `startupOrder`; stops before the next step once `signal` is aborted. */
+export async function runStartup(steps: StartupSteps, signal: AbortSignal): Promise<void> {
+  for (const name of startupOrder) {
+    if (signal.aborted) throw new StartupAborted();
+    await steps[name](signal);
+  }
+}
+
+export interface ServeOptions {
+  /** Default 3000, which the Compose files and the image health check rely on. */
+  port?: number;
+  createApp(deps: {
+    config: Config;
+    logger: Logger;
+    database: Database;
+    version: string;
+  }): Promise<FastifyInstance>;
+}
+
+const shutdownTimeoutMs = 8000;
+const localHosts = new Set(['localhost', '127.0.0.1', '[::1]']);
+
+/** Resolves with the process exit code once the server has stopped or startup has failed. */
+export async function serve(options: ServeOptions): Promise<number> {
+  const controller = new AbortController();
+  let signalName: NodeJS.Signals | undefined;
+  let listenStarted = false;
+  let config: Config | undefined;
+  let logger: Logger | undefined;
+  let database: Database | undefined;
+  let app: FastifyInstance | undefined;
+
+  // The handlers come first: a signal during startup must stop it.
+  const onSignal = (name: NodeJS.Signals): void => {
+    if (signalName !== undefined) return;
+    signalName = name;
+    controller.abort();
+    const code = listenStarted ? 1 : 128 + constants.signals[name];
+    setTimeout(() => process.exit(code), shutdownTimeoutMs).unref();
+  };
+  process.on('SIGTERM', onSignal);
+  process.on('SIGINT', onSignal);
+
+  const steps: StartupSteps = {
+    config: () => {
+      const result = initConfig(process.env);
+      if (!result.ok) {
+        process.stderr.write(`${result.message}\n`);
+        throw new StartupReported();
+      }
+      config = result.config;
+      logger = createLogger(config.logLevel);
+      setLogger(logger);
+      const host = new URL(config.publicUrl);
+      if (host.protocol === 'http:' && !localHosts.has(host.hostname)) {
+        logger.warn(t('startup.httpPublicUrl'));
+      }
+      return Promise.resolve();
+    },
+    database: () => {
+      // Connection retry and migrations come with the database issue.
+      database = createDatabase(config?.databaseUrl);
+      return Promise.resolve();
+    },
+    settings: () => Promise.resolve(),
+    setupToken: () => Promise.resolve(),
+    listen: async () => {
+      if (config === undefined || logger === undefined || database === undefined) {
+        throw new Error('startup steps ran out of order');
+      }
+      listenStarted = true;
+      app = await options.createApp({ config, logger, database, version: readVersion() });
+      await app.listen({ port: options.port ?? 3000, host: '0.0.0.0' });
+    },
+    scheduler: () => Promise.resolve(),
+  };
+
+  try {
+    try {
+      await runStartup(steps, controller.signal);
+    } catch (err) {
+      if (!(err instanceof StartupAborted)) {
+        if (!(err instanceof StartupReported)) {
+          const code = err instanceof Error && 'code' in err ? err.code : undefined;
+          const fields = { errorClass: err instanceof Error ? err.name : 'unknown', code };
+          if (logger) logger.fatal(fields, t('startup.failed'));
+          else process.stderr.write(`${t('startup.failed')}\n`);
+        }
+        await app?.close().catch(() => undefined);
+        await database?.close().catch(() => undefined);
+        return 1;
+      }
+    }
+
+    if (signalName === undefined) {
+      await new Promise<void>((resolve) => {
+        controller.signal.addEventListener('abort', () => resolve(), { once: true });
+      });
+    }
+
+    if (!listenStarted || app === undefined) {
+      logger?.info(t('startup.stoppedBySignal'));
+      await database?.close().catch(() => undefined);
+      return 128 + constants.signals[signalName ?? 'SIGTERM'];
+    }
+
+    logger?.info(t('startup.shuttingDown'));
+    // The scheduler stops here once it exists.
+    await app.close();
+    await database?.close();
+    return 0;
+  } finally {
+    process.off('SIGTERM', onSignal);
+    process.off('SIGINT', onSignal);
+  }
+}
