@@ -9,6 +9,9 @@ export type DatabaseCheck = (timeoutMs?: number) => Promise<void>;
 
 export type Db = NodePgDatabase;
 
+/** The transaction object that `db.transaction` hands to its callback. */
+export type DbTransaction = Parameters<Parameters<Db['transaction']>[0]>[0];
+
 export interface Database {
   pool: pg.Pool;
   db: Db;

@@ -6,6 +6,7 @@ export {
   hasUsers,
   OPERATOR,
   resetPassword,
+  usernamesById,
   type UserRef,
 } from './users.js';
 export { createAccounts, type Accounts, type AccountsDeps } from './feature.js';

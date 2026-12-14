@@ -7,7 +7,7 @@ import {
   registerAdminStatic,
   registerRootRedirect,
   shellFallback,
-} from './admin-static.js';
+} from './links/index.js';
 import {
   createFrameworkErrors,
   registerOperationsHttp,
