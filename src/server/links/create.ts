@@ -73,23 +73,31 @@ function refuse(refusal: Refusal): never {
   throw new LinkRefusal(refusal.code, refusal.message);
 }
 
-/** An address in the form the URL parser writes it, so that two spellings compare equal. */
+/**
+ * An address in the form the URL parser writes it, so that two spellings compare equal; an
+ * IPv4-mapped IPv6 address (dotted or hexadecimal) is the IPv4 address it carries.
+ */
 function canonicalAddress(address: string): string {
-  if (isIP(address) === 6) {
-    try {
-      return new URL(`http://[${address}]/`).hostname.slice(1, -1);
-    } catch {
-      return address.toLowerCase();
-    }
+  if (isIP(address) !== 6) return address;
+  let host: string;
+  try {
+    host = new URL(`http://[${address}]/`).hostname.slice(1, -1);
+  } catch {
+    return address.toLowerCase();
   }
-  return address;
+  const mapped = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(host);
+  if (mapped === null) return host;
+  const high = Number.parseInt(mapped[1] ?? '', 16);
+  const low = Number.parseInt(mapped[2] ?? '', 16);
+  return `${high >> 8}.${high & 255}.${low >> 8}.${low & 255}`;
 }
 
 async function refuseOwnAddress(host: string, own: CreateDeps['ownAddresses']): Promise<void> {
   const literal = host.startsWith('[') ? host.slice(1, -1) : host;
   if (isIP(literal) === 0) return;
   const addresses = await own();
-  if (addresses.some((address) => canonicalAddress(address) === literal)) {
+  const wanted = canonicalAddress(literal);
+  if (addresses.some((address) => canonicalAddress(address) === wanted)) {
     throw new LinkRefusal('short_url_loop', 'links.shortUrlLoop');
   }
 }

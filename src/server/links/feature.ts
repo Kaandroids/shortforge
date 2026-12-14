@@ -9,6 +9,7 @@ import {
   type TitleFetcher,
 } from './create.js';
 import { randomKeyword } from './keywords.js';
+import { createOwnAddresses } from './own-host.js';
 
 export interface LinksDeps {
   db: Db;
@@ -18,7 +19,7 @@ export interface LinksDeps {
   fetchTitle?: TitleFetcher;
   /** Test seam: default `randomKeyword` of keywords.ts. */
   randomKeyword?: (length: number) => string;
-  /** Test seam: default none; the addresses of the site's own host. */
+  /** Test seam: default the resolved addresses of the host of PUBLIC_URL (own-host.ts). */
   ownAddresses?: () => Promise<readonly string[]>;
 }
 
@@ -34,7 +35,7 @@ export function createLinks(deps: LinksDeps): Links {
     config: deps.config,
     fetchTitle: deps.fetchTitle ?? (() => Promise.resolve(null)),
     randomKeyword: deps.randomKeyword ?? randomKeyword,
-    ownAddresses: deps.ownAddresses ?? (() => Promise.resolve([])),
+    ownAddresses: deps.ownAddresses ?? createOwnAddresses(deps.config.publicUrl),
   };
   return {
     feature: {

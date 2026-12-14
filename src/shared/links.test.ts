@@ -59,9 +59,16 @@ describe('checkUrl', () => {
     ['a tab', 'https://example.com/a\tb'],
     ['a newline', 'https://example.com/a\nb'],
     ['a backslash', 'https://example.com\\@evil.test/'],
-    ['a right-to-left override', 'https://example.com/‮abc'],
-    ['an isolate', 'https://example.com/⁦abc'],
-    ['an arabic letter mark', 'https://example.com/؜'],
+    ['a right-to-left override', 'https://example.com/\u202eabc'],
+    ['an isolate', 'https://example.com/\u2066abc'],
+    ['an arabic letter mark', 'https://example.com/\u061c'],
+    ['a zero-width space', 'https://example.com/a\u200bb'],
+    ['a zero-width joiner', 'https://example.com/a\u200db'],
+    ['a soft hyphen', 'https://exam\u00adple.com/'],
+    ['a word joiner', 'https://example.com/a\u2060b'],
+    ['a byte-order mark', 'https://example.com/a\ufeffb'],
+    ['a left-to-right mark', 'https://example.com/a\u200eb'],
+    ['an embedding', 'https://example.com/a\u202ab'],
     ['a delete character', 'https://example.com/\u007f'],
     ['an empty authority', 'https:///path'],
     ['an empty authority and a query', 'https://?a=1'],
@@ -101,7 +108,8 @@ describe('checkUrl', () => {
     }
     expect(code('https://other.sho.rt/x')).toBeUndefined();
     expect(code('https://sho.rt.example/x')).toBeUndefined();
-    expect(code('https://sho.rt../x')).toBeUndefined();
+    expect(code('https://sho.rt../x')).toBe('short_url_loop');
+    expect(code('https://sho.rt.../x')).toBe('short_url_loop');
   });
 
   it('compares a site on a port or an IPv6 address by host name', () => {
@@ -185,7 +193,7 @@ describe('cleanTitle', () => {
 
   it('turns control characters into spaces and removes format characters', () => {
     expect(cleanTitle('a\u0000b\u0007c')).toBe('a b c');
-    expect(cleanTitle('a​b‮c⁦d﻿e')).toBe('abcde');
+    expect(cleanTitle('a\u200bb\u202ec\u2066d\ufeffe')).toBe('abcde');
   });
 
   it('keeps 0 and does not decode character references', () => {

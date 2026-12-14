@@ -46,10 +46,10 @@ export type UrlCheck = { ok: true; url: string; normalized: string; host: string
 
 const schemePattern = /^[A-Za-z][A-Za-z0-9+.-]*:/;
 const httpPattern = /^https?:\/\//i;
-// Whitespace, control characters, a backslash and the bidirectional controls U+061C, U+200E,
-// U+200F, U+202A to U+202E and U+2066 to U+2069: the parser would change them silently, or a
-// reader would see something other than the stored text.
-const unsafeUrlCharacter = /[\s\p{Cc}\\؜‎‏‪-‮⁦-⁩]/u;
+// Whitespace, control characters (\p{Cc}), format characters (\p{Cf}: bidirectional controls,
+// zero-width characters, soft hyphen, byte-order mark) and a backslash: the parser would change
+// them silently, or a reader would see something other than the stored text.
+const unsafeUrlCharacter = /[\s\p{Cc}\p{Cf}\\]/u;
 
 function codePointCount(text: string): number {
   let count = 0;
@@ -132,10 +132,15 @@ export function checkUrlForm(raw: string): UrlCheck {
  */
 export function checkUrl(raw: string, publicUrl: string): UrlCheck {
   const checked = checkUrlForm(raw);
-  if (checked.ok && checked.host === ownHost(publicUrl)) {
+  if (checked.ok && withoutDots(checked.host) === withoutDots(ownHost(publicUrl))) {
     return refuse('short_url_loop', 'links.shortUrlLoop');
   }
   return checked;
+}
+
+/** A host name without any trailing dots, for the comparison with the site's own host. */
+function withoutDots(host: string): string {
+  return host.replace(/\.+$/, '');
 }
 
 /** The host name of `PUBLIC_URL` as the parser writes it, without a trailing dot. */

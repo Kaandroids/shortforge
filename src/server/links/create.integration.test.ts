@@ -172,6 +172,18 @@ describe.skipIf(skipWithoutDatabase)('createLink against PostgreSQL', () => {
       expect(await count()).toBe(2);
     });
 
+    it('compares IPv4-mapped IPv6 literals as IPv4 on both sides', async () => {
+      const v4 = build({}, { ownAddresses: () => Promise.resolve(['203.0.113.7']) });
+      for (const url of ['http://[::ffff:203.0.113.7]/x', 'http://[::ffff:cb00:7107]/x']) {
+        expect(await refusalOf(v4.links, { url })).toMatchObject({ code: 'short_url_loop' });
+      }
+      const mapped = build({}, { ownAddresses: () => Promise.resolve(['::ffff:203.0.113.7']) });
+      for (const url of ['http://203.0.113.7/x', 'http://[::ffff:cb00:7107]/x']) {
+        expect(await refusalOf(mapped.links, { url })).toMatchObject({ code: 'short_url_loop' });
+      }
+      expect(await count()).toBe(0);
+    });
+
     it('stores the URL trimmed and otherwise as given, and the keyword as given', async () => {
       const { links } = build();
       const { link } = await links.createLink(
