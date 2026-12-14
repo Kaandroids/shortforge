@@ -46,10 +46,11 @@ function metaCharset(bytes: Uint8Array): string | undefined {
     const close = lower.indexOf('>', open);
     const tag = close < 0 ? head.slice(open) : head.slice(open, close);
     const lowerTag = tag.toLowerCase();
-    const at = lowerTag.indexOf('charset');
-    if (at >= 0) {
+    let at = lowerTag.indexOf('charset');
+    while (at >= 0) {
       const value = charsetValue(tag, at + 'charset'.length);
       if (value !== undefined) return value;
+      at = lowerTag.indexOf('charset', at + 1);
     }
     if (close < 0) return undefined;
     from = close;

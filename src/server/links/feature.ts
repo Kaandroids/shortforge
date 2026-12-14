@@ -27,15 +27,18 @@ export interface LinksDeps {
 export interface Links {
   feature: ApiFeature;
   createLink(input: CreateLinkInput, context: CreateLinkContext): Promise<CreateLinkResult>;
+  /** The guarded fetcher built here (or the injected one), for the title preview of a later milestone. */
+  fetchTitle: TitleFetcher;
 }
 
 /** Builds the links part of the application: the bound functions and the feature with its routes. */
 export function createLinks(deps: LinksDeps): Links {
   const ownAddresses = deps.ownAddresses ?? createOwnAddresses(deps.config.publicUrl);
+  const fetchTitle = deps.fetchTitle ?? createTitleFetcher({ ownAddresses });
   const bound: CreateDeps = {
     db: deps.db,
     config: deps.config,
-    fetchTitle: deps.fetchTitle ?? createTitleFetcher({ ownAddresses }),
+    fetchTitle,
     randomKeyword: deps.randomKeyword ?? randomKeyword,
     ownAddresses,
   };
@@ -46,5 +49,6 @@ export function createLinks(deps: LinksDeps): Links {
       routes: () => Promise.resolve(),
     },
     createLink: (input, context) => createLink(bound, input, context),
+    fetchTitle,
   };
 }

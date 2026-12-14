@@ -50,6 +50,12 @@ describe('detectCharset', () => {
     ).toBe('utf-8');
   });
 
+  it('looks at every charset in a meta element until one has a value', () => {
+    expect(
+      detectCharset(html('<meta name="charset-x" content="a" charset=iso-8859-2>'), 'text/html'),
+    ).toBe('iso-8859-2');
+  });
+
   it('falls back to UTF-8 for an unknown label or none', () => {
     expect(detectCharset(html('<meta charset="no-such-charset">'), 'text/html')).toBe('utf-8');
     expect(detectCharset(html(''), 'text/html; charset=bogus')).toBe('utf-8');

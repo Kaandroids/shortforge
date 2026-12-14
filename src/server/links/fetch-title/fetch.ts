@@ -12,8 +12,8 @@ export interface TitleFetcherOptions {
   resolve?: ResolveHost;
   /** Test seam: default the address policy of addresses.ts. */
   isPublicAddress?: (address: string) => boolean;
-  /** The addresses of the site itself, which are never fetched. Default: none known. */
-  ownAddresses?: () => Promise<readonly string[]>;
+  /** The addresses of the site itself, which are never fetched. */
+  ownAddresses: () => Promise<readonly string[]>;
   /** Test seam: the ports that may be fetched, so that a local server can play a site. Default 80 and 443. */
   ports?: readonly number[];
   timeoutMs?: number;
@@ -110,6 +110,7 @@ function request(
         lookup: pinned(address),
         ...(secure && isIP(host) === 0 ? { servername: host } : {}),
         maxHeaderSize: 16 * 1024,
+        rejectUnauthorized: true,
         signal,
       },
       (res) => {
@@ -174,10 +175,10 @@ function request(
  * checked address, every redirect starts over, and one deadline covers everything. It never
  * throws; any refusal or failure answers `null`.
  */
-export function createTitleFetcher(options: TitleFetcherOptions = {}): TitleFetcher {
+export function createTitleFetcher(options: TitleFetcherOptions): TitleFetcher {
   const resolve = options.resolve ?? resolveHost;
   const isPublic = options.isPublicAddress ?? isPublicAddress;
-  const own = options.ownAddresses ?? (() => Promise.resolve([]));
+  const own = options.ownAddresses;
   const ports = options.ports ?? [80, 443];
   const timeoutMs = options.timeoutMs ?? 3000;
   const maxBytes = options.maxBytes ?? 262_144;

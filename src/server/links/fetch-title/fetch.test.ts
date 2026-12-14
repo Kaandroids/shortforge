@@ -1,4 +1,6 @@
+import { readFileSync } from 'node:fs';
 import http from 'node:http';
+import https from 'node:https';
 import net from 'node:net';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setLogger } from '../../operations/index.js';
@@ -80,14 +82,21 @@ function table(records: Record<string, string[]>) {
   return { resolve, asked };
 }
 
-function fetcher(site: Site, extra: TitleFetcherOptions = {}) {
+function fetcher(site: Site, extra: Partial<TitleFetcherOptions> = {}) {
   const { resolve } = table({ 'site.test': ['127.0.0.1'], 'other.test': ['127.0.0.1'] });
-  return createTitleFetcher({
+  return create({
     resolve,
     isPublicAddress: testPolicy,
     ports: [site.port],
     ...extra,
   });
+}
+
+/** The fetcher with no own addresses unless a test gives some. */
+function create(
+  options: Omit<TitleFetcherOptions, 'ownAddresses'> & Partial<TitleFetcherOptions> = {},
+) {
+  return createTitleFetcher({ ownAddresses: () => Promise.resolve([]), ...options });
 }
 
 afterEach(async () => {
@@ -235,7 +244,7 @@ describe('the size limit', () => {
     const port = (raw.address() as net.AddressInfo).port;
     try {
       const { resolve } = table({ 'site.test': ['127.0.0.1'] });
-      const fetch = createTitleFetcher({
+      const fetch = create({
         resolve,
         isPublicAddress: testPolicy,
         ports: [port],
@@ -246,6 +255,39 @@ describe('the size limit', () => {
     } finally {
       raw.close();
       for (const socket of rawSockets) socket.destroy();
+    }
+  });
+});
+
+describe('a close-delimited body', () => {
+  it('is cut at 256 KB with the title before the cut found, and the socket is closed', async () => {
+    const sockets = new Set<net.Socket>();
+    const raw = net.createServer((socket) => {
+      sockets.add(socket);
+      socket.on('error', () => undefined);
+      socket.once('data', () => {
+        socket.write('HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nConnection: close\r\n\r\n');
+        socket.write('<title>Unbounded</title>');
+        const timer = setInterval(() => socket.write(Buffer.alloc(64 * 1024, 0x20)), 2);
+        socket.on('close', () => {
+          clearInterval(timer);
+          closed = true;
+        });
+      });
+    });
+    let closed = false;
+    await new Promise<void>((resolve) => raw.listen(0, '127.0.0.1', resolve));
+    const port = (raw.address() as net.AddressInfo).port;
+    try {
+      const { resolve } = table({ 'site.test': ['127.0.0.1'] });
+      const fetch = create({ resolve, isPublicAddress: testPolicy, ports: [port] });
+      expect(await fetch(`http://site.test:${port}/`)).toBe('Unbounded');
+      await vi.waitFor(() => {
+        expect(closed).toBe(true);
+      });
+    } finally {
+      raw.close();
+      for (const socket of sockets) socket.destroy();
     }
   });
 });
@@ -273,7 +315,7 @@ describe('the deadline', () => {
   it('also covers the resolver: a resolver that never answers ends with the deadline', async () => {
     const site = await serve(page('x'));
     const started = performance.now();
-    const title = await createTitleFetcher({
+    const title = await create({
       resolve: () => new Promise<string[]>(() => undefined),
       isPublicAddress: testPolicy,
       ports: [site.port],
@@ -305,7 +347,7 @@ describe('redirects', () => {
       else page('Relative')(req, res);
     });
     const { resolve, asked } = table({ 'site.test': ['127.0.0.1'], 'other.test': ['127.0.0.1'] });
-    const fetch = createTitleFetcher({
+    const fetch = create({
       resolve,
       isPublicAddress: testPolicy,
       ports: [first.port, target.port],
@@ -335,7 +377,7 @@ describe('redirects', () => {
     const target = await serve(page('Secret'));
     const first = await serve(redirect(`http://internal.test:${target.port}/`));
     const { resolve, asked } = table({ 'site.test': ['127.0.0.1'], 'internal.test': ['10.0.0.1'] });
-    const fetch = createTitleFetcher({
+    const fetch = create({
       resolve,
       isPublicAddress: testPolicy,
       ports: [first.port, target.port],
@@ -348,7 +390,7 @@ describe('redirects', () => {
   it('does not request a redirect to an IP literal that is not public', async () => {
     const first = await serve(redirect('http://169.254.169.254/latest/meta-data/'));
     const { resolve } = table({ 'site.test': ['127.0.0.1'] });
-    const fetch = createTitleFetcher({
+    const fetch = create({
       resolve,
       isPublicAddress: testPolicy,
       ports: [first.port, 80],
@@ -361,7 +403,7 @@ describe('redirects', () => {
     const port = await serve(redirect('http://other.test:8080/'));
     const portFetch = fetcher(port);
     const { resolve, asked } = table({ 'site.test': ['127.0.0.1'], 'other.test': ['127.0.0.1'] });
-    const fetch = createTitleFetcher({ resolve, isPublicAddress: testPolicy, ports: [port.port] });
+    const fetch = create({ resolve, isPublicAddress: testPolicy, ports: [port.port] });
     expect(await fetch(`http://site.test:${port.port}/`)).toBeNull();
     expect(asked).toEqual(['site.test']);
     expect(await portFetch(`http://site.test:${port.port}/`)).toBeNull();
@@ -400,7 +442,7 @@ describe('the address check', () => {
   it('refuses a host with one public and one non-public record, and connects to nothing', async () => {
     const site = await serve(page('Mixed'));
     const { resolve } = table({ 'site.test': ['127.0.0.1', '10.0.0.1'] });
-    const fetch = createTitleFetcher({ resolve, isPublicAddress: testPolicy, ports: [site.port] });
+    const fetch = create({ resolve, isPublicAddress: testPolicy, ports: [site.port] });
     expect(await fetch(`http://site.test:${site.port}/`)).toBeNull();
     expect(site.hits).toHaveLength(0);
   });
@@ -409,11 +451,9 @@ describe('the address check', () => {
     const site = await serve(page('None'));
     const none = table({});
     expect(
-      await createTitleFetcher({ resolve: none.resolve, ports: [site.port] })(
-        `http://site.test:${site.port}/`,
-      ),
+      await create({ resolve: none.resolve, ports: [site.port] })(`http://site.test:${site.port}/`),
     ).toBeNull();
-    const failing = createTitleFetcher({
+    const failing = create({
       resolve: () => Promise.reject(new Error('down')),
       ports: [site.port],
     });
@@ -435,7 +475,7 @@ describe('the address check', () => {
 
   it('refuses ports other than 80 and 443 before resolving', async () => {
     const { resolve } = table({ 'site.test': ['8.8.8.8'] });
-    const fetch = createTitleFetcher({ resolve });
+    const fetch = create({ resolve });
     for (const url of [
       'http://site.test:8080/',
       'https://site.test:8443/',
@@ -450,30 +490,30 @@ describe('the address check', () => {
   });
 
   it('refuses a malformed URL without throwing', async () => {
-    const fetch = createTitleFetcher({ resolve: () => Promise.resolve([]) });
+    const fetch = create({ resolve: () => Promise.resolve([]) });
     expect(await fetch('not a url')).toBeNull();
     expect(await fetch('')).toBeNull();
   });
 
-  it('with the real policy refuses a server on 127.0.0.1, by literal and by name', async () => {
+  it('with the real policy refuses a server on 127.0.0.1, by literal and by name (the port is opened for the test)', async () => {
     const site = await serve(page('Local'));
-    const production = createTitleFetcher({ ports: [site.port] });
+    const production = create({ ports: [site.port] });
     expect(await production(`http://127.0.0.1:${site.port}/`)).toBeNull();
     expect(await production(`http://[::ffff:127.0.0.1]:${site.port}/`)).toBeNull();
-    const named = createTitleFetcher({
+    const named = create({
       ports: [site.port],
       resolve: () => Promise.resolve(['127.0.0.1']),
     });
     expect(await named(`http://site.test:${site.port}/`)).toBeNull();
     // With no options at all the port alone refuses it.
-    expect(await createTitleFetcher()(`http://127.0.0.1:${site.port}/`)).toBeNull();
+    expect(await create()(`http://127.0.0.1:${site.port}/`)).toBeNull();
     expect(site.hits).toHaveLength(0);
   });
 
   it('reads an IPv4 literal host without resolving it', async () => {
     const site = await serve(page('Literal'));
     const { resolve } = table({});
-    const fetch = createTitleFetcher({ resolve, isPublicAddress: testPolicy, ports: [site.port] });
+    const fetch = create({ resolve, isPublicAddress: testPolicy, ports: [site.port] });
     expect(await fetch(`http://127.0.0.1:${site.port}/`)).toBe('Literal');
     expect(resolve).not.toHaveBeenCalled();
   });
@@ -486,7 +526,7 @@ describe('the address check', () => {
       return; // no IPv6 loopback on this machine
     }
     const { resolve } = table({});
-    const fetch = createTitleFetcher({ resolve, isPublicAddress: testPolicy, ports: [site.port] });
+    const fetch = create({ resolve, isPublicAddress: testPolicy, ports: [site.port] });
     expect(await fetch(`http://[::1]:${site.port}/`)).toBe('Six');
     expect(resolve).not.toHaveBeenCalled();
   });
@@ -498,7 +538,7 @@ describe('pinning', () => {
     // The name has no real address: only the pinned lookup can reach the server.
     const answers = [['127.0.0.1'], ['203.0.113.50'], ['10.0.0.1']];
     const resolve = vi.fn(() => Promise.resolve(answers.shift() ?? []));
-    const fetch = createTitleFetcher({ resolve, isPublicAddress: testPolicy, ports: [site.port] });
+    const fetch = create({ resolve, isPublicAddress: testPolicy, ports: [site.port] });
     expect(await fetch(`http://rebind.invalid:${site.port}/`)).toBe('Pinned');
     expect(resolve).toHaveBeenCalledTimes(1);
     expect(site.hits).toHaveLength(1);
@@ -507,7 +547,7 @@ describe('pinning', () => {
   it('connects to the first of several checked addresses', async () => {
     const site = await serve(page('First'));
     const resolve = () => Promise.resolve(['127.0.0.1', '8.8.8.8']);
-    const fetch = createTitleFetcher({ resolve, isPublicAddress: testPolicy, ports: [site.port] });
+    const fetch = create({ resolve, isPublicAddress: testPolicy, ports: [site.port] });
     expect(await fetch(`http://multi.invalid:${site.port}/`)).toBe('First');
   });
 });
@@ -537,7 +577,7 @@ describe('no proxy', () => {
 describe('fetches in flight', () => {
   it('lets 8 run, answers the ninth at once, and ends them with the deadline', async () => {
     const site = await serve(() => undefined);
-    const fetch = fetcher(site, { timeoutMs: 600 });
+    const fetch = fetcher(site, { timeoutMs: 2000 });
     const running = Array.from({ length: 8 }, () => fetch(`http://site.test:${site.port}/`));
     await vi.waitFor(() => {
       expect(site.hits).toHaveLength(8);
@@ -582,10 +622,10 @@ describe('the debug log', () => {
       isPublicAddress: testPolicy,
       ports: [port, refused.port, html.port],
     };
-    await createTitleFetcher(options)(`http://${secret}:${port}/secret-path?token=abc`);
-    await createTitleFetcher(options)(`http://private.test:${refused.port}/secret-path`);
-    await createTitleFetcher(options)(`http://${secret}:${html.port}/secret-path`);
-    await createTitleFetcher(options)(`http://${secret}:8080/secret-path`);
+    await create(options)(`http://${secret}:${port}/secret-path?token=abc`);
+    await create(options)(`http://private.test:${refused.port}/secret-path`);
+    await create(options)(`http://${secret}:${html.port}/secret-path`);
+    await create(options)(`http://${secret}:8080/secret-path`);
     const reasons = lines.map((line) => line['reason']);
     expect(reasons).toEqual(['error', 'refused-address', 'not-html', 'refused-port']);
     expect(lines[0]?.['code']).toBe('ECONNREFUSED');
@@ -598,6 +638,49 @@ describe('the debug log', () => {
     const text = JSON.stringify(lines);
     for (const hidden of [secret, 'secret-path', 'token', '127.0.0.1', '10.0.0.1']) {
       expect(text).not.toContain(hidden);
+    }
+  });
+});
+
+describe('TLS', () => {
+  it('checks the certificate by host name: SNI names the host, the connection is pinned, a self-signed certificate fails', async () => {
+    const { logger, lines } = captureLogger();
+    setLogger(logger);
+    const names: (string | false)[] = [];
+    let requests = 0;
+    const tls = https.createServer(
+      {
+        key: readFileSync(new URL('../../test/tls/site.test.key', import.meta.url)),
+        cert: readFileSync(new URL('../../test/tls/site.test.crt', import.meta.url)),
+        SNICallback: (name, done) => {
+          names.push(name);
+          done(null, undefined);
+        },
+      },
+      (_req, res) => {
+        requests++;
+        res.writeHead(200, { 'Content-Type': 'text/html' });
+        res.end('<title>Secure</title>');
+      },
+    );
+    tls.on('tlsClientError', () => undefined);
+    await new Promise<void>((resolve) => tls.listen(0, '127.0.0.1', resolve));
+    const port = (tls.address() as net.AddressInfo).port;
+    try {
+      const { resolve, asked } = table({ 'site.test': ['127.0.0.1'] });
+      const title = await create({ resolve, isPublicAddress: testPolicy, ports: [port] })(
+        `https://site.test:${port}/`,
+      );
+      expect(title).toBeNull();
+      expect(names).toEqual(['site.test']);
+      expect(asked).toEqual(['site.test']);
+      expect(requests).toBe(0);
+      expect(lines.map((line) => [line['reason'], line['code']])).toEqual([
+        ['error', 'DEPTH_ZERO_SELF_SIGNED_CERT'],
+      ]);
+    } finally {
+      tls.close();
+      tls.closeAllConnections();
     }
   });
 });

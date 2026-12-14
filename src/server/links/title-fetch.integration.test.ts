@@ -55,6 +55,7 @@ describe.skipIf(skipWithoutDatabase)('title fetching in createLink, against Post
       config: testConfig(extra),
       ownAddresses: () => Promise.resolve([]),
       fetchTitle: createTitleFetcher({
+        ownAddresses: () => Promise.resolve([]),
         isPublicAddress: (address) => address === '127.0.0.1' || isPublicAddress(address),
         ports: [port],
       }),
