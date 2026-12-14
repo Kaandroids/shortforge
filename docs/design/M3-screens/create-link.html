@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mockup: create dialog (M3)</title>
+<style>
+/* Mantine defaults with the M2 theme: primary blue, primaryShade 8, dimmed gray.7, error red.9. */
+:root{--font:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+--primary:#1971c2;--primary-light:#e7f5ff;--red:#c92a2a;--red-filled:#e03131;--red-light:#fff5f5;--green-light:#ebfbee;--green:#2b8a3e;--blue-light:#e7f5ff;
+--gray1:#f1f3f5;--gray3:#dee2e6;--gray4:#ced4da;--dimmed:#495057;--text:#000;--radius:4px}
+*{box-sizing:border-box}body{margin:0;font-family:var(--font);font-size:16px;line-height:1.55;color:var(--text);background:#fff}
+.mock-caption{background:#212529;color:#fff;font-size:13px;padding:8px 16px}.mock-caption b{font-weight:600}
+.frame{border:1px solid var(--gray3);border-radius:8px;overflow:hidden;margin:16px;background:#fff}
+.frame>.label{font-size:12px;font-weight:600;color:var(--dimmed);background:var(--gray1);padding:6px 12px;border-bottom:1px solid var(--gray3);text-transform:uppercase;letter-spacing:.03em}
+.states{display:grid;grid-template-columns:repeat(auto-fill,minmax(560px,1fr))}
+h2{font-size:18px;margin:0;font-weight:700}p{margin:0 0 12px}.dimmed{color:var(--dimmed)}.small{font-size:14px}.xs{font-size:12px}a{color:var(--primary)}
+.overlay{background:rgba(0,0,0,.45);padding:40px 16px;display:flex;justify-content:center}
+.modal{background:#fff;border-radius:8px;width:520px;padding:20px;box-shadow:0 8px 24px rgba(0,0,0,.2)}
+.modal .head{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}.close{border:0;background:none;font-size:20px;line-height:1;color:var(--dimmed)}
+.field{margin-bottom:14px}.field label{display:block;font-size:14px;font-weight:500;margin-bottom:2px}.desc{font-size:12px;color:var(--dimmed);margin-bottom:4px}
+.input{width:100%;height:36px;border:1px solid var(--gray4);border-radius:var(--radius);padding:0 12px;font-size:14px;background:#fff;display:flex;align-items:center}.input.ph{color:#868e96}.input.err{border-color:var(--red);color:var(--red)}
+.error{font-size:12px;color:var(--red);margin-top:4px}
+.btn{display:inline-flex;align-items:center;justify-content:center;height:36px;padding:0 18px;border-radius:var(--radius);font-size:14px;font-weight:600;font-family:inherit;border:1px solid transparent;cursor:pointer;text-decoration:none}
+.btn-filled{background:var(--primary);color:#fff}.btn-default{background:#fff;color:var(--text);border-color:var(--gray4)}.btn-sm{height:28px;padding:0 10px;font-size:13px}.btn-busy{opacity:.65}
+.foot{display:flex;justify-content:flex-end;gap:8px;margin-top:8px}
+.result{border-radius:8px;padding:14px;font-size:14px;margin-top:4px}.result.ok{background:var(--green-light)}.result.info{background:var(--blue-light)}
+.short{display:flex;gap:8px;align-items:center;margin:6px 0 8px}.short a{font-weight:600}
+.alert{border-radius:var(--radius);padding:10px 14px;font-size:14px;margin:0 0 12px}.alert-red{background:var(--red-light);color:var(--red)}
+.spinner{width:14px;height:14px;border:2px solid #fff;border-right-color:transparent;border-radius:50%;display:inline-block;margin-right:8px}
+code{font-family:var(--mono);font-size:13px;background:var(--gray1);padding:1px 5px;border-radius:3px}
+</style>
+</head>
+<body>
+<div class="mock-caption"><b>Mockup: create dialog</b> · opened by "Add link" on <code style="background:#343a40;color:#fff">/admin</code> · issue 6 (#43) · follows the create prototype, without the QR code (M6). Not functional.</div>
+
+<div class="states">
+  <div class="frame"><div class="label">Form</div>
+    <div class="overlay"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="t1">
+      <div class="head"><h2 id="t1">Add link</h2><button class="close" aria-label="Close">&times;</button></div>
+      <div class="field"><label>Long URL</label><div class="desc">https:// is added when no scheme is typed. Only http and https addresses, up to 2,048 characters.</div><div class="input">example.com/documentation</div></div>
+      <div class="field"><label>Custom keyword (optional)</label><div class="desc">Letters, digits, - and _; case matters. Empty: a random keyword of 6 characters.</div><div class="input">docs</div></div>
+      <div class="field"><label>Title (optional)</label><div class="desc">Leave empty to fetch the page title.</div><div class="input ph">Fetched from the page</div></div>
+      <div class="foot"><button class="btn btn-default">Cancel</button><button class="btn btn-filled">Shorten</button></div>
+    </div></div></div>
+
+  <div class="frame"><div class="label">Empty URL: inline error, no request</div>
+    <div class="overlay"><div class="modal" role="dialog" aria-modal="true">
+      <div class="head"><h2>Add link</h2><button class="close" aria-label="Close">&times;</button></div>
+      <div class="field"><label>Long URL</label><div class="desc">https:// is added when no scheme is typed. Only http and https addresses, up to 2,048 characters.</div><div class="input err" aria-invalid="true"></div><div class="error">Enter the long URL</div></div>
+      <div class="field"><label>Custom keyword (optional)</label><div class="desc">Letters, digits, - and _; case matters. Empty: a random keyword of 6 characters.</div><div class="input"></div></div>
+      <div class="field"><label>Title (optional)</label><div class="desc">Leave empty to fetch the page title.</div><div class="input"></div></div>
+      <div class="foot"><button class="btn btn-default">Cancel</button><button class="btn btn-filled">Shorten</button></div>
+    </div></div></div>
+
+  <div class="frame"><div class="label">Keyword taken (409): the input stays</div>
+    <div class="overlay"><div class="modal" role="dialog" aria-modal="true">
+      <div class="head"><h2>Add link</h2><button class="close" aria-label="Close">&times;</button></div>
+      <div class="field"><label>Long URL</label><div class="desc">https:// is added when no scheme is typed. Only http and https addresses, up to 2,048 characters.</div><div class="input">https://example.com/documentation</div></div>
+      <div class="field"><label>Custom keyword (optional)</label><div class="desc">Letters, digits, - and _; case matters. Empty: a random keyword of 6 characters.</div><div class="input err" aria-invalid="true">docs</div><div class="error">This keyword is already taken</div></div>
+      <div class="field"><label>Title (optional)</label><div class="desc">Leave empty to fetch the page title.</div><div class="input">Product documentation</div></div>
+      <div class="foot"><button class="btn btn-default">Cancel</button><button class="btn btn-filled">Shorten</button></div>
+    </div></div></div>
+
+  <div class="frame"><div class="label">Reserved keyword, and the busy button while a request runs</div>
+    <div class="overlay"><div class="modal" role="dialog" aria-modal="true">
+      <div class="head"><h2>Add link</h2><button class="close" aria-label="Close">&times;</button></div>
+      <div class="field"><label>Long URL</label><div class="desc">https:// is added when no scheme is typed. Only http and https addresses, up to 2,048 characters.</div><div class="input">https://example.com/admin-guide</div></div>
+      <div class="field"><label>Custom keyword (optional)</label><div class="desc">Letters, digits, - and _; case matters. Empty: a random keyword of 6 characters.</div><div class="input err" aria-invalid="true">Admin</div><div class="error">This keyword is reserved</div></div>
+      <div class="field"><label>Title (optional)</label><div class="desc">Leave empty to fetch the page title.</div><div class="input"></div></div>
+      <div class="foot"><button class="btn btn-default">Cancel</button><button class="btn btn-filled btn-busy" aria-busy="true" disabled><span class="spinner" aria-hidden="true"></span>Shorten</button></div>
+    </div></div></div>
+
+  <div class="frame"><div class="label">Created (201)</div>
+    <div class="overlay"><div class="modal" role="dialog" aria-modal="true">
+      <div class="head"><h2>Add link</h2><button class="close" aria-label="Close">&times;</button></div>
+      <div class="result ok" role="status"><b>Link created</b>
+        <div class="short"><a href="#">https://sho.rt/docs</a><button class="btn btn-default btn-sm">Copied!</button></div>
+        <div class="dimmed">Product documentation</div><div class="xs dimmed">https://example.com/documentation</div></div>
+      <div class="foot"><button class="btn btn-default">Close</button><a class="btn btn-filled" href="#">Open details</a></div>
+    </div></div></div>
+
+  <div class="frame"><div class="label">The URL already has a short link (200)</div>
+    <div class="overlay"><div class="modal" role="dialog" aria-modal="true">
+      <div class="head"><h2>Add link</h2><button class="close" aria-label="Close">&times;</button></div>
+      <div class="result info" role="status"><b>This URL already has a short link</b>
+        <div class="short"><a href="#">https://sho.rt/k3x9aq</a><button class="btn btn-default btn-sm">Copy</button></div>
+        <div class="dimmed">Docs: API reference</div><div class="xs dimmed">https://example.org/api/reference</div></div>
+      <div class="foot"><button class="btn btn-default">Close</button><a class="btn btn-filled" href="#">Open details</a></div>
+    </div></div></div>
+
+  <div class="frame"><div class="label">Other error (429)</div>
+    <div class="overlay"><div class="modal" role="dialog" aria-modal="true">
+      <div class="head"><h2>Add link</h2><button class="close" aria-label="Close">&times;</button></div>
+      <div class="alert alert-red" role="alert"><b>Too many requests</b><br>You created 60 links in the last minute. Try again in 1 minute.</div>
+      <div class="field"><label>Long URL</label><div class="input">https://example.com/report</div></div>
+      <div class="foot"><button class="btn btn-default">Cancel</button><button class="btn btn-filled">Shorten</button></div>
+    </div></div></div>
+</div>
+</body>
+</html>

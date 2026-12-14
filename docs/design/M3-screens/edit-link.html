@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mockup: edit dialog (M3)</title>
+<style>
+/* Mantine defaults with the M2 theme: primary blue, primaryShade 8, dimmed gray.7, error red.9. */
+:root{--font:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+--primary:#1971c2;--red:#c92a2a;--red-filled:#e03131;--green:#2b8a3e;--yellow-light:#fff9db;--yellow-text:#5c3c00;
+--gray1:#f1f3f5;--gray3:#dee2e6;--gray4:#ced4da;--dimmed:#495057;--text:#000;--radius:4px}
+*{box-sizing:border-box}body{margin:0;font-family:var(--font);font-size:16px;line-height:1.55;color:var(--text);background:#fff}
+.mock-caption{background:#212529;color:#fff;font-size:13px;padding:8px 16px}.mock-caption b{font-weight:600}
+.frame{border:1px solid var(--gray3);border-radius:8px;overflow:hidden;margin:16px;background:#fff;position:relative}
+.frame>.label{font-size:12px;font-weight:600;color:var(--dimmed);background:var(--gray1);padding:6px 12px;border-bottom:1px solid var(--gray3);text-transform:uppercase;letter-spacing:.03em}
+.states{display:grid;grid-template-columns:repeat(auto-fill,minmax(560px,1fr))}
+h2{font-size:18px;margin:0;font-weight:700}p{margin:0 0 12px}.dimmed{color:var(--dimmed)}.small{font-size:14px}.xs{font-size:12px}
+.overlay{background:rgba(0,0,0,.45);padding:40px 16px;display:flex;justify-content:center}
+.modal{background:#fff;border-radius:8px;width:520px;padding:20px;box-shadow:0 8px 24px rgba(0,0,0,.2)}
+.modal .head{display:flex;justify-content:space-between;align-items:center;margin-bottom:4px}.close{border:0;background:none;font-size:20px;line-height:1;color:var(--dimmed)}
+.field{margin-bottom:14px}.field label{display:block;font-size:14px;font-weight:500;margin-bottom:2px}
+.input{width:100%;height:36px;border:1px solid var(--gray4);border-radius:var(--radius);padding:0 12px;font-size:14px;background:#fff;display:flex;align-items:center;overflow:hidden;white-space:nowrap}.input.err{border-color:var(--red);color:var(--red)}
+.error{font-size:12px;color:var(--red);margin-top:4px}
+.warn{background:var(--yellow-light);color:var(--yellow-text);border-radius:var(--radius);padding:8px 12px;font-size:13px;margin-top:8px}
+.btn{display:inline-flex;align-items:center;justify-content:center;height:36px;padding:0 18px;border-radius:var(--radius);font-size:14px;font-weight:600;font-family:inherit;border:1px solid transparent;cursor:pointer}
+.btn-filled{background:var(--primary);color:#fff}.btn-default{background:#fff;color:var(--text);border-color:var(--gray4)}
+.foot{display:flex;justify-content:flex-end;gap:8px;margin-top:8px}
+.notif{position:absolute;top:40px;right:12px;width:320px;background:#fff;border-radius:8px;box-shadow:0 4px 16px rgba(0,0,0,.18);padding:12px 14px 12px 18px;font-size:14px;border-left:4px solid var(--green)}
+.notif.err{border-left-color:var(--red-filled)}.notif b{display:block}.notif .x{position:absolute;top:8px;right:10px;color:var(--dimmed);border:0;background:none}
+code{font-family:var(--mono);font-size:13px;background:var(--gray1);padding:1px 5px;border-radius:3px}
+</style>
+</head>
+<body>
+<div class="mock-caption"><b>Mockup: edit dialog</b> · opened by "Edit" on <code style="background:#343a40;color:#fff">/admin</code> and <code style="background:#343a40;color:#fff">/admin/links/:id</code> · issue 6 (#43) · follows the edit prototype, without "Fetch title" (M6). Not functional.</div>
+
+<div class="states">
+  <div class="frame"><div class="label">Form</div>
+    <div class="overlay"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="e1">
+      <div class="head"><h2 id="e1">Edit link</h2><button class="close" aria-label="Close">&times;</button></div>
+      <p class="xs dimmed">Created Nov 28, 2026, 10:41 AM by alice · 412 clicks (kept)</p>
+      <div class="field"><label>Short keyword</label><div class="input">docs</div></div>
+      <div class="field"><label>Long URL</label><div class="input">https://example.com/documentation/getting-started</div></div>
+      <div class="field"><label>Title</label><div class="input">Product documentation</div></div>
+      <div class="foot"><button class="btn btn-default">Cancel</button><button class="btn btn-filled">Save</button></div>
+    </div></div></div>
+
+  <div class="frame"><div class="label">Keyword changed: warning</div>
+    <div class="overlay"><div class="modal" role="dialog" aria-modal="true">
+      <div class="head"><h2>Edit link</h2><button class="close" aria-label="Close">&times;</button></div>
+      <p class="xs dimmed">Created Nov 28, 2026, 10:41 AM by alice · 412 clicks (kept)</p>
+      <div class="field"><label>Short keyword</label><div class="input">docs-v2</div>
+        <div class="warn" role="status">The keyword changed. Click history stays with this link, but https://sho.rt/docs stops working.</div></div>
+      <div class="field"><label>Long URL</label><div class="input">https://example.com/documentation/getting-started</div></div>
+      <div class="field"><label>Title</label><div class="input">Product documentation</div></div>
+      <div class="foot"><button class="btn btn-default">Cancel</button><button class="btn btn-filled">Save</button></div>
+    </div></div></div>
+
+  <div class="frame"><div class="label">Conflicts (409): the field is named</div>
+    <div class="overlay"><div class="modal" role="dialog" aria-modal="true">
+      <div class="head"><h2>Edit link</h2><button class="close" aria-label="Close">&times;</button></div>
+      <p class="xs dimmed">Created Nov 28, 2026, 10:41 AM by alice · 412 clicks (kept)</p>
+      <div class="field"><label>Short keyword</label><div class="input err" aria-invalid="true">pricing</div><div class="error">This keyword is already taken</div></div>
+      <div class="field"><label>Long URL</label><div class="input">https://example.com/documentation/getting-started</div></div>
+      <div class="field"><label>Title</label><div class="input">Product documentation</div></div>
+      <div class="foot"><button class="btn btn-default">Cancel</button><button class="btn btn-filled">Save</button></div>
+      <p class="xs dimmed" style="margin:12px 0 0">With a long URL that another link already has (duplicates off), the error "Another link already has this long URL" appears under Long URL instead.</p>
+    </div></div></div>
+
+  <div class="frame"><div class="label">Saved, and a link deleted elsewhere</div>
+    <div style="height:260px;background:#fff"></div>
+    <div class="notif" role="status" style="top:44px"><span class="x" aria-hidden="true">&times;</span>Link updated</div>
+    <div class="notif err" role="alert" style="top:110px"><button class="x" aria-label="Close">&times;</button><b>Not found</b>This link does not exist.</div></div>
+</div>
+</body>
+</html>

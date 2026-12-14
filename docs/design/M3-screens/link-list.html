@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mockup: link list (M3)</title>
+<style>
+/* Mantine defaults with the M2 theme: primary blue, primaryShade 8, dimmed gray.7, error red.9. */
+:root{--font:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+--primary:#1971c2;--primary-light:#e7f5ff;--red:#c92a2a;--red-filled:#e03131;--red-light:#fff5f5;--green-light:#ebfbee;--green:#2b8a3e;--yellow-light:#fff9db;
+--gray0:#f8f9fa;--gray1:#f1f3f5;--gray2:#e9ecef;--gray3:#dee2e6;--gray4:#ced4da;--dimmed:#495057;--text:#000;--radius:4px}
+*{box-sizing:border-box}body{margin:0;font-family:var(--font);font-size:16px;line-height:1.55;color:var(--text);background:#fff}
+.mock-caption{background:#212529;color:#fff;font-size:13px;padding:8px 16px}.mock-caption b{font-weight:600}
+.frame{border:1px solid var(--gray3);border-radius:8px;overflow:hidden;margin:16px;background:#fff;position:relative}
+.frame>.label{font-size:12px;font-weight:600;color:var(--dimmed);background:var(--gray1);padding:6px 12px;border-bottom:1px solid var(--gray3);text-transform:uppercase;letter-spacing:.03em}
+.states{display:grid;grid-template-columns:repeat(auto-fill,minmax(520px,1fr))}
+header.shell{height:60px;border-bottom:1px solid var(--gray3);display:flex;align-items:center;gap:8px;padding:0 16px;background:#fff}
+.brand{font-weight:700;font-size:18px;margin-right:16px;color:var(--text);text-decoration:none}
+nav.main{display:flex;gap:4px;flex:1}nav.main a{font-size:14px;font-weight:500;color:var(--text);text-decoration:none;padding:6px 12px;border-radius:var(--radius)}
+nav.main a[aria-current=page]{background:var(--primary-light);color:var(--primary)}
+.usermenu{display:flex;align-items:center;gap:8px;font-size:14px;font-weight:500;padding:4px 10px;border:0;background:none;font-family:inherit}
+.avatar{width:26px;height:26px;border-radius:50%;background:var(--primary-light);color:var(--primary);display:inline-flex;align-items:center;justify-content:center;font-size:12px;font-weight:700}
+main.content{padding:24px 32px;max-width:1180px}
+.row{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:16px}
+h1{font-size:28px;line-height:1.3;margin:0;font-weight:700}h2{font-size:18px;margin:0 0 12px;font-weight:700}
+p{margin:0 0 12px}.dimmed{color:var(--dimmed)}.small{font-size:14px}.xs{font-size:12px}
+a{color:var(--primary)}
+.paper{border:1px solid var(--gray3);border-radius:8px;padding:16px;margin-bottom:16px;background:#fff}
+.totals{display:flex;gap:40px}.totals b{display:block;font-size:22px;line-height:1.2}
+.filters{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end}
+.field{margin-bottom:0}.field label{display:block;font-size:14px;font-weight:500;margin-bottom:2px}
+.input,.select{height:36px;border:1px solid var(--gray4);border-radius:var(--radius);padding:0 12px;font-size:14px;background:#fff;display:flex;align-items:center;gap:8px;white-space:nowrap}
+.select::after{content:"\25BE";margin-left:auto;color:var(--dimmed);padding-left:8px}
+.input.err,.select.err{border-color:var(--red);color:var(--red)}.error{font-size:12px;color:var(--red);margin-top:4px}
+.btn{display:inline-flex;align-items:center;justify-content:center;height:36px;padding:0 18px;border-radius:var(--radius);font-size:14px;font-weight:600;font-family:inherit;border:1px solid transparent;cursor:pointer;text-decoration:none;white-space:nowrap}
+.btn-filled{background:var(--primary);color:#fff}.btn-default{background:#fff;color:var(--text);border-color:var(--gray4)}.btn-outline{background:#fff;color:var(--primary);border-color:var(--primary)}
+.btn-red{background:var(--red-filled);color:#fff}.btn-red-outline{background:#fff;color:var(--red);border-color:var(--red)}.btn-sm{height:28px;padding:0 10px;font-size:13px}
+.actions{display:flex;gap:6px;flex-wrap:nowrap}
+table{width:100%;border-collapse:collapse;font-size:14px;table-layout:fixed}th{text-align:left;font-weight:700;padding:8px 10px;border-bottom:1px solid var(--gray3)}td{padding:8px 10px;border-bottom:1px solid var(--gray3);vertical-align:top}
+th button{all:unset;cursor:pointer;display:inline-flex;gap:4px;align-items:center}th button:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
+.trunc{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tablewrap{border:1px solid var(--gray3);border-radius:8px;overflow:hidden}.tablewrap tr:last-child td{border-bottom:0}
+.sr{position:absolute;left:-9999px}
+.pager{display:flex;justify-content:space-between;align-items:center;margin-top:12px;font-size:14px;gap:12px;flex-wrap:wrap}.pages{display:flex;gap:4px}.pages span{min-width:32px;height:32px;padding:0 8px;border:1px solid var(--gray4);border-radius:var(--radius);display:inline-flex;align-items:center;justify-content:center}.pages span.on{background:var(--primary);color:#fff;border-color:var(--primary)}.pages span.off{color:var(--gray4)}
+.tooltip{position:absolute;background:#212529;color:#fff;font-size:12px;padding:4px 8px;border-radius:4px;max-width:420px}
+.overlay{background:rgba(0,0,0,.45);padding:40px 16px;display:flex;justify-content:center}
+.modal{background:#fff;border-radius:8px;width:460px;padding:20px;box-shadow:0 8px 24px rgba(0,0,0,.2)}
+.modal .head{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}.modal .head h2{margin:0}.close{border:0;background:none;font-size:20px;line-height:1;color:var(--dimmed)}
+.foot{display:flex;justify-content:flex-end;gap:8px;margin-top:8px}
+.alert{border-radius:var(--radius);padding:10px 14px;font-size:14px;margin:0 0 16px}.alert-red{background:var(--red-light);color:var(--red)}
+.skel{height:14px;border-radius:4px;background:linear-gradient(90deg,var(--gray2),var(--gray1),var(--gray2));width:70%}
+.notif{position:absolute;top:12px;right:12px;width:340px;background:#fff;border-radius:8px;box-shadow:0 4px 16px rgba(0,0,0,.18);padding:12px 14px 12px 18px;font-size:14px;border-left:4px solid var(--green)}
+.notif.err{border-left-color:var(--red-filled)}.notif b{display:block}.notif .x{position:absolute;top:8px;right:10px;color:var(--dimmed)}
+code{font-family:var(--mono);font-size:13px;background:var(--gray1);padding:1px 5px;border-radius:3px}
+</style>
+</head>
+<body>
+<div class="mock-caption"><b>Mockup: link list</b> · <code style="background:#343a40;color:#fff">/admin?q=docs&amp;page=1</code> · issue 5 (#42) · inside the shell · follows the link list prototype; the matching figures move into the summary line, dates use the site time zone, no QR. Not functional.</div>
+
+<div class="frame">
+  <div class="label">List with a search (the address holds the state)</div>
+  <header class="shell">
+    <a class="brand" href="#">Shortforge</a>
+    <nav class="main" aria-label="Main"><a href="#" aria-current="page">Links</a><a href="#">Tools</a><a href="#">Users</a><a href="#">Account</a><a href="#">About</a></nav>
+    <button class="usermenu"><span class="avatar" aria-hidden="true">A</span>alice <span aria-hidden="true">&#9662;</span></button>
+  </header>
+  <main class="content" id="content">
+    <div class="row"><h1>Links</h1><button class="btn btn-filled">Add link</button></div>
+    <div class="paper totals" aria-label="Totals">
+      <div><b>1,284</b><span class="small dimmed">links</span></div>
+      <div><b>58,310</b><span class="small dimmed">clicks in total</span></div>
+    </div>
+    <form class="paper" aria-label="Search and filters">
+      <div class="filters">
+        <div class="field"><label>Search text</label><div class="input" style="width:200px">docs</div></div>
+        <div class="field"><label>In</label><div class="select" style="width:140px">All fields</div></div>
+        <div class="field"><label>Clicks</label><div style="display:flex;gap:6px"><div class="select" style="width:130px">any</div><div class="input" style="width:80px" aria-label="Number of clicks"></div></div></div>
+        <div class="field"><label>Created</label><div style="display:flex;gap:6px"><div class="select" style="width:120px">any time</div><div class="input" style="width:140px" aria-label="From">mm/dd/yyyy</div><div class="input" style="width:140px" aria-label="To">mm/dd/yyyy</div></div></div>
+        <div class="field"><label>Sort by</label><div style="display:flex;gap:6px"><div class="select" style="width:120px">Created</div><div class="select" style="width:130px">Newest first</div></div></div>
+        <button class="btn btn-filled" type="button">Search</button><button class="btn btn-default" type="button">Clear</button>
+      </div>
+    </form>
+    <p class="small dimmed" id="summary">Display 1 to 3 of 12 URLs, counting 940 clicks</p>
+    <div class="tablewrap"><table aria-describedby="summary">
+      <caption class="sr">Links, sorted by Created, newest first</caption>
+      <colgroup><col style="width:17%"><col style="width:39%"><col style="width:13%"><col style="width:8%"><col style="width:23%"></colgroup>
+      <thead><tr>
+        <th scope="col" aria-sort="none"><button>Short URL <span aria-hidden="true">&#8693;</span></button></th>
+        <th scope="col" aria-sort="none"><button>Title and long URL <span aria-hidden="true">&#8693;</span></button></th>
+        <th scope="col" aria-sort="descending"><button>Created <span aria-hidden="true">&#9660;</span></button></th>
+        <th scope="col" aria-sort="none"><button>Clicks <span aria-hidden="true">&#8693;</span></button></th>
+        <th scope="col"><span class="sr">Actions</span></th>
+      </tr></thead>
+      <tbody>
+        <tr><td class="trunc"><a href="#">sho.rt/docs</a></td>
+          <td><div class="trunc">Product documentation</div><div class="trunc xs dimmed"><a class="dimmed" href="#">https://example.com/documentation/getting-started</a></div></td>
+          <td>Nov 28, 2026</td><td>412</td>
+          <td><div class="actions"><button class="btn btn-default btn-sm" aria-label="Statistics of docs">Stats</button><button class="btn btn-default btn-sm" aria-label="Share docs">Share</button><button class="btn btn-default btn-sm" aria-label="Edit docs">Edit</button><button class="btn btn-red-outline btn-sm" aria-label="Delete docs">Delete</button></div></td></tr>
+        <tr><td class="trunc"><a href="#">sho.rt/k3x9aq</a></td>
+          <td style="position:relative"><div class="trunc">Docs: API reference for the payments platform, version 4 with all endpoints and webhooks</div><div class="trunc xs dimmed"><a class="dimmed" href="#">https://example.org/api/reference/v4/payments?lang=en&amp;section=webhooks</a></div>
+            <div class="tooltip" style="top:44px;left:10px" role="tooltip">https://example.org/api/reference/v4/payments?lang=en&amp;section=webhooks</div></td>
+          <td>Nov 2, 2026</td><td>230</td>
+          <td><div class="actions"><button class="btn btn-default btn-sm">Stats</button><button class="btn btn-default btn-sm">Share</button><button class="btn btn-default btn-sm">Edit</button><button class="btn btn-red-outline btn-sm">Delete</button></div></td></tr>
+        <tr><td class="trunc"><a href="#">sho.rt/my-docs_v2</a></td>
+          <td><div class="trunc">https://example.net/docs/v2</div><div class="trunc xs dimmed"><a class="dimmed" href="#">https://example.net/docs/v2</a></div></td>
+          <td>Sep 14, 2026</td><td>12</td>
+          <td><div class="actions"><button class="btn btn-default btn-sm">Stats</button><button class="btn btn-default btn-sm">Share</button><button class="btn btn-default btn-sm">Edit</button><button class="btn btn-red-outline btn-sm">Delete</button></div></td></tr>
+      </tbody>
+    </table></div>
+    <div class="pager">
+      <div class="pages" aria-label="Pages"><span>First</span><span class="off">&#8249;</span><span class="on" aria-current="page">1</span><span>2</span><span>3</span><span>4</span><span>&#8250;</span><span>Last</span></div>
+      <div style="display:flex;gap:8px;align-items:center"><span class="small">Rows per page</span><div class="select" style="width:80px">3</div></div>
+    </div>
+    <p class="xs dimmed" style="margin-top:8px">Rows per page offers 10, 25, 50 and 100; three rows are shown here to keep the mockup short.</p>
+  </main>
+</div>
+
+<div class="states">
+  <div class="frame"><div class="label">Delete confirmation</div>
+    <div class="overlay"><div class="modal" role="alertdialog" aria-modal="true" aria-labelledby="del-title">
+      <div class="head"><h2 id="del-title">Really delete?</h2><button class="close" aria-label="Close">&times;</button></div>
+      <p class="small"><b>sho.rt/docs</b><br>Product documentation<br><span class="dimmed">https://example.com/documentation/getting-started</span></p>
+      <p class="small dimmed">The link and its click statistics are removed. This cannot be undone.</p>
+      <div class="foot"><button class="btn btn-default">Cancel</button><button class="btn btn-red">Delete</button></div>
+    </div></div></div>
+
+  <div class="frame"><div class="label">After a delete (success notification, closes after 5 s)</div>
+    <main class="content" style="min-height:220px">
+      <div class="row"><h1>Links</h1><button class="btn btn-filled">Add link</button></div>
+      <div class="paper totals"><div><b>1,283</b><span class="small dimmed">links</span></div><div><b>57,898</b><span class="small dimmed">clicks in total</span></div></div>
+      <p class="small dimmed">Display 1 to 2 of 11 URLs, counting 528 clicks</p>
+    </main>
+    <div class="notif" role="status"><span class="x" aria-hidden="true">&times;</span>Link sho.rt/docs deleted.</div></div>
+
+  <div class="frame"><div class="label">Delete failed (error notification, stays until closed)</div>
+    <main class="content" style="min-height:220px">
+      <div class="row"><h1>Links</h1><button class="btn btn-filled">Add link</button></div>
+      <p class="small dimmed">Display 1 to 3 of 12 URLs, counting 940 clicks</p>
+    </main>
+    <div class="notif err" role="alert"><button class="x" style="border:0;background:none" aria-label="Close">&times;</button><b>Not found</b>This link does not exist.</div></div>
+
+  <div class="frame"><div class="label">No match, with a search</div>
+    <main class="content">
+      <p class="small dimmed">Search: <code>quarterly-report*</code></p>
+      <div class="tablewrap" style="padding:24px;text-align:center"><p style="margin:0;font-weight:600">No URLs.</p><p class="small dimmed" style="margin:4px 0 0">Try being less specific</p></div>
+    </main></div>
+
+  <div class="frame"><div class="label">Field error from the server (clicks=abc in the address)</div>
+    <main class="content">
+      <div class="filters">
+        <div class="field"><label>Clicks</label><div style="display:flex;gap:6px"><div class="select" style="width:130px">more than</div><div><div class="input err" style="width:80px" aria-invalid="true">abc</div></div></div><div class="error">Use a whole number of 0 or more</div></div>
+        <button class="btn btn-filled" type="button">Search</button><button class="btn btn-default" type="button">Clear</button>
+      </div>
+      <div class="alert alert-red" role="alert" style="margin-top:16px"><b>Validation failed</b><br>Correct the marked filter and search again.</div>
+    </main></div>
+
+  <div class="frame"><div class="label">Loading</div>
+    <main class="content">
+      <div class="tablewrap"><table aria-busy="true"><tbody>
+        <tr><td><div class="skel"></div></td><td><div class="skel"></div></td><td><div class="skel"></div></td><td><div class="skel"></div></td></tr>
+        <tr><td><div class="skel"></div></td><td><div class="skel"></div></td><td><div class="skel"></div></td><td><div class="skel"></div></td></tr>
+        <tr><td><div class="skel"></div></td><td><div class="skel"></div></td><td><div class="skel"></div></td><td><div class="skel"></div></td></tr>
+      </tbody></table></div></main></div>
+
+  <div class="frame"><div class="label">Error</div>
+    <main class="content">
+      <div class="alert alert-red" role="alert"><b>The links could not be loaded</b><br>The server could not complete the request. Try again later. Request id: <code>4f2c8e1a-7b3d-4e59-9a06-2d1c5b8e7f30</code></div>
+      <button class="btn btn-default">Try again</button></main></div>
+</div>
+</body>
+</html>
