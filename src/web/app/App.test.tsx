@@ -65,8 +65,9 @@ describe('the layout', () => {
   it('shows no version and no update notice in the shell', async () => {
     mockApi(signedIn);
     renderWithProviders(<AppRoutes />);
-    const banner = await screen.findByRole('banner');
-    const text = [banner, screen.getByRole('main')].map((part) => part.textContent).join(' ');
+    await screen.findByRole('banner');
+    await screen.findByRole('button', { name: 'alice' });
+    const text = document.body.textContent ?? '';
     expect(text).not.toMatch(/\bv?\d+\.\d+\.\d+\b/);
     expect(text).not.toMatch(/update|upgrade|new version|latest version/i);
   });
