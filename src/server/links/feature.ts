@@ -8,6 +8,7 @@ import {
   type CreateLinkResult,
   type TitleFetcher,
 } from './create.js';
+import { createTitleFetcher } from './fetch-title/fetch.js';
 import { randomKeyword } from './keywords.js';
 import { createOwnAddresses } from './own-host.js';
 
@@ -15,7 +16,7 @@ export interface LinksDeps {
   db: Db;
   /** Uses publicUrl, allowDuplicateUrls and keywordLength. */
   config: Config;
-  /** Default: no title (the guarded fetch takes its place with the title-fetch step). */
+  /** Default: the guarded title fetch of fetch-title/. Tests pass a stub. */
   fetchTitle?: TitleFetcher;
   /** Test seam: default `randomKeyword` of keywords.ts. */
   randomKeyword?: (length: number) => string;
@@ -30,12 +31,13 @@ export interface Links {
 
 /** Builds the links part of the application: the bound functions and the feature with its routes. */
 export function createLinks(deps: LinksDeps): Links {
+  const ownAddresses = deps.ownAddresses ?? createOwnAddresses(deps.config.publicUrl);
   const bound: CreateDeps = {
     db: deps.db,
     config: deps.config,
-    fetchTitle: deps.fetchTitle ?? (() => Promise.resolve(null)),
+    fetchTitle: deps.fetchTitle ?? createTitleFetcher({ ownAddresses }),
     randomKeyword: deps.randomKeyword ?? randomKeyword,
-    ownAddresses: deps.ownAddresses ?? createOwnAddresses(deps.config.publicUrl),
+    ownAddresses,
   };
   return {
     feature: {
