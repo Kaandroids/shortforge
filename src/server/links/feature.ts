@@ -9,7 +9,9 @@ import {
   type TitleFetcher,
 } from './create.js';
 import { randomKeyword } from './keywords.js';
+import { listLinks, type LinkList, type ListQuery } from './list.js';
 import { createOwnAddresses } from './own-host.js';
+import { listRoutes } from './routes/list.js';
 
 export interface LinksDeps {
   db: Db;
@@ -26,6 +28,8 @@ export interface LinksDeps {
 export interface Links {
   feature: ApiFeature;
   createLink(input: CreateLinkInput, context: CreateLinkContext): Promise<CreateLinkResult>;
+  /** One page of links; `query` is checked with `parseListQuery`. */
+  listLinks(query: ListQuery): Promise<LinkList>;
 }
 
 /** Builds the links part of the application: the bound functions and the feature with its routes. */
@@ -40,9 +44,11 @@ export function createLinks(deps: LinksDeps): Links {
   return {
     feature: {
       name: 'links',
-      // The endpoints arrive with their own files.
-      routes: () => Promise.resolve(),
+      routes: async (scope) => {
+        await scope.register(listRoutes({ db: deps.db, config: deps.config }));
+      },
     },
     createLink: (input, context) => createLink(bound, input, context),
+    listLinks: (query) => listLinks({ db: deps.db, siteTimezone: deps.config.siteTimezone }, query),
   };
 }
