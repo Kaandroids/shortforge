@@ -1,30 +1,8 @@
-import { Resolver } from 'node:dns/promises';
 import { isIP } from 'node:net';
+import { resolveHost, type ResolveHost } from './fetch-title/resolve.js';
 
 /** How long an answer is kept. */
 export const OWN_ADDRESSES_TTL_MS = 5 * 60 * 1000;
-
-/** Resolves a host name to its A and AAAA records; rejects when neither family can be read. */
-export type ResolveHost = (host: string) => Promise<string[]>;
-
-const missing = new Set(['ENODATA', 'ENOTFOUND']);
-
-/** The default resolver: a fresh `Resolver` with a timeout, both families together. */
-export const resolveHost: ResolveHost = async (host) => {
-  const resolver = new Resolver({ timeout: 1000, tries: 2 });
-  const [v4, v6] = await Promise.allSettled([resolver.resolve4(host), resolver.resolve6(host)]);
-  const addresses: string[] = [];
-  let failed = false;
-  for (const answer of [v4, v6]) {
-    if (answer.status === 'fulfilled') addresses.push(...answer.value);
-    else {
-      const code = (answer.reason as { code?: unknown } | null)?.code;
-      if (typeof code !== 'string' || !missing.has(code)) failed = true;
-    }
-  }
-  if (failed && addresses.length === 0) throw new Error('resolution failed');
-  return addresses;
-};
 
 export interface OwnAddressesOptions {
   /** Test seam: default `resolveHost`. */
