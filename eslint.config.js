@@ -24,6 +24,19 @@ const accountsAtAll = {
   group: ['**/accounts', '**/accounts/**'],
   message: 'This module must not import accounts: that would be an import cycle.',
 };
+// links/schema.ts needs the users table for its foreign key, and nothing else of accounts.
+const accountsModuleExceptSchema = {
+  regex: '(^|/)accounts(/|$)(?!(index|schema)\\.js$)',
+  message: 'links/schema.ts may import only accounts/schema.js and the accounts index.',
+};
+const linksModule = {
+  regex: '(^|/)links(/|$)(?!index\\.js$)',
+  message: 'Import the links module only through its index.js.',
+};
+const linksAtAll = {
+  group: ['**/links', '**/links/**'],
+  message: 'This module must not import links: that would be an import cycle.',
+};
 const operationsModule = {
   regex: '(^|/)operations(/|$)(?!index\\.js$)',
   message: 'Import the operations module only through its index.js.',
@@ -107,31 +120,38 @@ const boundaryConfigs = [
   importRule(['src/**/*.{ts,tsx}'], [testCode], productionIgnores),
   importRule(
     ['src/server/**/*.ts'],
-    [testCode, apiModule, operationsModule, accountsModule],
+    [testCode, apiModule, operationsModule, accountsModule, linksModule],
+    productionIgnores,
+  ),
+  // links/schema.ts alone may import accounts/schema.js, so that drizzle-kit loads the schema
+  // files and nothing else of the application.
+  importRule(
+    ['src/server/links/schema.ts'],
+    [testCode, apiModule, operationsModule, accountsModuleExceptSchema, linksModule],
     productionIgnores,
   ),
   importRule(
     ['src/server/**/*.test.ts', 'src/server/test/**/*.ts'],
-    [apiModule, operationsModule, accountsModule],
+    [apiModule, operationsModule, accountsModule, linksModule],
   ),
   importRule(
     ['src/server/operations/**/*.ts'],
-    [testCode, apiAtAll, accountsAtAll, appAtAll],
+    [testCode, apiAtAll, accountsAtAll, linksAtAll, appAtAll],
     productionIgnores,
   ),
   importRule(
     ['src/server/api/**/*.ts'],
-    [testCode, operationsModule, accountsAtAll, appAtAll],
+    [testCode, operationsModule, accountsAtAll, linksAtAll, appAtAll],
     productionIgnores,
   ),
   importRule(
     ['src/server/accounts/**/*.ts'],
-    [testCode, apiModule, operationsModule, appAtAll],
+    [testCode, apiModule, operationsModule, linksAtAll, appAtAll],
     productionIgnores,
   ),
   importRule(
     ['src/server/*.ts'],
-    [testCode, operationsModule, apiModule, accountsModule],
+    [testCode, operationsModule, apiModule, accountsModule, linksModule],
     productionIgnores,
   ),
   importRule(['src/shared/**/*.ts'], [testCode, serverFromShared], testFiles),
@@ -142,12 +162,12 @@ const boundaryConfigs = [
     rules: { 'no-restricted-syntax': ['error', ...inlineText] },
   },
   // Test files may import test code, but still not the inside of another module.
-  importRule(['src/server/operations/**/*.test.ts'], [apiModule, accountsModule]),
-  importRule(['src/server/api/**/*.test.ts'], [operationsModule, accountsModule]),
-  importRule(['src/server/accounts/**/*.test.ts'], [apiModule, operationsModule]),
+  importRule(['src/server/operations/**/*.test.ts'], [apiModule, accountsModule, linksModule]),
+  importRule(['src/server/api/**/*.test.ts'], [operationsModule, accountsModule, linksModule]),
+  importRule(['src/server/accounts/**/*.test.ts'], [apiModule, operationsModule, linksModule]),
   importRule(
     ['src/server/*.test.ts', 'src/server/test/**/*.ts'],
-    [operationsModule, apiModule, accountsModule],
+    [operationsModule, apiModule, accountsModule, linksModule],
   ),
   importRule(['src/shared/**/*.test.ts'], [serverFromShared]),
   importRule(['src/web/**/*.test.{ts,tsx}'], [serverFromWeb]),

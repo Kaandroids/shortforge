@@ -1,6 +1,6 @@
 import fastifyStatic from '@fastify/static';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { requestPath } from './operations/index.js';
+import { requestPath } from '../operations/index.js';
 
 // A missing file with one of these extensions is a 404, not the app shell.
 const staticFile = /\.(js|css|map|png|jpg|svg|ico|webp|woff2?|txt|json)$/i;

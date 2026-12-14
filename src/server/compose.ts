@@ -2,6 +2,7 @@ import { fileURLToPath } from 'node:url';
 import type { FastifyInstance } from 'fastify';
 import { createAccounts, createUser, hasUsers } from './accounts/index.js';
 import { buildApp } from './app.js';
+import { createLinks } from './links/index.js';
 import {
   createSetupGate,
   siteFeature,
@@ -10,7 +11,7 @@ import {
   type Logger,
 } from './operations/index.js';
 
-/** The production composition: the accounts module's authenticator and routes in the app. */
+/** The production composition: the accounts and links features and the site routes in the app. */
 export async function createCliApp(deps: {
   config: Config;
   logger: Logger;
@@ -21,6 +22,7 @@ export async function createCliApp(deps: {
   const accounts = createAccounts({ db: database.db, config });
   // The first unknown-user sign-in must cost the same as any other: wait for the dummy hash.
   await accounts.ready;
+  const links = createLinks({ db: database.db, config });
   const setup = createSetupGate({ db: database.db, hasUsers });
   return buildApp({
     config,
@@ -30,6 +32,7 @@ export async function createCliApp(deps: {
     authenticate: accounts.authenticate,
     features: [
       accounts.feature,
+      links.feature,
       siteFeature({ db: database.db, config, setup, createUser, version }),
     ],
     setupRequired: setup.required,

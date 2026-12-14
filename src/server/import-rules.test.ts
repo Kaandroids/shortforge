@@ -109,6 +109,37 @@ describe('module boundaries', () => {
     ],
     ['accounts deep-importing api', 'src/server/accounts/a.ts', "import '../api/register.js';"],
     ['accounts importing test code', 'src/server/accounts/a.ts', "import '../test/config.js';"],
+    ['a deep import into links from app.ts', 'src/server/app.ts', "import './links/create.js';"],
+    [
+      'a deep import into links from compose.ts',
+      'src/server/compose.ts',
+      "import './links/feature.js';",
+    ],
+    [
+      'a deep import into links from another module',
+      'src/server/api/a.ts',
+      "import '../links/create.js';",
+    ],
+    ['a test helper deep-importing links', 'src/server/test/a.ts', "import '../links/create.js';"],
+    ['a test deep-importing links', 'src/server/accounts/a.test.ts', "import '../links/rules.js';"],
+    ['accounts importing links', 'src/server/accounts/a.ts', "import '../links/index.js';"],
+    ['operations importing links', 'src/server/operations/a.ts', "import '../links/index.js';"],
+    ['api importing links', 'src/server/api/a.ts', "import '../links/index.js';"],
+    [
+      'links/create.ts importing the accounts schema',
+      'src/server/links/create.ts',
+      "import '../accounts/schema.js';",
+    ],
+    [
+      'links/schema.ts importing another accounts file',
+      'src/server/links/schema.ts',
+      "import '../accounts/users.js';",
+    ],
+    [
+      'links/schema.ts importing operations deeply',
+      'src/server/links/schema.ts',
+      "import '../operations/database.js';",
+    ],
     ['shared importing the server', 'src/shared/a.ts', "import '../server/app.js';"],
     ['the admin app importing the server', 'src/web/a.tsx', "import '../server/app.js';"],
   ])('refuses %s', async (_name, filePath, code) => {
@@ -173,6 +204,27 @@ describe('module boundaries', () => {
       'another module through the accounts index',
       'src/server/links/a.ts',
       "import '../accounts/index.js';",
+    ],
+    ['app.ts through the links index', 'src/server/app.ts', "import './links/index.js';"],
+    [
+      'links/schema.ts importing the accounts schema',
+      'src/server/links/schema.ts',
+      "import '../accounts/schema.js';",
+    ],
+    [
+      'links through the other indexes and its own files',
+      'src/server/links/create.ts',
+      "import '../operations/index.js'; import '../api/index.js'; import '../accounts/index.js'; import './rules.js';",
+    ],
+    [
+      'a test helper through the links index',
+      'src/server/test/a.ts',
+      "import '../links/index.js';",
+    ],
+    [
+      'the admin app importing its own links folder and api client',
+      'src/web/links/x.tsx',
+      "import '../api/client.js'; import './OutboundLink.js';",
     ],
     [
       'the admin app importing its own api folder',

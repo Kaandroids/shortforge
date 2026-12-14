@@ -1,4 +1,4 @@
-import { and, asc, count, eq, sql } from 'drizzle-orm';
+import { and, asc, count, eq, inArray, sql } from 'drizzle-orm';
 import {
   canonicalUsername,
   canonicalUsernameOrUndefined,
@@ -199,6 +199,20 @@ export async function listUsers(
 export async function getUserInfo(db: Db, id: string): Promise<UserInfo | undefined> {
   const [row] = await db.select(infoColumns).from(users).where(eq(users.id, id));
   return row === undefined ? undefined : toInfo(row);
+}
+
+/**
+ * The user names of the given ids, as a map from id to username. An id with no user is left out.
+ * Read-only; for the modules that store a user id and show the name.
+ */
+export async function usernamesById(db: Db, ids: readonly string[]): Promise<Map<string, string>> {
+  const unique = [...new Set(ids)];
+  if (unique.length === 0) return new Map();
+  const rows = await db
+    .select({ id: users.id, username: users.username })
+    .from(users)
+    .where(inArray(users.id, unique));
+  return new Map(rows.map((row) => [row.id, row.username]));
 }
 
 /** Namespace 2 is accounts; object 1 is the deletion of users. */

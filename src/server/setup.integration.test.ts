@@ -167,6 +167,9 @@ describe.skipIf(skipWithoutDatabase)('first-run setup against PostgreSQL', () =>
       expect(response.headers['set-cookie']).toBeUndefined();
 
       expect(await findUserByUsername(db, 'alice')).toBeDefined();
+      // Setup creates the first user and nothing else: no link, no example data
+      const linkRows = await db.execute<{ n: string }>(sql`SELECT count(*) AS n FROM links`);
+      expect(Number(linkRows.rows[0]?.n)).toBe(0);
       expect(await getSetting(db, 'site_name')).toBe('My links');
       expect(await getSetting(db, 'setup_token_hash')).toBeUndefined();
       const completed = log.lines.find((line) => line['event'] === 'setup.completed');

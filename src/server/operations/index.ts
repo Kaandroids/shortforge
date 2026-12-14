@@ -9,6 +9,7 @@ export {
   type Database,
   type DatabaseCheck,
   type Db,
+  type DbTransaction,
 } from './database.js';
 export { StartupAborted, StartupError } from './errors.js';
 export { runMigrations } from './migrations.js';
