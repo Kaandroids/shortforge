@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mockup: quick shorten (M3)</title>
+<style>
+/* Mantine defaults with the M2 theme: primary blue, primaryShade 8, dimmed gray.7, error red.9. */
+:root{--font:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+--primary:#1971c2;--primary-light:#e7f5ff;--red:#c92a2a;--red-light:#fff5f5;--green-light:#ebfbee;--blue-light:#e7f5ff;
+--gray1:#f1f3f5;--gray3:#dee2e6;--gray4:#ced4da;--dimmed:#495057;--text:#000;--radius:4px}
+*{box-sizing:border-box}body{margin:0;font-family:var(--font);font-size:16px;line-height:1.55;color:var(--text);background:#fff}
+.mock-caption{background:#212529;color:#fff;font-size:13px;padding:8px 16px}.mock-caption b{font-weight:600}
+.frame{border:1px solid var(--gray3);border-radius:8px;overflow:hidden;margin:16px;background:#fff}
+.frame>.label{font-size:12px;font-weight:600;color:var(--dimmed);background:var(--gray1);padding:6px 12px;border-bottom:1px solid var(--gray3);text-transform:uppercase;letter-spacing:.03em}
+.states{display:grid;grid-template-columns:repeat(auto-fill,minmax(520px,1fr))}
+header.shell{height:60px;border-bottom:1px solid var(--gray3);display:flex;align-items:center;gap:8px;padding:0 16px;background:#fff}
+.brand{font-weight:700;font-size:18px;margin-right:16px;color:var(--text);text-decoration:none}
+nav.main{display:flex;gap:4px;flex:1}nav.main a{font-size:14px;font-weight:500;color:var(--text);text-decoration:none;padding:6px 12px;border-radius:var(--radius)}
+nav.main a[aria-current=page]{background:var(--primary-light);color:var(--primary)}
+.usermenu{display:flex;align-items:center;gap:8px;font-size:14px;font-weight:500;padding:4px 10px;border:0;background:none;font-family:inherit}
+.avatar{width:26px;height:26px;border-radius:50%;background:var(--primary-light);color:var(--primary);display:inline-flex;align-items:center;justify-content:center;font-size:12px;font-weight:700}
+main.content{padding:24px 32px;max-width:620px}
+h1{font-size:28px;line-height:1.3;margin:0 0 8px;font-weight:700}p{margin:0 0 12px}.dimmed{color:var(--dimmed)}.small{font-size:14px}.xs{font-size:12px}a{color:var(--primary)}
+.paper{border:1px solid var(--gray3);border-radius:8px;padding:20px;margin-bottom:16px;background:#fff}
+.field{margin-bottom:14px}.field label{display:block;font-size:14px;font-weight:500;margin-bottom:2px}.desc{font-size:12px;color:var(--dimmed);margin-bottom:4px}
+.input{width:100%;height:36px;border:1px solid var(--gray4);border-radius:var(--radius);padding:0 12px;font-size:14px;background:#fff;display:flex;align-items:center;overflow:hidden;white-space:nowrap}.input.ph{color:#868e96}.input.err{border-color:var(--red);color:var(--red)}
+.error{font-size:12px;color:var(--red);margin-top:4px}
+.btn{display:inline-flex;align-items:center;justify-content:center;height:36px;padding:0 18px;border-radius:var(--radius);font-size:14px;font-weight:600;font-family:inherit;border:1px solid transparent;cursor:pointer;text-decoration:none}
+.btn-filled{background:var(--primary);color:#fff}.btn-default{background:#fff;color:var(--text);border-color:var(--gray4)}.btn-sm{height:28px;padding:0 10px;font-size:13px}
+.foot{display:flex;gap:8px;margin-top:8px}
+.result{border-radius:8px;padding:14px;font-size:14px}.result.ok{background:var(--green-light)}.result.info{background:var(--blue-light)}
+.short{display:flex;gap:8px;align-items:center;margin:6px 0 10px}.short a{font-weight:600}
+.alert{border-radius:var(--radius);padding:10px 14px;font-size:14px;margin:0 0 12px}.alert-red{background:var(--red-light);color:var(--red)}
+code{font-family:var(--mono);font-size:13px;background:var(--gray1);padding:1px 5px;border-radius:3px}
+</style>
+</head>
+<body>
+<div class="mock-caption"><b>Mockup: quick shorten</b> · <code style="background:#343a40;color:#fff">/admin/new?url=https%3A%2F%2Fexample.com%2Fblog%2F2026%2Fhow-we-ship&amp;title=How%20we%20ship%20-%20Example%20Blog</code> · issue 8 (#45) · inside the shell · follows the quick-shorten prototype. Shorten is never focused on load and ignores clicks for 500 ms after the pre-filled form appears. Not functional.</div>
+
+<div class="frame">
+  <div class="label">Pre-filled by the bookmarklet (nothing is created yet)</div>
+  <header class="shell">
+    <a class="brand" href="#">Shortforge</a>
+    <nav class="main" aria-label="Main"><a href="#" aria-current="page">Links</a><a href="#">Tools</a><a href="#">Users</a><a href="#">Account</a><a href="#">About</a></nav>
+    <button class="usermenu"><span class="avatar" aria-hidden="true">A</span>alice <span aria-hidden="true">&#9662;</span></button>
+  </header>
+  <main class="content" id="content">
+    <h1>Quick shorten</h1>
+    <p class="small dimmed">Check the address and confirm. Nothing is created until you select Shorten.</p>
+    <form class="paper">
+      <div class="field"><label>Long URL</label><div class="input">https://example.com/blog/2026/how-we-ship</div></div>
+      <div class="field"><label>Title</label><div class="desc">Leave empty to fetch the page title.</div><div class="input">How we ship - Example Blog</div></div>
+      <div class="field"><label>Custom keyword (optional)</label><div class="desc">Letters, digits, - and _; case matters. Empty: a random keyword of 6 characters.</div><div class="input ph">Random keyword</div></div>
+      <div class="foot"><button class="btn btn-filled" type="button">Shorten</button><a class="btn btn-default" href="#">Cancel</a></div>
+    </form>
+  </main>
+</div>
+
+<div class="states">
+  <div class="frame"><div class="label">Keyword taken: field error, title and URL kept</div>
+    <main class="content">
+      <h1>Quick shorten</h1>
+      <form class="paper">
+        <div class="field"><label>Long URL</label><div class="input">https://example.com/blog/2026/how-we-ship</div></div>
+        <div class="field"><label>Title</label><div class="input">How we ship - Example Blog</div></div>
+        <div class="field"><label>Custom keyword (optional)</label><div class="input err" aria-invalid="true">ship</div><div class="error">This keyword is already taken</div></div>
+        <div class="foot"><button class="btn btn-filled" type="button">Shorten</button><a class="btn btn-default" href="#">Cancel</a></div>
+      </form>
+    </main></div>
+
+  <div class="frame"><div class="label">Created</div>
+    <main class="content">
+      <h1>Quick shorten</h1>
+      <div class="result ok" role="status"><b>Link created</b>
+        <div class="short"><a href="#">https://sho.rt/q7m2zd</a><button class="btn btn-default btn-sm">Copy</button></div>
+        <div class="foot"><a class="btn btn-filled" href="#">Open details</a><a class="btn btn-default" href="#">Go to links</a></div></div>
+    </main></div>
+
+  <div class="frame"><div class="label">The URL already has a short link</div>
+    <main class="content">
+      <h1>Quick shorten</h1>
+      <div class="result info" role="status"><b>This URL already has a short link</b>
+        <div class="short"><a href="#">https://sho.rt/ship26</a><button class="btn btn-default btn-sm">Copy</button></div>
+        <div class="foot"><a class="btn btn-filled" href="#">Open details</a><a class="btn btn-default" href="#">Go to links</a></div></div>
+    </main></div>
+
+  <div class="frame"><div class="label">Refused URL (a short URL of this site); the page stays usable</div>
+    <main class="content">
+      <h1>Quick shorten</h1>
+      <form class="paper">
+        <div class="field"><label>Long URL</label><div class="input err" aria-invalid="true">https://sho.rt/docs</div><div class="error">This is already a short URL of this site</div></div>
+        <div class="field"><label>Title</label><div class="input">Product documentation</div></div>
+        <div class="field"><label>Custom keyword (optional)</label><div class="input"></div></div>
+        <div class="foot"><button class="btn btn-filled" type="button">Shorten</button><a class="btn btn-default" href="#">Cancel</a></div>
+      </form>
+    </main></div>
+</div>
+</body>
+</html>

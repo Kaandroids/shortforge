@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mockup: link detail (M3)</title>
+<style>
+/* Mantine defaults with the M2 theme: primary blue, primaryShade 8, dimmed gray.7, error red.9. */
+:root{--font:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+--primary:#1971c2;--primary-light:#e7f5ff;--red:#c92a2a;--red-filled:#e03131;--red-light:#fff5f5;
+--gray0:#f8f9fa;--gray1:#f1f3f5;--gray2:#e9ecef;--gray3:#dee2e6;--gray4:#ced4da;--dimmed:#495057;--text:#000;--radius:4px}
+*{box-sizing:border-box}body{margin:0;font-family:var(--font);font-size:16px;line-height:1.55;color:var(--text);background:#fff}
+.mock-caption{background:#212529;color:#fff;font-size:13px;padding:8px 16px}.mock-caption b{font-weight:600}
+.frame{border:1px solid var(--gray3);border-radius:8px;overflow:hidden;margin:16px;background:#fff}
+.frame>.label{font-size:12px;font-weight:600;color:var(--dimmed);background:var(--gray1);padding:6px 12px;border-bottom:1px solid var(--gray3);text-transform:uppercase;letter-spacing:.03em}
+.states{display:grid;grid-template-columns:repeat(auto-fill,minmax(460px,1fr))}
+header.shell{height:60px;border-bottom:1px solid var(--gray3);display:flex;align-items:center;gap:8px;padding:0 16px;background:#fff}
+.brand{font-weight:700;font-size:18px;margin-right:16px;color:var(--text);text-decoration:none}
+nav.main{display:flex;gap:4px;flex:1}nav.main a{font-size:14px;font-weight:500;color:var(--text);text-decoration:none;padding:6px 12px;border-radius:var(--radius)}
+nav.main a[aria-current=page]{background:var(--primary-light);color:var(--primary)}
+.usermenu{display:flex;align-items:center;gap:8px;font-size:14px;font-weight:500;padding:4px 10px;border:0;background:none;font-family:inherit}
+.avatar{width:26px;height:26px;border-radius:50%;background:var(--primary-light);color:var(--primary);display:inline-flex;align-items:center;justify-content:center;font-size:12px;font-weight:700}
+main.content{padding:24px 32px;max-width:900px}
+.row{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:16px}
+h1{font-size:28px;line-height:1.3;margin:0;font-weight:700}h2{font-size:18px;margin:0 0 12px;font-weight:700}
+p{margin:0 0 12px}.dimmed{color:var(--dimmed)}.small{font-size:14px}.xs{font-size:12px}a{color:var(--primary)}
+.paper{border:1px solid var(--gray3);border-radius:8px;padding:16px;margin-bottom:16px;background:#fff}
+dl{display:grid;grid-template-columns:130px 1fr;gap:8px 12px;margin:0;font-size:14px}dt{color:var(--dimmed)}dd{margin:0;overflow-wrap:anywhere}
+.input{height:36px;border:1px solid var(--gray4);border-radius:var(--radius);padding:0 12px;font-size:14px;background:var(--gray0);display:inline-flex;align-items:center;width:320px}
+.textarea{border:1px solid var(--gray4);border-radius:var(--radius);padding:8px 12px;font-size:14px;min-height:64px;width:100%}
+.btn{display:inline-flex;align-items:center;justify-content:center;height:36px;padding:0 18px;border-radius:var(--radius);font-size:14px;font-weight:600;font-family:inherit;border:1px solid transparent;cursor:pointer;text-decoration:none}
+.btn-filled{background:var(--primary);color:#fff}.btn-default{background:#fff;color:var(--text);border-color:var(--gray4)}.btn-outline{background:#fff;color:var(--primary);border-color:var(--primary)}
+.btn-red-outline{background:#fff;color:var(--red);border-color:var(--red)}.btn-sm{height:30px;padding:0 12px;font-size:13px}
+.actions{display:flex;gap:8px}
+.alert{border-radius:var(--radius);padding:10px 14px;font-size:14px;margin:0 0 16px}.alert-red{background:var(--red-light);color:var(--red)}
+.skel{height:14px;border-radius:4px;background:linear-gradient(90deg,var(--gray2),var(--gray1),var(--gray2));margin-bottom:10px}
+code{font-family:var(--mono);font-size:13px;background:var(--gray1);padding:1px 5px;border-radius:3px}
+</style>
+</head>
+<body>
+<div class="mock-caption"><b>Mockup: link detail</b> · <code style="background:#343a40;color:#fff">/admin/links/42</code> · issue 7 (#44) · inside the shell · follows the link detail prototype, without the QR code (M6) and the public statistics link (M4). Not functional.</div>
+
+<div class="frame">
+  <div class="label">Page</div>
+  <header class="shell">
+    <a class="brand" href="#">Shortforge</a>
+    <nav class="main" aria-label="Main"><a href="#" aria-current="page">Links</a><a href="#">Tools</a><a href="#">Users</a><a href="#">Account</a><a href="#">About</a></nav>
+    <button class="usermenu"><span class="avatar" aria-hidden="true">A</span>alice <span aria-hidden="true">&#9662;</span></button>
+  </header>
+  <main class="content" id="content">
+    <p class="small"><a href="#">&larr; Back to links</a></p>
+    <div class="row"><h1>sho.rt/docs</h1><div class="actions"><button class="btn btn-default">Edit</button><button class="btn btn-red-outline">Delete</button></div></div>
+    <div class="paper">
+      <dl>
+        <dt>Short URL</dt><dd><span class="input" aria-label="Short URL">https://sho.rt/docs</span> <button class="btn btn-default btn-sm">Copy</button></dd>
+        <dt>Long URL</dt><dd><a href="#" rel="noopener noreferrer">https://example.com/documentation/getting-started</a></dd>
+        <dt>Title</dt><dd>Product documentation</dd>
+        <dt>Created</dt><dd>Nov 28, 2026, 10:41 AM by alice</dd>
+        <dt>Updated</dt><dd>Dec 3, 2026, 4:12 PM</dd>
+        <dt>Clicks</dt><dd>412 · <a href="#stats">View statistics</a></dd>
+      </dl>
+    </div>
+    <div class="paper" id="share">
+      <h2>Share</h2>
+      <label class="small" style="display:block;font-weight:500;margin-bottom:2px">Tweet text</label>
+      <div class="textarea">Product documentation https://sho.rt/docs</div>
+      <p class="xs dimmed" style="margin:4px 0 12px">41 / 280</p>
+      <div class="actions"><a class="btn btn-outline" href="#" target="_blank" rel="noopener noreferrer">Share with Twitter</a><a class="btn btn-outline" href="#" target="_blank" rel="noopener noreferrer">Share with Facebook</a></div>
+    </div>
+    <section class="paper" id="stats" aria-labelledby="stats-h">
+      <h2 id="stats-h">Statistics</h2>
+      <p class="small dimmed" style="margin:0">Statistics will appear here.</p>
+    </section>
+    <p class="xs dimmed">The statistics section is the slot that stats fills in M4 by registering its panel; until then it shows the sentence above.</p>
+  </main>
+</div>
+
+<div class="states">
+  <div class="frame"><div class="label">Unicode host: the punycode form is shown too</div>
+    <main class="content"><div class="paper"><dl><dt>Long URL</dt><dd><a href="#" rel="noopener noreferrer">https://bücher.example/neu</a><br><span class="xs dimmed">Shown in browsers as xn--bcher-kva.example</span></dd></dl></div></main></div>
+  <div class="frame"><div class="label">Not found (also for a malformed id)</div>
+    <main class="content">
+      <h1>Link not found</h1>
+      <p class="small dimmed" style="margin-top:8px">This link does not exist. It may have been deleted.</p>
+      <a class="btn btn-default" href="#">Back to links</a></main></div>
+
+  <div class="frame"><div class="label">Loading</div>
+    <main class="content"><div class="skel" style="width:40%;height:28px"></div><div class="paper"><div class="skel" style="width:80%"></div><div class="skel" style="width:60%"></div><div class="skel" style="width:70%"></div></div></main></div>
+
+  <div class="frame"><div class="label">Error</div>
+    <main class="content">
+      <div class="alert alert-red" role="alert"><b>The link could not be loaded</b><br>The server could not complete the request. Try again later. Request id: <code>c81d2f04-5a7e-4b1c-8e3f-9d06a4b2e715</code></div>
+      <button class="btn btn-default">Try again</button></main></div>
+
+  <div class="frame"><div class="label">Creator deleted</div>
+    <main class="content"><div class="paper"><dl><dt>Created</dt><dd>Oct 4, 2026, 9:02 AM by a deleted user</dd></dl></div></main></div>
+</div>
+</body>
+</html>

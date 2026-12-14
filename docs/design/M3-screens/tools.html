@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mockup: tools (M3)</title>
+<style>
+/* Mantine defaults with the M2 theme: primary blue, primaryShade 8, dimmed gray.7, error red.9. */
+:root{--font:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+--primary:#1971c2;--primary-light:#e7f5ff;--gray0:#f8f9fa;--gray1:#f1f3f5;--gray3:#dee2e6;--gray4:#ced4da;--dimmed:#495057;--text:#000;--radius:4px}
+*{box-sizing:border-box}body{margin:0;font-family:var(--font);font-size:16px;line-height:1.55;color:var(--text);background:#fff}
+.mock-caption{background:#212529;color:#fff;font-size:13px;padding:8px 16px}.mock-caption b{font-weight:600}
+.frame{border:1px solid var(--gray3);border-radius:8px;overflow:hidden;margin:16px;background:#fff;position:relative}
+.frame>.label{font-size:12px;font-weight:600;color:var(--dimmed);background:var(--gray1);padding:6px 12px;border-bottom:1px solid var(--gray3);text-transform:uppercase;letter-spacing:.03em}
+header.shell{height:60px;border-bottom:1px solid var(--gray3);display:flex;align-items:center;gap:8px;padding:0 16px;background:#fff}
+.brand{font-weight:700;font-size:18px;margin-right:16px;color:var(--text);text-decoration:none}
+nav.main{display:flex;gap:4px;flex:1}nav.main a{font-size:14px;font-weight:500;color:var(--text);text-decoration:none;padding:6px 12px;border-radius:var(--radius)}
+nav.main a[aria-current=page]{background:var(--primary-light);color:var(--primary)}
+.usermenu{display:flex;align-items:center;gap:8px;font-size:14px;font-weight:500;padding:4px 10px;border:0;background:none;font-family:inherit}
+.avatar{width:26px;height:26px;border-radius:50%;background:var(--primary-light);color:var(--primary);display:inline-flex;align-items:center;justify-content:center;font-size:12px;font-weight:700}
+main.content{padding:24px 32px;max-width:800px}
+h1{font-size:28px;line-height:1.3;margin:0 0 16px;font-weight:700}h2{font-size:18px;margin:0 0 8px;font-weight:700}
+p{margin:0 0 12px}.dimmed{color:var(--dimmed)}.small{font-size:14px}.xs{font-size:12px}a{color:var(--primary)}
+.paper{border:1px solid var(--gray3);border-radius:8px;padding:20px;margin-bottom:16px;background:#fff}
+.btn{display:inline-flex;align-items:center;justify-content:center;height:36px;padding:0 18px;border-radius:var(--radius);font-size:14px;font-weight:600;font-family:inherit;border:1px solid transparent;cursor:pointer;text-decoration:none}
+.btn-filled{background:var(--primary);color:#fff}.btn-default{background:#fff;color:var(--text);border-color:var(--gray4)}.btn-lg{height:42px;padding:0 22px;font-size:15px}
+pre{font-family:var(--mono);font-size:12px;background:var(--gray1);padding:10px 12px;border-radius:var(--radius);white-space:pre-wrap;word-break:break-all;margin:0 0 10px}
+.hint{display:inline-block;margin-left:10px;font-size:13px;background:#212529;color:#fff;padding:4px 8px;border-radius:4px;vertical-align:middle}
+code{font-family:var(--mono);font-size:13px;background:var(--gray1);padding:1px 5px;border-radius:3px}
+</style>
+</head>
+<body>
+<div class="mock-caption"><b>Mockup: tools</b> · <code style="background:#343a40;color:#fff">/admin/tools</code> · issue 8 (#45) · inside the shell · follows the tools prototype; PUBLIC_URL is https://sho.rt. Not functional.</div>
+
+<div class="frame">
+  <div class="label">Page (the drag button was just clicked: the hint shows)</div>
+  <header class="shell">
+    <a class="brand" href="#">Shortforge</a>
+    <nav class="main" aria-label="Main"><a href="#">Links</a><a href="#" aria-current="page">Tools</a><a href="#">Users</a><a href="#">Account</a><a href="#">About</a></nav>
+    <button class="usermenu"><span class="avatar" aria-hidden="true">A</span>alice <span aria-hidden="true">&#9662;</span></button>
+  </header>
+  <main class="content" id="content">
+    <h1>Tools</h1>
+    <section class="paper" aria-labelledby="bm-h">
+      <h2 id="bm-h">Shorten bookmarklet</h2>
+      <p class="small">Drag this button to your bookmarks bar. On any page, select it to open a pre-filled form here. You confirm before a link is created.</p>
+      <p><a class="btn btn-filled btn-lg" href="#" aria-describedby="bm-desc">Shorten with Shortforge</a><span class="hint" role="status">Drag this button to your bookmarks bar</span></p>
+      <p class="xs dimmed" id="bm-desc">Selecting it on this page does nothing: it works from your bookmarks bar.</p>
+      <p class="small">Cannot drag it? Copy the code and paste it as the address of a new bookmark.</p>
+      <pre>javascript:(function(){window.open("https://sho.rt/admin/new?url="+encodeURIComponent(location.href)+'&amp;title='+encodeURIComponent(document.title),'_blank','noopener')})();</pre>
+      <p style="display:flex;gap:8px;align-items:center;margin:0"><button class="btn btn-default">Copy code</button><a class="small" href="#">Try it: open the form with an example</a></p>
+    </section>
+    <section class="paper" aria-labelledby="type-h">
+      <h2 id="type-h">Shorten by typing</h2>
+      <p class="small">Type the short domain in front of any address in the browser's address bar:</p>
+      <pre>https://sho.rt/https://example.com/page</pre>
+      <p class="small dimmed" style="margin:0">This opens the quick-shorten form with the address filled in. It does not create a link by itself.</p>
+    </section>
+  </main>
+</div>
+</body>
+</html>
