@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { problemSchema } from '../shared/problem.js';
 import { createAccounts } from './accounts/index.js';
 import type { ApiFeature } from './api/index.js';
+import { createLinks } from './links/index.js';
 import {
   createSetupGate,
   runMigrations,
@@ -100,7 +101,8 @@ describe.skipIf(skipWithoutDatabase)('the authentication matrix', () => {
       setup: createSetupGate({ db, hasUsers: () => Promise.resolve(true) }),
       createUser: () => Promise.reject(new Error('not used')),
     });
-    app = await buildMatrixApp(config, [matrixFeature, site]);
+    const linksFeature = createLinks({ db, config, fetchTitle: () => Promise.resolve(null) });
+    app = await buildMatrixApp(config, [matrixFeature, site, linksFeature.feature]);
     // All users are equal: the session rows run for a first and a second user.
     for (let n = 0; n < 2; n++) {
       const created = await createTestUser(db, { passwords });
@@ -288,6 +290,52 @@ describe.skipIf(skipWithoutDatabase)('the authentication matrix', () => {
         const response = await call(method, url, { authorization: 'Basic dXNlcjpwdw==' }, payload);
         expect(response.statusCode).toBe(401);
       });
+    });
+  });
+
+  describe.each([[0], [1]])('GET /links (session or key), signed in as user %i', (index) => {
+    const own = () => ({ cookie: cookies[index] ?? '' });
+
+    it('answers 401 without a credential', async () => {
+      const response = await call('GET', '/links', { origin: 'https://evil.example' });
+      expect(response.statusCode).toBe(401);
+      expect(response.headers['www-authenticate']).toBe('Bearer');
+    });
+
+    it('lets a session through, with or without an Origin', async () => {
+      expect((await call('GET', '/links', { ...own(), origin: ORIGIN })).statusCode).toBe(200);
+      expect((await call('GET', '/links', own())).statusCode).toBe(200);
+      expect(
+        (await call('GET', '/links', { ...own(), origin: 'https://evil.example' })).statusCode,
+      ).toBe(200);
+    });
+
+    it('lets a valid key through without Origin, and with a foreign one', async () => {
+      const bearer = await bearerFor(db, users[index]?.id ?? '');
+      expect((await call('GET', '/links', bearer)).statusCode).toBe(200);
+      expect(
+        (await call('GET', '/links', { ...bearer, origin: 'https://evil.example' })).statusCode,
+      ).toBe(200);
+    });
+
+    it('answers 401 for a revoked, unknown or malformed key, even with a valid cookie', async () => {
+      for (const bad of [revokedKey, unknownKey, { authorization: 'Bearer test-key' }]) {
+        expect((await call('GET', '/links', bad)).statusCode).toBe(401);
+        expect((await call('GET', '/links', { ...own(), ...bad })).statusCode).toBe(401);
+      }
+    });
+
+    it('lets the cookie decide when Authorization has another scheme', async () => {
+      const headers = { ...own(), authorization: 'Basic dXNlcjpwdw==' };
+      expect((await call('GET', '/links', headers)).statusCode).toBe(200);
+      expect(
+        (await call('GET', '/links', { authorization: 'Basic dXNlcjpwdw==' })).statusCode,
+      ).toBe(401);
+    });
+
+    it('answers 401 before it looks at the query', async () => {
+      expect((await call('GET', '/links?page=0')).statusCode).toBe(401);
+      expect((await call('GET', '/links?page=0', own())).statusCode).toBe(400);
     });
   });
 
