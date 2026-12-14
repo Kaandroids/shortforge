@@ -224,13 +224,14 @@ export const MAX_WILDCARDS = 10;
 const optionalText = (description: string, values?: readonly string[]) =>
   z
     .string()
-    .max(MAX_SEARCH_LENGTH)
+    .max(MAX_SEARCH_LENGTH, { error: t('links.list.searchLength') })
     .optional()
     .describe(description)
     .meta(values === undefined ? {} : { enum: [...values] });
 
 /** The query of `GET /links`, before `parseListQuery` has checked the combinations. */
 export const listQuerySchema = pagedQuerySchema.extend({
+  // Lengths count UTF-16 code units (the JSON Schema `maxLength` of the document says characters).
   q: z
     .string()
     .max(MAX_SEARCH_LENGTH, { error: t('links.list.searchLength') })

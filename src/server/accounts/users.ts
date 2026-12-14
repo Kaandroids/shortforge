@@ -7,7 +7,13 @@ import {
 } from '../../shared/accounts.js';
 import { problem, type FieldError } from '../../shared/problem.js';
 import { t } from '../../shared/strings.js';
-import { audit, type AuditActor, type AuditContext, type Db } from '../operations/index.js';
+import {
+  audit,
+  type AuditActor,
+  type AuditContext,
+  type Db,
+  type DbTransaction,
+} from '../operations/index.js';
 import { isUniqueViolation } from './db-errors.js';
 import { argon2Passwords, type Passwords } from './passwords.js';
 import { holdCaller, type VerifiedCaller } from './reauth.js';
@@ -205,7 +211,10 @@ export async function getUserInfo(db: Db, id: string): Promise<UserInfo | undefi
  * The user names of the given ids, as a map from id to username. An id with no user is left out.
  * Read-only; for the modules that store a user id and show the name.
  */
-export async function usernamesById(db: Db, ids: readonly string[]): Promise<Map<string, string>> {
+export async function usernamesById(
+  db: Db | DbTransaction,
+  ids: readonly string[],
+): Promise<Map<string, string>> {
   const unique = [...new Set(ids)];
   if (unique.length === 0) return new Map();
   const rows = await db

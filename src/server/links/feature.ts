@@ -29,7 +29,7 @@ export interface Links {
   feature: ApiFeature;
   createLink(input: CreateLinkInput, context: CreateLinkContext): Promise<CreateLinkResult>;
   /** One page of links; `query` is checked with `parseListQuery`. */
-  listLinks(query: ListQuery): Promise<LinkList>;
+  listLinks(query: ListQuery, context?: { requestId?: string }): Promise<LinkList>;
 }
 
 /** Builds the links part of the application: the bound functions and the feature with its routes. */
@@ -49,6 +49,7 @@ export function createLinks(deps: LinksDeps): Links {
       },
     },
     createLink: (input, context) => createLink(bound, input, context),
-    listLinks: (query) => listLinks({ db: deps.db, siteTimezone: deps.config.siteTimezone }, query),
+    listLinks: (query, context) =>
+      listLinks({ db: deps.db, siteTimezone: deps.config.siteTimezone }, query, context),
   };
 }

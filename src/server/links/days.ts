@@ -39,7 +39,8 @@ function wallClock(ms: number, timeZone: string): number {
  * The UTC instant at which the calendar day `year`-`month`-`day` begins in `timeZone`: the first
  * instant whose wall clock reads that day. A day that starts at 01:00 because the clocks jump over
  * midnight starts then; a midnight that occurs twice starts at its first occurrence. `month` is
- * 1 to 12 and a `day` past the end of the month rolls into the next.
+ * 1 to 12 and a `day` past the end of the month rolls into the next. A day that never existed
+ * answers the start of the day after it.
  */
 export function dayStartOf(year: number, month: number, day: number, timeZone: string): Date {
   const midnight = new Date(0);
@@ -58,7 +59,9 @@ export function dayStartOf(year: number, month: number, day: number, timeZone: s
       const wall = wallClock(instant, timeZone);
       return wall >= wanted && wall < wanted + DAY_MS;
     });
-  if (starts.length === 0) throw new RangeError(`no start of ${year}-${month}-${day}`);
+  // A day the zone skipped (Pacific/Apia, 2011-12-30) is empty: it ends where it would begin, so
+  // it "starts" with the next day.
+  if (starts.length === 0) return dayStartOf(year, month, day + 1, timeZone);
   return new Date(Math.min(...starts));
 }
 

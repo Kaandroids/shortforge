@@ -58,6 +58,14 @@ describe('dayStart', () => {
     expect(iso(dayStart('2026-07-01', 'Asia/Kolkata'))).toBe('2026-06-30T18:30:00.000Z');
   });
 
+  it('gives a day that never existed the start of the next day (Pacific/Apia, 2011-12-30)', () => {
+    const zone = 'Pacific/Apia';
+    expect(iso(dayStart('2011-12-30', zone))).toBe(iso(dayStart('2011-12-31', zone)));
+    expect(iso(dayStart('2011-12-31', zone))).toBe('2011-12-30T10:00:00.000Z');
+    // Both bounds of a between over the missing day are the same instant: an empty range.
+    expect(iso(nextDayStart('2011-12-30', zone))).toBe(iso(dayStart('2011-12-30', zone)));
+  });
+
   it('refuses a malformed date', () => {
     expect(() => dayStart('2026-7-1', 'UTC')).toThrow(RangeError);
   });

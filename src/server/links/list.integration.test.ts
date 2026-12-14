@@ -12,7 +12,7 @@ import { expectContract } from '../test/contract.js';
 import { createTestDatabase, skipWithoutDatabase, type TestDatabase } from '../test/database.js';
 import { linksApp } from '../test/links.js';
 import { getLinkTotals, getLinksWithSameUrl, parseListQuery } from './index.js';
-import { listLinks } from './list.js';
+import { listLinks, pageSelect } from './list.js';
 import { links } from './schema.js';
 
 interface Seed {
@@ -653,6 +653,32 @@ describe.skipIf(skipWithoutDatabase)('GET /api/v1/links against PostgreSQL', () 
   });
 
   describe('indexes', () => {
+    // EXPLAINs the statement that listLinks builds for the page, with its own parameters.
+    async function explain(query: string): Promise<string> {
+      const built = pageSelect(db, parseListQuery(parseQuery(query)), 'UTC').toSQL();
+      const client = await testDb.database.pool.connect();
+      try {
+        await client.query('BEGIN');
+        await client.query('SET LOCAL enable_seqscan = off');
+        const result = await client.query<Record<string, string>>(
+          `EXPLAIN ${built.sql}`,
+          built.params,
+        );
+        return result.rows.map((row) => String(Object.values(row)[0])).join('\n');
+      } finally {
+        await client.query('ROLLBACK');
+        client.release();
+      }
+    }
+    const parseQuery = (query: string) => {
+      const params = new URLSearchParams(query);
+      return {
+        page: 1,
+        pageSize: 25,
+        ...Object.fromEntries(params.entries()),
+      };
+    };
+
     it('serves the default order from links_created_at_idx', async () => {
       await seed(
         ...Array.from({ length: 50 }, (_, n) => ({
@@ -661,27 +687,13 @@ describe.skipIf(skipWithoutDatabase)('GET /api/v1/links against PostgreSQL', () 
         })),
       );
       await db.execute(sql`ANALYZE links`);
-      const plan = await db.transaction(async (tx) => {
-        await tx.execute(sql`SET LOCAL enable_seqscan = off`);
-        const result = await tx.execute(
-          sql`EXPLAIN SELECT * FROM links ORDER BY created_at DESC, id DESC LIMIT 25 OFFSET 0`,
-        );
-        return result.rows.map((row) => String(Object.values(row)[0])).join('\n');
-      });
-      expect(plan).toContain('links_created_at_idx');
+      expect(await explain('')).toContain('links_created_at_idx');
     });
 
     it('serves the clicks order from links_click_count_idx', async () => {
       await seed(...Array.from({ length: 50 }, (_, n) => ({ keyword: `cx-${n}`, clicks: n })));
       await db.execute(sql`ANALYZE links`);
-      const plan = await db.transaction(async (tx) => {
-        await tx.execute(sql`SET LOCAL enable_seqscan = off`);
-        const result = await tx.execute(
-          sql`EXPLAIN SELECT * FROM links ORDER BY click_count DESC, id DESC LIMIT 25 OFFSET 0`,
-        );
-        return result.rows.map((row) => String(Object.values(row)[0])).join('\n');
-      });
-      expect(plan).toContain('links_click_count_idx');
+      expect(await explain('sort=clicks')).toContain('links_click_count_idx');
     });
   });
 
@@ -701,6 +713,35 @@ describe.skipIf(skipWithoutDatabase)('GET /api/v1/links against PostgreSQL', () 
           parseListQuery({ page: 1, pageSize: 25 }),
         ),
       ).rejects.toMatchObject({ slug: 'unavailable', status: 503 });
+    });
+
+    it('logs a warning with the request id and the SQLSTATE only', async () => {
+      await seed({ keyword: 'a' });
+      const captured = captureLogger();
+      setLogger(captured.logger);
+      try {
+        await expect(
+          listLinks(
+            {
+              db,
+              siteTimezone: 'UTC',
+              inTransaction: async (tx) => {
+                await tx.execute(sql`SET LOCAL statement_timeout = '50ms'`);
+                await tx.execute(sql`SELECT pg_sleep(0.5) /* secret-query-text */`);
+              },
+            },
+            parseListQuery({ page: 1, pageSize: 25 }),
+            { requestId: 'req-41' },
+          ),
+        ).rejects.toMatchObject({ status: 503 });
+      } finally {
+        setLogger(captureLogger().logger);
+      }
+      const warned = captured.lines.filter((line) => line['level'] === 40);
+      expect(warned).toHaveLength(1);
+      expect(warned[0]).toMatchObject({ requestId: 'req-41', sqlstate: '57014' });
+      expect(JSON.stringify(captured.lines)).not.toContain('secret-query-text');
+      expect(JSON.stringify(captured.lines)).not.toContain('pg_sleep');
     });
   });
 });

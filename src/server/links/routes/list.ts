@@ -1,7 +1,6 @@
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { linkPageSchema, listQuerySchema } from '../../../shared/links.js';
 import { pageInfo } from '../../api/index.js';
-import { usernamesById } from '../../accounts/index.js';
 import type { Config, Db } from '../../operations/index.js';
 import { toLinkBody } from '../body.js';
 import { listLinks, parseListQuery } from '../list.js';
@@ -27,13 +26,11 @@ export const listRoutes =
       },
       async (request) => {
         const query = parseListQuery(request.query);
-        const list = await listLinks({ db, siteTimezone: config.siteTimezone }, query);
-        const creators = list.items.flatMap((item) =>
-          item.createdBy === null ? [] : [item.createdBy],
-        );
-        const usernames = await usernamesById(db, creators);
+        const list = await listLinks({ db, siteTimezone: config.siteTimezone }, query, {
+          requestId: request.id,
+        });
         return {
-          items: list.items.map((item) => toLinkBody(item, config.publicUrl, usernames)),
+          items: list.items.map((item) => toLinkBody(item, config.publicUrl, list.usernames)),
           ...pageInfo(query.page, query.pageSize, list.totalItems),
           summary: list.summary,
         };

@@ -10,7 +10,8 @@ import {
 } from '../../shared/links.js';
 import { problem, type FieldError } from '../../shared/problem.js';
 import { t } from '../../shared/strings.js';
-import type { Db, DbTransaction } from '../operations/index.js';
+import { usernamesById } from '../accounts/index.js';
+import { getLogger, type Db, type DbTransaction } from '../operations/index.js';
 import { dayStart, nextDayStart } from './days.js';
 import { toRecord, type LinkRecord } from './record.js';
 import { links } from './schema.js';
@@ -39,6 +40,8 @@ export interface LinkList {
   items: LinkRecord[];
   /** The number of matching links. */
   totalItems: number;
+  /** The names of the creators of the items, read in the same snapshot. */
+  usernames: Map<string, string>;
   summary: { allLinks: number; allClicks: number; matchedClicks: number };
 }
 
@@ -247,6 +250,17 @@ export async function getLinksWithSameUrl(
     .orderBy(asc(links.id));
 }
 
+/** The select of the page: the one statement `listLinks` runs for the rows. */
+export function pageSelect(db: Queryable, query: ListQuery, timeZone: string) {
+  return db
+    .select()
+    .from(links)
+    .where(and(...conditions(query, timeZone)))
+    .orderBy(ORDER_KEYWORDS[query.order](SORT_COLUMNS[query.sort]), desc(links.id))
+    .limit(query.pageSize)
+    .offset((query.page - 1) * query.pageSize);
+}
+
 export interface ListDeps {
   db: Db;
   siteTimezone: string;
@@ -267,7 +281,11 @@ function isStatementTimeout(error: unknown): boolean {
  * One page of the links that match `query`, with the counters. The three reads share one
  * snapshot, so the page and its totals agree, and the transaction is read-only and limited to 5 s.
  */
-export async function listLinks(deps: ListDeps, query: ListQuery): Promise<LinkList> {
+export async function listLinks(
+  deps: ListDeps,
+  query: ListQuery,
+  context: { requestId?: string } = {},
+): Promise<LinkList> {
   const where = and(...conditions(query, deps.siteTimezone));
   try {
     return await deps.db.transaction(
@@ -284,19 +302,16 @@ export async function listLinks(deps: ListDeps, query: ListQuery): Promise<LinkL
           .where(where);
         const totalItems = Number(matched?.total ?? 0);
         const offset = (query.page - 1) * query.pageSize;
-        const rows =
-          offset >= totalItems
-            ? []
-            : await tx
-                .select()
-                .from(links)
-                .where(where)
-                .orderBy(ORDER_KEYWORDS[query.order](SORT_COLUMNS[query.sort]), desc(links.id))
-                .limit(query.pageSize)
-                .offset(offset);
+        const rows = offset >= totalItems ? [] : await pageSelect(tx, query, deps.siteTimezone);
+        const items = rows.map(toRecord);
+        const usernames = await usernamesById(
+          tx,
+          items.flatMap((item) => (item.createdBy === null ? [] : [item.createdBy])),
+        );
         return {
-          items: rows.map(toRecord),
+          items,
           totalItems,
+          usernames,
           summary: {
             allLinks: totals.links,
             allClicks: totals.clicks,
@@ -307,7 +322,14 @@ export async function listLinks(deps: ListDeps, query: ListQuery): Promise<LinkL
       { accessMode: 'read only', isolationLevel: 'repeatable read' },
     );
   } catch (error) {
-    if (isStatementTimeout(error)) throw problem.unavailable();
+    if (isStatementTimeout(error)) {
+      // The SQLSTATE and the request id only: never the query text or its parameters.
+      getLogger().warn(
+        { requestId: context.requestId, sqlstate: '57014' },
+        t('links.list.timeout'),
+      );
+      throw problem.unavailable();
+    }
     throw error;
   }
 }
