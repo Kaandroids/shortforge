@@ -1,4 +1,4 @@
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import {
@@ -8,12 +8,12 @@ import {
   meSchema,
   passwordChangeBodySchema,
 } from '../../../shared/accounts.js';
-import { problem } from '../../../shared/problem.js';
+import { problem, ProblemError } from '../../../shared/problem.js';
 import { type Config, type Db } from '../../operations/index.js';
 import { createApiKey, listApiKeys, revokeApiKey } from '../api-keys.js';
 import { holdCaller, reauthenticate, type ReauthDeps } from '../reauth.js';
-import { users } from '../schema.js';
-import { presentedToken, setSessionCookie } from '../sessions.js';
+import { sessions, users } from '../schema.js';
+import { isExpired, presentedToken, setSessionCookie } from '../sessions.js';
 import { sha256Hex } from '../tokens.js';
 import { changeOwnPassword } from '../users.js';
 
@@ -69,9 +69,34 @@ export const meRoutes =
         const caller = request.auth;
         if (caller?.sessionId === undefined) throw problem.unauthenticated();
         const { currentPassword, newPassword, revokeApiKeys } = request.body;
-        const held = await reauthenticate(deps, request, currentPassword);
+        const sessionId = caller.sessionId;
         const presented = presentedToken(request, config);
         if (presented === undefined) throw problem.unauthenticated();
+        // A parallel change of this session may have committed since it was authenticated; the
+        // password check would then fail as a wrong password instead of a stale session.
+        const sessionIsLive = async (): Promise<boolean> => {
+          const [live] = await db
+            .select({ createdAt: sessions.createdAt, expiresAt: sessions.expiresAt })
+            .from(sessions)
+            .where(and(eq(sessions.id, sessionId), eq(sessions.tokenHash, sha256Hex(presented))));
+          return live !== undefined && !isExpired(live, Date.now());
+        };
+        if (!(await sessionIsLive())) throw problem.unauthenticated();
+        let held;
+        try {
+          held = await reauthenticate(deps, request, currentPassword);
+        } catch (err) {
+          // Only a wrong password can be a lost race. The attempt is not refunded here: a wrong
+          // guess must stay counted even when the session turns out to be stale as well.
+          if (
+            err instanceof ProblemError &&
+            err.slug === 'validation' &&
+            !(await sessionIsLive())
+          ) {
+            throw problem.unauthenticated();
+          }
+          throw err;
+        }
         const changed = await changeOwnPassword(
           db,
           {

@@ -1,3 +1,4 @@
+import { sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
@@ -144,6 +145,36 @@ describe.skipIf(skipWithoutDatabase)('the authentication matrix', () => {
     });
 
   const valid = { name: 'x' };
+
+  describe('YOURLS-style credentials as parameters', () => {
+    it('refuses username and password in the query with 400, before authentication, with no session', async () => {
+      const user = users[0];
+      if (user === undefined) throw new Error('no user');
+      const query = `username=${encodeURIComponent(user.username)}&password=${encodeURIComponent(user.password)}`;
+      const response = await call('GET', `/me?${query}`);
+      expect(response.statusCode).toBe(400);
+      expect(response.headers['set-cookie']).toBeUndefined();
+      expect(response.body).not.toContain(user.password);
+    });
+
+    it('does not accept them in a JSON body of a session-only POST without a cookie', async () => {
+      const user = users[0];
+      if (user === undefined) throw new Error('no user');
+      const keyCount = async (): Promise<number> =>
+        Number((await db.execute(sql`select count(*) as n from api_keys`)).rows[0]?.n);
+      const before = await keyCount();
+      const response = await call(
+        'POST',
+        '/me/api-keys',
+        {},
+        { username: user.username, password: user.password, name: 'sneaky' },
+      );
+      expect(response.statusCode).toBe(401);
+      expect(response.headers['www-authenticate']).toBe('Bearer');
+      expect(response.headers['set-cookie']).toBeUndefined();
+      expect(await keyCount()).toBe(before);
+    });
+  });
 
   describe.each([[0], [1]])('signed in as user %i', (index) => {
     beforeEach(() => {

@@ -389,6 +389,39 @@ describe.skipIf(skipWithoutDatabase)('PATCH /me/password against PostgreSQL', ()
     expect((await me({ cookie: u.cookie })).statusCode).toBe(200);
   });
 
+  it('answers 401 and changes nothing more when a winning change lands before the check', async () => {
+    let winner: (() => Promise<void>) | undefined;
+    app = await buildApp({
+      ...passwords,
+      verify: async (hash, password) => {
+        const ran = winner !== undefined;
+        await winner?.();
+        // After the winner the stored hash is the new one, so the old password no longer matches.
+        return passwords.verify(ran ? '$argon2id$fake$winner-password' : hash, password);
+      },
+    });
+    const u = await signedIn();
+    winner = async () => {
+      winner = undefined;
+      await db
+        .update(users)
+        .set({ passwordHash: '$argon2id$fake$winner-password' })
+        .where(eq(users.id, u.id));
+      await db
+        .update(sessions)
+        .set({ tokenHash: sha256Hex('token-of-the-winner') })
+        .where(eq(sessions.userId, u.id));
+    };
+    const response = await change(u.headers);
+    expect(response.statusCode).toBe(401);
+    expect(response.headers['set-cookie']).toBeUndefined();
+    const [row] = await db.select().from(users).where(eq(users.id, u.id));
+    expect(row?.passwordHash).toBe('$argon2id$fake$winner-password');
+    const rows = await db.select().from(sessions).where(eq(sessions.userId, u.id));
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.tokenHash).toBe(sha256Hex('token-of-the-winner'));
+  });
+
   describe('the answers are the contract of the route', () => {
     const PROBLEM = 'application/problem+json';
     function expectProblem(response: Awaited<ReturnType<typeof change>>, status: number) {
