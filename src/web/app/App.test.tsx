@@ -62,6 +62,16 @@ describe('the layout', () => {
     expect(document.title).toBe('Links · My links');
   });
 
+  it('shows no version and no update notice in the shell', async () => {
+    mockApi(signedIn);
+    renderWithProviders(<AppRoutes />);
+    await screen.findByRole('banner');
+    await screen.findByRole('button', { name: 'alice' });
+    const text = document.body.textContent ?? '';
+    expect(text).not.toMatch(/\bv?\d+\.\d+\.\d+\b/);
+    expect(text).not.toMatch(/update|upgrade|new version|latest version/i);
+  });
+
   it('shows Shortforge when the site cannot be read', async () => {
     mockApi({
       'GET /me': json(200, alice),

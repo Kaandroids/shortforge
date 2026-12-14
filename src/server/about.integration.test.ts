@@ -1,6 +1,6 @@
 import http from 'node:http';
 import https from 'node:https';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { sql } from 'drizzle-orm';
@@ -42,6 +42,8 @@ describe.skipIf(skipWithoutDatabase)('GET /about and PATCH /site against Postgre
     db = testDb.database.db;
     await runMigrations(testDb.database.pool, { log: captureLogger().logger });
     dir = mkdtempSync(join(tmpdir(), 'sf-about-'));
+    mkdirSync(join(dir, 'web'));
+    writeFileSync(join(dir, 'web', 'index.html'), '<!doctype html><title>Shortforge</title>');
   });
   afterAll(async () => {
     await Promise.all(apps.map((app) => app.close()));
@@ -72,6 +74,7 @@ describe.skipIf(skipWithoutDatabase)('GET /about and PATCH /site against Postgre
     const accounts = createAccounts({ db, config, passwords });
     const { app } = await buildTestApp({
       config,
+      webRoot: join(dir, 'web'),
       authenticate: accounts.authenticate,
       features: [
         accounts.feature,
@@ -154,6 +157,11 @@ describe.skipIf(skipWithoutDatabase)('GET /about and PATCH /site against Postgre
       const { headers } = await signedIn(app);
       const response = await app.inject({ method: 'GET', url: '/api/v1/about', headers });
       expect(response.statusCode).toBe(200);
+      for (const url of ['/admin', '/admin/about']) {
+        const page = await app.inject({ method: 'GET', url });
+        expect(page.statusCode).toBe(200);
+        expect(page.headers['content-type']).toContain('text/html');
+      }
       expect(fetchSpy).not.toHaveBeenCalled();
       expect(httpSpy).not.toHaveBeenCalled();
       expect(httpsSpy).not.toHaveBeenCalled();
