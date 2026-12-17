@@ -1,9 +1,20 @@
 import type { FastifyInstance } from 'fastify';
 import { describe, expect, it, vi } from 'vitest';
-import { runStartup, serve, startupOrder, StartupAborted, type StartupSteps } from './startup.js';
+import {
+  COMMAND_STEPS,
+  prepareCommand,
+  runStartup,
+  serve,
+  startupOrder,
+  StartupAborted,
+  type StartupSteps,
+} from './startup.js';
 
 // The shutdown test needs no database: the steps that would reach one are replaced.
 const poolEvents = vi.hoisted(() => [] as string[]);
+
+const stepCalls = vi.hoisted(() => [] as string[]);
+const failMigrations = vi.hoisted(() => ({ with: undefined as Error | undefined }));
 
 vi.mock('./database.js', () => ({
   createDatabase: () => ({
@@ -15,12 +26,44 @@ vi.mock('./database.js', () => ({
       return Promise.resolve();
     },
   }),
-  setDb: () => undefined,
-  connectWithRetry: () => Promise.resolve(),
+  setDb: () => {
+    stepCalls.push('setDb');
+  },
+  connectWithRetry: () => {
+    stepCalls.push('connect');
+    return Promise.resolve();
+  },
 }));
-vi.mock('./migrations.js', () => ({ runMigrations: () => Promise.resolve({ applied: [] }) }));
-vi.mock('./setup.js', () => ({ prepareSetupToken: () => Promise.resolve() }));
-vi.mock('./settings.js', () => ({ validateAllSettings: () => Promise.resolve() }));
+vi.mock('./migrations.js', () => ({
+  runMigrations: () => {
+    stepCalls.push('migrations');
+    return failMigrations.with
+      ? Promise.reject(failMigrations.with)
+      : Promise.resolve({ applied: ['0000_a', '0001_b'] });
+  },
+}));
+vi.mock('./setup.js', () => ({
+  prepareSetupToken: () => {
+    stepCalls.push('setupToken');
+    return Promise.resolve();
+  },
+}));
+vi.mock('./settings.js', () => ({
+  validateAllSettings: () => {
+    stepCalls.push('settings');
+    return Promise.resolve();
+  },
+}));
+vi.mock('./scheduler.js', async (importOriginal) => {
+  const original = await importOriginal<typeof import('./scheduler.js')>();
+  return {
+    ...original,
+    createScheduler: (...args: Parameters<typeof original.createScheduler>) => {
+      stepCalls.push('scheduler');
+      return original.createScheduler(...args);
+    },
+  };
+});
 
 function fakeSteps(calls: string[], onStep?: (name: string) => void): StartupSteps {
   return Object.fromEntries(
@@ -217,5 +260,98 @@ describe('serve shutdown', () => {
       vi.unstubAllEnvs();
     }
     expect(events).toEqual(['createApp', 'listen', 'tasks']);
+  });
+});
+
+describe('prepareCommand', () => {
+  const env = {
+    PUBLIC_URL: 'http://shortforge.example',
+    DATABASE_URL: 'postgres://db.internal/app',
+  };
+
+  function stream() {
+    const lines: string[] = [];
+    return { lines, write: (text: string) => void lines.push(text) };
+  }
+
+  it('runs exactly the first three steps and answers the migrations applied', async () => {
+    stepCalls.length = 0;
+    failMigrations.with = undefined;
+    const log = stream();
+    const context = await prepareCommand({ env, logStream: log });
+    expect(COMMAND_STEPS).toEqual(['config', 'database', 'settings']);
+    expect(stepCalls).toEqual(['setDb', 'connect', 'migrations', 'settings']);
+    expect(context?.applied).toEqual(['0000_a', '0001_b']);
+    expect(context?.config.publicUrl).toBe('http://shortforge.example');
+    expect(context?.version).toMatch(/\S/);
+  });
+
+  it('makes no setup token, no scheduler and no app, and does not warn about HTTP settings', async () => {
+    stepCalls.length = 0;
+    const log = stream();
+    // http: on a non-local host and no TRUST_PROXY would make `serve` warn twice.
+    await prepareCommand({ env, logStream: log });
+    expect(stepCalls).not.toContain('setupToken');
+    expect(stepCalls).not.toContain('scheduler');
+    expect(log.lines).toEqual([]);
+  });
+
+  it('logs to the given stream, as JSON lines at the configured level', async () => {
+    const log = stream();
+    const context = await prepareCommand({ env: { ...env, LOG_LEVEL: 'info' }, logStream: log });
+    context?.logger.info('from the command');
+    expect(log.lines).toHaveLength(1);
+    expect(JSON.parse(log.lines[0] ?? '')).toMatchObject({ level: 30, msg: 'from the command' });
+  });
+
+  it('reports a configuration error on the log stream, names the variable and answers null', async () => {
+    stepCalls.length = 0;
+    const log = stream();
+    expect(await prepareCommand({ env: { PUBLIC_URL: 'nope' }, logStream: log })).toBeNull();
+    expect(log.lines.join('')).toContain('PUBLIC_URL');
+    expect(stepCalls).toEqual([]);
+  });
+
+  it('reports a failed step without a value and answers null', async () => {
+    failMigrations.with = Object.assign(new Error('secret-detail 10.0.0.5'), {
+      code: 'ECONNREFUSED',
+    });
+    const log = stream();
+    try {
+      expect(await prepareCommand({ env, logStream: log })).toBeNull();
+    } finally {
+      failMigrations.with = undefined;
+    }
+    expect(log.lines.join('')).toContain('startup failed');
+    expect(log.lines.join('')).not.toContain('secret-detail');
+    expect(poolEvents).toContain('pool.close');
+  });
+
+  it('logs the code of a failed step only when it is a safe code', async () => {
+    for (const [code, expected] of [
+      ['ECONNREFUSED', 'ECONNREFUSED'],
+      ['bad code; with 10.0.0.5', undefined],
+    ] as const) {
+      failMigrations.with = Object.assign(new Error('x'), { code });
+      const log = stream();
+      try {
+        await prepareCommand({ env, logStream: log });
+      } finally {
+        failMigrations.with = undefined;
+      }
+      const line = JSON.parse(log.lines[0] ?? '') as Record<string, unknown>;
+      expect(line['code']).toBe(expected);
+      expect(log.lines.join('')).not.toContain('10.0.0.5');
+    }
+  });
+
+  it('stops before a step when the signal is aborted', async () => {
+    stepCalls.length = 0;
+    const controller = new AbortController();
+    controller.abort();
+    expect(
+      await prepareCommand({ env, logStream: stream(), signal: controller.signal }),
+    ).toBeNull();
+    expect(stepCalls).toEqual([]);
   });
 });

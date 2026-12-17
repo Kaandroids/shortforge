@@ -26,6 +26,7 @@ export {
   type SettingValue,
 } from './settings.js';
 export { createLogger, getLogger, setLogger, type Logger } from './logger.js';
+export { installCrashHandlers, type CrashProcess } from './crash.js';
 export { audit, AUDIT_FIELDS, type AuditActor, type AuditContext } from './audit.js';
 export { addressKey, createTrustCheck, networkKey, normaliseAddress } from './http/address.js';
 export { createFrameworkErrors, type ErrorPages } from './http/errors.js';
@@ -42,6 +43,12 @@ export {
   type SchedulerDeps,
   type TaskRun,
 } from './scheduler.js';
-export { serve, type ServeOptions } from './startup.js';
+export {
+  COMMAND_STEPS,
+  prepareCommand,
+  serve,
+  type CommandContext,
+  type ServeOptions,
+} from './startup.js';
 export { t } from '../../shared/strings.js';
 export { readVersion } from './version.js';

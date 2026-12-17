@@ -197,6 +197,17 @@ jobs:
       - name: Build the image and start the stack
         run: docker compose -f compose.yaml -f compose.dev.yaml up -d --build --wait --wait-timeout 120
       - run: pnpm exec playwright install --with-deps chromium
+      - name: Operator command smoke steps
+        run: |
+          compose="docker compose -f compose.yaml -f compose.dev.yaml"
+          # The stack has applied the migrations at start, so there is nothing left to do.
+          out=$($compose run --rm -T shortforge migrate 2>/dev/null)
+          test "$out" = "Nothing to apply"
+          # The importer refuses a call without arguments, and an unknown command is a usage error.
+          code=0; $compose run --rm -T shortforge import-yourls </dev/null >/dev/null 2>&1 || code=$?
+          test "$code" -eq 2
+          code=0; $compose run --rm -T shortforge nope </dev/null >/dev/null 2>&1 || code=$?
+          test "$code" -eq 2
       - run: pnpm e2e
       - name: Upload the Playwright report
         if: failure()

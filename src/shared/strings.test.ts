@@ -3,7 +3,9 @@ import { t } from './strings.js';
 
 describe('t', () => {
   it('returns the catalogue text for a key', () => {
-    expect(t('startup.usage')).toBe('Usage: shortforge serve');
+    expect(t('commands.resetUsage')).toBe(
+      'Usage: shortforge user:reset-password USERNAME [--password-stdin]',
+    );
   });
 
   it('replaces each placeholder with its parameter, numbers included', () => {
