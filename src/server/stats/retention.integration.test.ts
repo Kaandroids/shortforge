@@ -81,6 +81,51 @@ describe.skipIf(skipWithoutDatabase)('retention and historical days against Post
       `SELECT to_char(day, 'YYYY-MM-DD') AS day, count FROM click_daily WHERE link_id = $1 ORDER BY day`,
       [linkId],
     );
+
+  type Hook = (text: string) => void;
+  /** Runs `fn` and answers the text of every statement sent through the pool or its clients. */
+  async function statementsOf(fn: () => Promise<unknown>, onResolved?: Hook): Promise<string[]> {
+    const pool = testDb.database.pool as unknown as {
+      query: (...args: unknown[]) => Promise<unknown>;
+      connect: (...args: unknown[]) => Promise<{ query: (...args: unknown[]) => Promise<unknown> }>;
+    };
+    const seen: string[] = [];
+    const textOf = (args: unknown[]) => {
+      const first = args[0];
+      return typeof first === 'string' ? first : ((first as { text?: string }).text ?? '');
+    };
+    const wrap = (target: { query: (...args: unknown[]) => Promise<unknown> }) => {
+      const original = target.query.bind(target);
+      target.query = async (...args: unknown[]) => {
+        const text = textOf(args);
+        seen.push(text);
+        const result = await original(...args);
+        onResolved?.(text);
+        return result;
+      };
+      return () => {
+        target.query = original;
+      };
+    };
+    const undo = [wrap(pool)];
+    const originalConnect = pool.connect.bind(pool);
+    pool.connect = async (...args: unknown[]) => {
+      // The pool's own query uses the callback form; it is counted through `pool.query`.
+      if (typeof args[0] === 'function') return originalConnect(...args);
+      const client = await originalConnect(...args);
+      undo.push(wrap(client));
+      return client;
+    };
+    try {
+      await fn();
+    } finally {
+      pool.connect = originalConnect;
+      for (const restore of undo.reverse()) restore();
+    }
+    return seen;
+  }
+  const inserts = (statements: string[]) =>
+    statements.filter((text) => /^\s*insert into "click_daily"/i.test(text));
   const options = (extra: object = {}) => ({
     retentionDays: 30,
     now: NOW,
@@ -107,22 +152,10 @@ describe.skipIf(skipWithoutDatabase)('retention and historical days against Post
       const old = Array.from({ length: 25_000 }, (_, i) => new Date(CUTOFF.getTime() - 1000 - i));
       await insertEvents(id, old);
       await insertEvents(other, [NOW]);
-      const statements: string[] = [];
-      const pool = testDb.database.pool;
-      const original = pool.query.bind(pool) as (...args: unknown[]) => unknown;
-      (pool as unknown as { query: unknown }).query = (...args: unknown[]) => {
-        const first = args[0];
-        statements.push(
-          typeof first === 'string' ? first : ((first as { text?: string }).text ?? ''),
-        );
-        return original(...args);
-      };
-      let deleted: number;
-      try {
-        deleted = await runRetention(db, options());
-      } finally {
-        (pool as unknown as { query: unknown }).query = original;
-      }
+      let deleted = 0;
+      const statements = await statementsOf(async () => {
+        deleted = await runRetention(db, options({ pauseMs: 0 }));
+      });
       expect(deleted).toBe(25_000);
       expect(statements.filter((text) => /^\s*delete from click_events/i.test(text))).toHaveLength(
         3,
@@ -153,6 +186,9 @@ describe.skipIf(skipWithoutDatabase)('retention and historical days against Post
       expect(await runRetention(db, options({ retentionDays: 0 }))).toBe(0);
       expect(await eventTimes(id)).toHaveLength(1);
       expect(captured.lines.filter((line) => line['level'] === 30)).toEqual([]);
+      const off = captured.lines.filter((line) => line['msg'] === 'retention.off');
+      expect(off).toHaveLength(1);
+      expect(off[0]).toMatchObject({ level: 20 });
     });
 
     it('does nothing and does not fail on a second run', async () => {
@@ -169,12 +205,52 @@ describe.skipIf(skipWithoutDatabase)('retention and historical days against Post
       const id = await link();
       await insertEvents(
         id,
-        Array.from({ length: 12_000 }, (_, i) => new Date(CUTOFF.getTime() - 1000 - i)),
+        Array.from({ length: 25_000 }, (_, i) => new Date(CUTOFF.getTime() - 1000 - i)),
       );
+      const controller = new AbortController();
+      let seen = 0;
+      let deleted = -1;
+      await statementsOf(
+        async () => {
+          deleted = await runRetention(db, options({ signal: controller.signal }));
+        },
+        (text) => {
+          if (/^\s*delete from click_events/i.test(text) && (seen += 1) === 1) controller.abort();
+        },
+      );
+      expect(deleted).toBe(10_000);
+      expect(await eventTimes(id)).toHaveLength(15_000);
+      const done = captured.lines.filter((line) => line['msg'] === 'retention.done');
+      expect(done).toHaveLength(1);
+      expect(done[0]).toMatchObject({ deleted: 10_000 });
+    });
+
+    it('does not start when the signal is already aborted', async () => {
+      const id = await link();
+      await insertEvents(id, [new Date(CUTOFF.getTime() - 1000)]);
       const controller = new AbortController();
       controller.abort();
       expect(await runRetention(db, options({ signal: controller.signal }))).toBe(0);
-      expect(await eventTimes(id)).toHaveLength(12_000);
+      expect(await eventTimes(id)).toHaveLength(1);
+    });
+
+    it('pauses between batches and not after the last', async () => {
+      const id = await link();
+      await insertEvents(
+        id,
+        Array.from({ length: 20_001 }, (_, i) => new Date(CUTOFF.getTime() - 1000 - i)),
+      );
+      const started = Date.now();
+      expect(await runRetention(db, options({ pauseMs: 60 }))).toBe(20_001);
+      // Two pauses, after the first and the second full batch.
+      expect(Date.now() - started).toBeGreaterThanOrEqual(110);
+    });
+
+    it('throws a TypeError when the cut-off is not a valid date', async () => {
+      for (const retentionDays of [1e12, 1e9, Number.MAX_SAFE_INTEGER]) {
+        await expect(runRetention(db, options({ retentionDays }))).rejects.toThrow(TypeError);
+      }
+      expect(captured.lines.filter((line) => line['msg'] === 'retention.done')).toEqual([]);
     });
 
     it('uses the clock when no time is given', async () => {
@@ -240,11 +316,14 @@ describe.skipIf(skipWithoutDatabase)('retention and historical days against Post
         day: new Date(Date.UTC(2000, 0, 1 + i)).toISOString().slice(0, 10),
         count: 2,
       }));
-      await stats.recordHistoricalDays(id, [
-        { day: '1999-12-31', count: 1 },
-        { day: '1999-12-31', count: 2 },
-        ...many,
-      ]);
+      const statements = await statementsOf(() =>
+        stats.recordHistoricalDays(id, [
+          { day: '1999-12-31', count: 1 },
+          { day: '1999-12-31', count: 2 },
+          ...many,
+        ]),
+      );
+      expect(inserts(statements)).toHaveLength(3);
       const rows = await dailyRows(id);
       expect(rows).toHaveLength(2501);
       expect(rows[0]).toEqual({ day: '1999-12-31', count: 3 });
@@ -253,7 +332,12 @@ describe.skipIf(skipWithoutDatabase)('retention and historical days against Post
 
     it('answers true without a query for an empty list', async () => {
       const id = await link();
-      expect(await stats.recordHistoricalDays(id, [])).toBe(true);
+      let answer: boolean | undefined;
+      const statements = await statementsOf(async () => {
+        answer = await stats.recordHistoricalDays(id, []);
+      });
+      expect(answer).toBe(true);
+      expect(statements).toEqual([]);
       expect(await total(id)).toBe(0);
     });
 
@@ -268,22 +352,25 @@ describe.skipIf(skipWithoutDatabase)('retention and historical days against Post
         { day: '2026-03-01', count: 1.5 },
         { day: '2026-03-01', count: 2_147_483_648 },
       ];
-      for (const entry of bad) {
-        const failure = await stats
-          .recordHistoricalDays(id, [{ day: '2026-03-02', count: 1 }, entry])
-          .catch((error: unknown) => error);
-        expect(failure).toBeInstanceOf(TypeError);
-        expect((failure as Error).message).not.toContain(entry.day);
-      }
+      const statements = await statementsOf(async () => {
+        for (const entry of bad) {
+          const failure = await stats
+            .recordHistoricalDays(id, [{ day: '2026-03-02', count: 1 }, entry])
+            .catch((error: unknown) => error);
+          expect(failure).toBeInstanceOf(TypeError);
+          expect((failure as Error).message).not.toContain(entry.day);
+        }
+        await expect(
+          stats.recordHistoricalDays(id, [
+            { day: '2026-03-05', count: 2_147_483_647 },
+            { day: '2026-03-05', count: 1 },
+          ]),
+        ).rejects.toThrow(TypeError);
+      });
+      expect(statements).toEqual([]);
       expect(
         await stats.recordHistoricalDays(id, [{ day: '2026-03-01', count: 2_147_483_647 }]),
       ).toBe(true);
-      await expect(
-        stats.recordHistoricalDays(id, [
-          { day: '2026-03-05', count: 2_147_483_647 },
-          { day: '2026-03-05', count: 1 },
-        ]),
-      ).rejects.toThrow(TypeError);
       expect(await dailyRows(id)).toEqual([{ day: '2026-03-01', count: 2_147_483_647 }]);
     });
 

@@ -12,6 +12,8 @@ export interface RetentionOptions {
   now?: Date;
   /** Stops the run between two batches. */
   signal?: AbortSignal;
+  /** Pause between two batches, in milliseconds, so other work gets the database. Default 25. */
+  pauseMs?: number;
   log: Pick<Logger, 'info' | 'debug'>;
 }
 
@@ -31,6 +33,10 @@ export async function runRetention(db: Db, options: RetentionOptions): Promise<n
   }
   const started = Date.now();
   const cutoff = new Date((options.now ?? new Date()).getTime() - retentionDays * DAY_MS);
+  if (Number.isNaN(cutoff.getTime()) || cutoff.getUTCFullYear() < 1) {
+    throw new TypeError('retentionDays is too large: the cut-off is not a valid date');
+  }
+  const pauseMs = options.pauseMs ?? 25;
   let deleted = 0;
   while (options.signal?.aborted !== true) {
     const result = await db.execute(
@@ -41,7 +47,22 @@ export async function runRetention(db: Db, options: RetentionOptions): Promise<n
     const count = result.rowCount ?? 0;
     deleted += count;
     if (count < BATCH) break;
+    await pause(pauseMs, options.signal);
   }
   log.info({ deleted, retentionDays, durationMs: Date.now() - started }, t('stats.retentionDone'));
   return deleted;
+}
+
+/** Waits `ms`, or less when the signal is aborted meanwhile. */
+function pause(ms: number, signal: AbortSignal | undefined): Promise<void> {
+  if (ms <= 0 || signal?.aborted === true) return Promise.resolve();
+  return new Promise((resolve) => {
+    const done = () => {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', done);
+      resolve();
+    };
+    const timer = setTimeout(done, ms);
+    signal?.addEventListener('abort', done, { once: true });
+  });
 }
