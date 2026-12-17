@@ -7,6 +7,55 @@ import { createPublicHandler } from './handler.js';
 const request = { url: '/abc', method: 'GET' } as unknown as FastifyRequest;
 const reply = {} as FastifyReply;
 
+describe('prefix shortening', () => {
+  function replyStub() {
+    const sent: { code?: number; headers: Record<string, string>; body?: unknown } = {
+      headers: {},
+    };
+    const stub = {
+      code(code: number) {
+        sent.code = code;
+        return stub;
+      },
+      header(name: string, value: string) {
+        sent.headers[name] = value;
+        return stub;
+      },
+      type() {
+        return stub;
+      },
+      send(body?: unknown) {
+        sent.body = body;
+        return stub;
+      },
+    };
+    return { stub: stub as unknown as FastifyReply, sent };
+  }
+
+  it('passes the raw request URL with its query string to resolvePrefixShorten and makes no lookup', async () => {
+    const resolve = vi.fn(() => '/admin/new?url=x');
+    const findByKeyword = vi.fn();
+    const handler = createPublicHandler({
+      db: {} as Db,
+      config: { publicUrl: 'https://sho.rt', publicStats: true },
+      resolvePrefixShorten: resolve,
+      appFiles: () => undefined,
+      log: { warn: vi.fn() },
+      findByKeyword,
+      lookupTimeoutMs: 3000,
+      maxConcurrentLookups: 6,
+      now: () => Date.now(),
+    });
+    const { stub, sent } = replyStub();
+    const raw = '/https://example.com/x?a=1&b=2';
+    await handler.handle({ url: raw, method: 'GET' } as unknown as FastifyRequest, stub);
+    expect(resolve).toHaveBeenCalledWith(raw);
+    expect(findByKeyword).not.toHaveBeenCalled();
+    expect(sent.code).toBe(302);
+    expect(sent.headers['Location']).toBe('https://sho.rt/admin/new?url=x');
+  });
+});
+
 describe('the lookup time limit', () => {
   beforeEach(() => {
     vi.useFakeTimers();
@@ -19,6 +68,9 @@ describe('the lookup time limit', () => {
     const log = { warn: vi.fn() };
     const handler = createPublicHandler({
       db: {} as Db,
+      config: { publicUrl: 'http://localhost:3000', publicStats: true },
+      resolvePrefixShorten: () => undefined,
+      appFiles: () => undefined,
       log,
       findByKeyword: () => new Promise(() => undefined),
       lookupTimeoutMs: 3000,
@@ -86,6 +138,9 @@ describe('the lookup time limit', () => {
     const failure = Object.assign(new Error('refused'), { code: 'ECONNREFUSED' });
     const handler = createPublicHandler({
       db: {} as Db,
+      config: { publicUrl: 'http://localhost:3000', publicStats: true },
+      resolvePrefixShorten: () => undefined,
+      appFiles: () => undefined,
       log: { warn: vi.fn() },
       findByKeyword: () => Promise.reject(failure),
       lookupTimeoutMs: 3000,

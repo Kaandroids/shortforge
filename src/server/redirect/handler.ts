@@ -1,7 +1,8 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { problem } from '../../shared/problem.js';
 import { t } from '../../shared/strings.js';
-import type { Db, Logger } from '../operations/index.js';
+import type { AppFiles } from '../links/index.js';
+import type { Config, Db, Logger } from '../operations/index.js';
 import { classify } from './classify.js';
 import { notFound } from './pages.js';
 import { createWindowedCount } from './windowed-count.js';
@@ -18,8 +19,15 @@ export interface PendingClick {
   occurredAt: Date;
 }
 
+/** The prefix-shortening rule of links: a path and query for the quick-shorten form, or nothing. */
+export type ResolvePrefixShorten = (rawUrl: string) => string | undefined;
+
 export interface HandlerDeps {
   db: Db;
+  config: Pick<Config, 'publicUrl' | 'publicStats'>;
+  resolvePrefixShorten: ResolvePrefixShorten;
+  /** The files of the built admin app, whose `index.html` is the shell of the `+` page. Unset: none. */
+  appFiles: () => AppFiles | undefined;
   log: Pick<Logger, 'warn'>;
   findByKeyword: FindByKeyword;
   lookupTimeoutMs: number;
@@ -84,18 +92,44 @@ export function createPublicHandler(deps: HandlerDeps): PublicHandler {
     }
   }
 
+  /** The one 404 page, the same bytes and headers whatever the reason. */
+  function answerNotFound(reply: FastifyReply): FastifyReply {
+    return reply
+      .code(404)
+      .header('Cache-Control', 'no-store')
+      .type('text/html; charset=utf-8')
+      .send(notFound());
+  }
+
   return {
     pending,
     async handle(request, reply) {
       const classified = classify(request.url);
-      const link = classified.kind === 'keyword' ? await lookup(classified.keyword) : undefined;
-      if (classified.kind !== 'keyword' || link === undefined) {
+      if (classified.kind === 'prefix') {
+        // The raw path is the visitor's data: it goes to the function and into the `Location`,
+        // and nowhere else (not into a log line either).
+        const target = deps.resolvePrefixShorten(request.url);
+        if (target === undefined) return answerNotFound(reply);
         return reply
-          .code(404)
-          .header('Cache-Control', 'no-store')
-          .type('text/html; charset=utf-8')
-          .send(notFound());
+          .code(302)
+          .header('Location', `${deps.config.publicUrl}${target}`)
+          .header('Cache-Control', 'private, no-store')
+          .header('X-Robots-Tag', 'noindex')
+          .header('Content-Length', '0')
+          .send();
       }
+      if (classified.kind === 'stats') {
+        // With the page switched off, or no app to serve, no lookup is made: the answer is the
+        // one for an unknown keyword.
+        const files = deps.appFiles();
+        if (!deps.config.publicStats || files === undefined) return answerNotFound(reply);
+        if ((await lookup(classified.keyword)) === undefined) return answerNotFound(reply);
+        reply.type('text/html; charset=utf-8').header('X-Robots-Tag', 'noindex');
+        await files.send(reply, 'index.html', 'no-store');
+        return reply;
+      }
+      const link = classified.kind === 'keyword' ? await lookup(classified.keyword) : undefined;
+      if (classified.kind !== 'keyword' || link === undefined) return answerNotFound(reply);
       // The stored URL passed the link rules, so the parser accepts it; this is its ASCII form.
       const location = new URL(link.url).href;
       if (request.method === 'GET') {

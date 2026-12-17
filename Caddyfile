@@ -9,7 +9,8 @@
 
 	# Access logging is off, so this log holds Caddy's own lines (errors, TLS).
 	# Client addresses are masked to IPv4 /16 and IPv6 /32, the query string is cut
-	# from the URI and the request headers are removed (Referer carries queries,
+	# from the URI, a prefix-shortening URI (/https://... holds a whole target URL) is
+	# emptied, and the request headers are removed (Referer carries queries,
 	# X-Forwarded-For and the like carry addresses).
 	# Do not turn on `debug`: it writes raw addresses into the message text, which no
 	# field rule reaches. A `log` block in a site must repeat this same `format filter`.
@@ -34,7 +35,7 @@
 					ipv4 16
 					ipv6 32
 				}
-				request>uri regexp "[?].*$" ""
+				request>uri regexp "(?i)^/https?:.*$|[?].*$" ""
 				request>headers delete
 			}
 		}

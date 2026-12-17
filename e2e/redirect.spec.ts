@@ -156,3 +156,61 @@ test('a browser opening the root lands in the admin app and finds the favicon', 
   await expect(page).toHaveURL(/\/admin(\/|$)/);
   await expect(page.locator('link[rel="icon"]')).toHaveAttribute('href', /favicon\.ico$/);
 });
+
+test('the + page opens in a browser with no session and reaches the public statistics route', async ({
+  browser,
+}) => {
+  const context = await browser.newContext({ storageState: { cookies: [], origins: [] } });
+  try {
+    const page = await context.newPage();
+    const response = await page.goto(`/${plain.keyword}+`);
+    expect(response?.status()).toBe(200);
+    expect(response?.headers()['cache-control']).toBe('no-store');
+    expect(response?.headers()['x-robots-tag']).toBe('noindex');
+    expect(response?.headers()['content-security-policy']).toContain("frame-ancestors 'none'");
+    await expect(
+      page.getByRole('heading', { level: 1, name: 'Public statistics page' }),
+    ).toBeVisible();
+    // No sign-in screen and no redirect into the admin app.
+    expect(new URL(page.url()).pathname).toBe(`/${plain.keyword}+`);
+    expect(await context.cookies()).toEqual([]);
+  } finally {
+    await context.close();
+  }
+});
+
+test('a missing keyword with + and the + of a reserved word give the 404 page', async ({
+  playwright,
+}) => {
+  const client = await visitor(playwright, runAddress(14));
+  try {
+    const missing = await client.get(`/${id}-missing`);
+    for (const path of [`/${id}-missing+`, `/${plain.keyword}+all`, '/admin+']) {
+      const response = await client.get(path);
+      expect(response.status(), path).toBe(404);
+      expect(await response.text(), path).toBe(await missing.text());
+    }
+  } finally {
+    await client.dispose();
+  }
+});
+
+test('a prefix path redirects to the quick-shorten form with the whole target and creates nothing', async ({
+  playwright,
+}) => {
+  const client = await visitor(playwright, runAddress(14));
+  try {
+    const target = `https://prefix-${id}.example.test/x?a=1&b=2`;
+    const response = await client.get(`/${target}`, { maxRedirects: 0 });
+    expect(response.status()).toBe(302);
+    const location = new URL(response.headers()['location'] ?? '');
+    expect(location.pathname).toBe('/admin/new');
+    expect(location.searchParams.get('url')).toBe(target);
+    expect(response.headers()['cache-control']).toBe('private, no-store');
+    expect(response.headers()['x-robots-tag']).toBe('noindex');
+    const mailto = await client.get('/mailto:a@b.c', { maxRedirects: 0 });
+    expect(mailto.status()).toBe(404);
+  } finally {
+    await client.dispose();
+  }
+});

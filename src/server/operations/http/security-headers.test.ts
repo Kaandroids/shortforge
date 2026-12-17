@@ -4,44 +4,20 @@ import { applyResponseHeaders, securityHeaders } from './security-headers.js';
 const http = { publicUrl: 'http://localhost:3000' };
 const https = { publicUrl: 'https://links.example.com' };
 const base =
-  "default-src 'self'; style-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'self'; object-src 'none'";
+  "default-src 'self'; style-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'self'; object-src 'none'; frame-ancestors 'none'";
 
 describe('securityHeaders', () => {
-  it('sends the baseline policy, nosniff and the referrer policy', () => {
-    expect(securityHeaders(http, '/nope')).toEqual({
+  it('sends the baseline policy with frame-ancestors, nosniff and the referrer policy', () => {
+    expect(securityHeaders(http)).toEqual({
       'Content-Security-Policy': base,
       'X-Content-Type-Options': 'nosniff',
       'Referrer-Policy': 'strict-origin-when-cross-origin',
     });
   });
 
-  it.each([
-    '/admin',
-    '/admin/',
-    '/admin/links/x?y=1',
-    '/admin/color-scheme.js',
-    '/%61dmin/x',
-    '/admin/%zz',
-  ])('adds frame-ancestors for %s', (url) => {
-    expect(securityHeaders(http, url)['Content-Security-Policy']).toBe(
-      `${base}; frame-ancestors 'none'`,
-    );
-  });
-
-  it.each(['/', '/administrator', '/api/v1/x', '/healthz', '/x/admin'])(
-    'adds no frame-ancestors for %s',
-    (url) => {
-      expect(securityHeaders(http, url)['Content-Security-Policy']).toBe(base);
-    },
-  );
-
-  it('adds frame-ancestors for a path that cannot be decoded', () => {
-    expect(securityHeaders(http, '/%zz')['Content-Security-Policy']).toContain('frame-ancestors');
-  });
-
   it('sends HSTS only for an https PUBLIC_URL, without includeSubDomains or preload', () => {
-    expect(securityHeaders(http, '/')).not.toHaveProperty('Strict-Transport-Security');
-    expect(securityHeaders(https, '/')['Strict-Transport-Security']).toBe('max-age=31536000');
+    expect(securityHeaders(http)).not.toHaveProperty('Strict-Transport-Security');
+    expect(securityHeaders(https)['Strict-Transport-Security']).toBe('max-age=31536000');
   });
 });
 

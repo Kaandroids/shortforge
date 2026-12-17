@@ -463,6 +463,7 @@ export const catalogue = {
   'web.setup.submit': 'Create account and continue',
   'web.setup.retry': 'Too many attempts. Try again in {minutes} minutes.',
   'web.setup.retry1': 'Too many attempts. Try again in 1 minute.',
+  'web.stats.publicPage': 'Public statistics page',
   'web.about.title': 'About',
   'web.about.product': 'Shortforge',
   'web.about.version': 'Version',
