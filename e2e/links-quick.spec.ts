@@ -216,3 +216,17 @@ test('the bookmarklet keeps a title with &, # and quotes, and a URL with a query
   await page.goto(`${opened.pathname}${opened.search}`);
   await expectForm(page, { url: pageUrl, title, keyword: '' });
 });
+
+test('a short URL with an address typed after the slash opens quick shorten with the whole target', async ({
+  page,
+}) => {
+  const id = token();
+  const target = `${host('prefix', id)}/page?a=1&b=2`;
+  await page.goto(`/${target}`);
+  await expect(page).toHaveURL(
+    new RegExp(
+      `/admin/new\\?url=${encodeURIComponent(target).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`,
+    ),
+  );
+  await expectForm(page, { url: target, title: '', keyword: '' });
+});

@@ -35,7 +35,7 @@
 					ipv4 16
 					ipv6 32
 				}
-				request>uri regexp "(?i)^/https?:.*$|[?].*$" ""
+				request>uri regexp "(?i)^(?:[a-z]+://[^/]*)?/(?:https?|%68ttps?):.*$|[?].*$" ""
 				request>headers delete
 			}
 		}

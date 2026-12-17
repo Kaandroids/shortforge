@@ -171,6 +171,7 @@ test('the + page opens in a browser with no session and reaches the public stati
     await expect(
       page.getByRole('heading', { level: 1, name: 'Public statistics page' }),
     ).toBeVisible();
+    await expect(page.getByText(plain.keyword, { exact: true })).toBeVisible();
     // No sign-in screen and no redirect into the admin app.
     expect(new URL(page.url()).pathname).toBe(`/${plain.keyword}+`);
     expect(await context.cookies()).toEqual([]);

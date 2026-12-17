@@ -1,4 +1,4 @@
-import { Container, Title } from '@mantine/core';
+import { Container, Text, Title } from '@mantine/core';
 import { useEffect } from 'react';
 import { BrowserRouter } from 'react-router';
 import { t } from '../../shared/strings.js';
@@ -10,12 +10,14 @@ export function keywordOfPath(pathname: string): string | undefined {
 
 /** The public statistics page. Until its screen is built, a heading shows that the route loads. */
 function PublicStatsPage() {
+  const keyword = keywordOfPath(window.location.pathname);
   useEffect(() => {
     document.title = t('web.stats.publicPage');
   }, []);
   return (
     <Container size="md" py="xl">
       <Title order={1}>{t('web.stats.publicPage')}</Title>
+      {keyword === undefined ? null : <Text c="dimmed">{keyword}</Text>}
     </Container>
   );
 }

@@ -130,12 +130,14 @@ jobs:
             "wget -q -O /dev/null --header 'Referer: https://referrer.example/r?token=refprobe456' 'http://10.99.0.2:8080/x/y?secret=probe123&callback=fn'" || true
           docker run --rm --network logcheck --ip 10.99.0.3 --entrypoint sh "${image}" -c \
             "wget -q -O /dev/null 'http://10.99.0.2:8080/https://prefixprobe789.example/path?token=prefixquery321'" || true
+          docker run --rm --network logcheck --ip 10.99.0.3 --entrypoint sh "${image}" -c \
+            "wget -q -O /dev/null 'http://10.99.0.2:8080/%68ttps://prefixencoded654.example/path'" || true
           sleep 1
           docker logs logcheck-caddy > caddy.log 2>&1
           cat caddy.log
           grep -q '"uri":"/x/y"' caddy.log
           grep -q '"uri":""' caddy.log
-          if grep -e probe123 -e prefixprobe789 -e prefixquery321 -e refprobe456 -e referrer.example -e '10\.99\.0\.3' caddy.log; then
+          if grep -e probe123 -e prefixprobe789 -e prefixquery321 -e prefixencoded654 -e refprobe456 -e referrer.example -e '10\.99\.0\.3' caddy.log; then
             echo 'the Caddy log holds a query, a header or a client address'
             exit 1
           fi

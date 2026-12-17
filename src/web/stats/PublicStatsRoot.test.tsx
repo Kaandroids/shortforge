@@ -31,6 +31,7 @@ describe('PublicStatsRoot', () => {
       </MantineProvider>,
     );
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Public statistics page');
+    expect(screen.getByText('abc')).toBeDefined();
     expect(document.title).toBe('Public statistics page');
   });
 });

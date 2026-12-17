@@ -43,7 +43,7 @@ describe('prefix shortening', () => {
       log: { warn: vi.fn() },
       findByKeyword,
       lookupTimeoutMs: 3000,
-      maxConcurrentLookups: 6,
+      maxConcurrentLookups: 4,
       now: () => Date.now(),
     });
     const { stub, sent } = replyStub();
