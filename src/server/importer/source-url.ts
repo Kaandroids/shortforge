@@ -1,0 +1,144 @@
+import { isAbsolute } from 'node:path';
+import { isIP } from 'node:net';
+import { t } from '../../shared/strings.js';
+import { printable } from './mapping.js';
+
+export type SslMode = 'required' | 'verify';
+
+/** Where and how to reach the YOURLS database. It never holds the password. */
+export interface SourceTarget {
+  user: string;
+  host: string;
+  port: number;
+  database: string;
+  ssl?: { mode: SslMode; ca?: string };
+}
+
+export type SourceUrlResult =
+  { ok: true; target: SourceTarget; warnings: string[] } | { ok: false; message: string };
+
+const invalid = (rule: string): SourceUrlResult => ({
+  ok: false,
+  message: t('importer.urlInvalid', { rule }),
+});
+
+function decode(text: string): string | undefined {
+  try {
+    return decodeURIComponent(text);
+  } catch {
+    return undefined;
+  }
+}
+
+/** Whether a password is written in the user information of the URL, even an empty one. */
+export function urlHasPassword(raw: string): boolean {
+  const authority = /^[A-Za-z][A-Za-z0-9+.-]*:\/\/([^/?#]*)/.exec(raw)?.[1];
+  if (authority === undefined) return false;
+  const at = authority.lastIndexOf('@');
+  return at >= 0 && authority.slice(0, at).includes(':');
+}
+
+function isPrivateV4(host: string): boolean {
+  const [a = 0, b = 0] = host.split('.').map(Number);
+  return (
+    a === 10 ||
+    a === 127 ||
+    (a === 172 && b >= 16 && b <= 31) ||
+    (a === 192 && b === 168) ||
+    (a === 169 && b === 254)
+  );
+}
+
+function isPrivateV6(host: string): boolean {
+  const lower = host.toLowerCase();
+  if (lower === '::1') return true;
+  const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(lower)?.[1];
+  if (mapped !== undefined) return isPrivateV4(mapped);
+  return /^f[cd][0-9a-f]{2}:/.test(lower) || /^fe[89ab][0-9a-f]:/.test(lower);
+}
+
+/** A loopback or private address, a name without a dot (a Docker service) or the Docker host. */
+function isLocalHost(host: string): boolean {
+  const family = isIP(host);
+  if (family === 4) return isPrivateV4(host);
+  if (family === 6) return isPrivateV6(host);
+  return host === 'localhost' || host === 'host.docker.internal' || !host.includes('.');
+}
+
+/**
+ * Checks `mysql://USER@HOST[:PORT]/DATABASE[?ssl=required|verify[&ssl-ca=PATH]]`. Nothing of the
+ * input appears in a message: the rules are fixed texts.
+ */
+export function parseSourceUrl(raw: string): SourceUrlResult {
+  if (urlHasPassword(raw)) return { ok: false, message: t('importer.urlPassword') };
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    return invalid(t('importer.rule.shape'));
+  }
+  if (
+    (url.protocol !== 'mysql:' && url.protocol !== 'mariadb:') ||
+    url.username === '' ||
+    url.hostname === '' ||
+    url.hash !== ''
+  ) {
+    return invalid(t('importer.rule.shape'));
+  }
+  const segments = url.pathname.split('/');
+  if (segments.length > 2) return invalid(t('importer.rule.shape'));
+  if (segments[1] === undefined || segments[1] === '') {
+    return invalid(t('importer.rule.noDatabase'));
+  }
+  const user = decode(url.username);
+  const database = decode(segments[1] ?? '');
+  if (user === undefined || user === '' || database === undefined || database === '') {
+    return invalid(t('importer.rule.shape'));
+  }
+  const port = url.port === '' ? 3306 : Number(url.port);
+
+  const params = new Map<string, string[]>();
+  for (const [name, value] of url.searchParams)
+    params.set(name, [...(params.get(name) ?? []), value]);
+  for (const name of params.keys()) {
+    if (name !== 'ssl' && name !== 'ssl-ca') {
+      return invalid(t('importer.rule.unknownParameter', { name: printable(name, 40) }));
+    }
+  }
+  const sslValues = params.get('ssl');
+  const caValues = params.get('ssl-ca');
+  let mode: SslMode | undefined;
+  if (sslValues !== undefined) {
+    const [value] = sslValues;
+    if (sslValues.length !== 1 || (value !== 'required' && value !== 'verify')) {
+      return invalid(t('importer.rule.ssl'));
+    }
+    mode = value;
+  }
+  let ca: string | undefined;
+  if (caValues !== undefined) {
+    const [value] = caValues;
+    if (mode !== 'verify' || caValues.length !== 1 || value === undefined || !isAbsolute(value)) {
+      return invalid(t('importer.rule.sslCa'));
+    }
+    ca = value;
+  }
+
+  const host = url.hostname.replace(/^\[(.*)\]$/, '$1');
+  const warnings: string[] = [];
+  if (mode === 'required') {
+    if (!isLocalHost(host)) {
+      const kind = isIP(host) === 0 ? t('importer.hostKind.name') : t('importer.hostKind.address');
+      return { ok: false, message: t('importer.sslRequiredRemote', { kind }) };
+    }
+    warnings.push(t('importer.sslRequiredWarning'));
+  }
+  const target: SourceTarget = {
+    user,
+    host,
+    port,
+    database,
+    ...(mode === undefined ? {} : { ssl: { mode, ...(ca === undefined ? {} : { ca }) } }),
+  };
+  return { ok: true, target, warnings };
+}
