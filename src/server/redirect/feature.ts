@@ -1,0 +1,99 @@
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { createAttemptLimit } from '../api/index.js';
+import { findByKeyword } from '../links/index.js';
+import { addressKey, type Config, type Db, type Logger } from '../operations/index.js';
+import type { Stats } from '../stats/index.js';
+import { createClickWriter, type ClickJob } from './click-writer.js';
+import { createPublicHandler, type FindByKeyword } from './handler.js';
+
+export interface RedirectDeps {
+  db: Db;
+  config: Config;
+  clicks: Pick<Stats, 'deriveClickFields' | 'recordClick'>;
+  log: Pick<Logger, 'warn' | 'error'>;
+  /** Test seams. Defaults: `findByKeyword` of links, 3000 ms, 4, 1000, 10 per minute. */
+  findByKeyword?: FindByKeyword;
+  lookupTimeoutMs?: number;
+  maxConcurrentLookups?: number;
+  maxConcurrentWrites?: number;
+  maxQueuedClicks?: number;
+  clicksPerAddressPerMinute?: number;
+  now?: () => number;
+}
+
+export interface Redirect {
+  /** For operations' not-found handler: every `GET` and `HEAD` outside `/admin` and `/api/`. */
+  handlePublicPath: (request: FastifyRequest, reply: FastifyReply) => Promise<FastifyReply>;
+  /** The root `onResponse` hook that queues clicks, and the `onClose` drain. */
+  registerRoutes(app: FastifyInstance): void;
+  /** Test seam: resolves when no click is waiting or being written. */
+  clicksIdle(): Promise<void>;
+}
+
+const DRAIN_MS = 2000;
+const MINUTE_MS = 60_000;
+
+/** Builds the redirect part of the application: the handler of public paths and the click writer. */
+export function createRedirect(deps: RedirectDeps): Redirect {
+  const now = deps.now ?? (() => Date.now());
+  const writer = createClickWriter({
+    record: (job: ClickJob) =>
+      deps.clicks.recordClick(job.linkId, job.fields, { occurredAt: job.occurredAt }),
+    log: deps.log,
+    maxConcurrent: deps.maxConcurrentWrites ?? 4,
+    maxQueued: deps.maxQueuedClicks ?? 1000,
+  });
+  // The same in-memory fixed-window store as the sign-in limits: one count per address and link.
+  const cap = createAttemptLimit({
+    max: deps.clicksPerAddressPerMinute ?? 10,
+    timeWindowMs: MINUTE_MS,
+    size: 10_000,
+    now,
+  });
+  const handler = createPublicHandler({
+    db: deps.db,
+    log: deps.log,
+    findByKeyword: deps.findByKeyword ?? findByKeyword,
+    lookupTimeoutMs: deps.lookupTimeoutMs ?? 3000,
+    maxConcurrentLookups: deps.maxConcurrentLookups ?? 6,
+    now,
+  });
+
+  /** After the response: room first, then the cap, then the fields, so a drop costs nothing. */
+  function queueClick(request: FastifyRequest): void {
+    const click = handler.pending.get(request);
+    if (click === undefined) return;
+    handler.pending.delete(request);
+    if (!writer.hasRoom()) {
+      writer.drop('full');
+      return;
+    }
+    try {
+      cap.count(`${addressKey(request.ip)}:${click.linkId}`);
+    } catch {
+      writer.drop('limit');
+      return;
+    }
+    const fields = deps.clicks.deriveClickFields(
+      request.ip,
+      request.headers['user-agent'],
+      request.headers['referer'],
+    );
+    writer.enqueue({ ...click, fields });
+  }
+
+  return {
+    handlePublicPath: handler.handle,
+    registerRoutes(app) {
+      app.addHook('onResponse', (request, reply, done) => {
+        if (reply.statusCode === 302) queueClick(request);
+        done();
+      });
+      app.addHook('onClose', () => writer.drain(DRAIN_MS));
+    },
+    async clicksIdle() {
+      await new Promise((resolve) => setImmediate(resolve));
+      await writer.idle();
+    },
+  };
+}

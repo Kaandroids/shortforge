@@ -33,13 +33,15 @@ test('the admin sign-in page loads under the security policy, without a violatio
   expect(problems).toEqual([]);
 });
 
-test('an unknown page shows the generic 404 page with the request id', async ({ page }) => {
+test('an unknown public path shows the 404 page, with the request id in the header only', async ({
+  page,
+}) => {
   const response = await page.goto('/no-such-page');
   expect(response?.status()).toBe(404);
   await expect(page.getByRole('heading', { name: 'Page not found' })).toBeVisible();
-  const requestId = response?.headers()['x-request-id'];
-  expect(requestId).toBeTruthy();
-  await expect(page.locator('code')).toHaveText(requestId ?? '');
+  // The page is the same for every miss, so it holds nothing of the request, not even its id.
+  expect(response?.headers()['x-request-id']).toBeTruthy();
+  await expect(page.locator('code')).toHaveCount(0);
 });
 
 test('an unknown API path answers Problem Details with the same request id', async ({

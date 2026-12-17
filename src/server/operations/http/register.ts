@@ -31,6 +31,11 @@ export function registerOperationsHttp(app: FastifyInstance, options: Operations
     done();
   });
   app.setErrorHandler(errorHandler);
-  app.setNotFoundHandler(createNotFoundHandler({ shellFallback: options.shellFallback }));
+  app.setNotFoundHandler(
+    createNotFoundHandler({
+      shellFallback: options.shellFallback,
+      publicPaths: options.publicPaths,
+    }),
+  );
   registerHealth(app, options);
 }

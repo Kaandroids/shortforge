@@ -32,7 +32,13 @@ export default defineConfig({
     },
     {
       name: 'chromium',
-      testIgnore: ['setup.spec.ts', 'auth.setup.ts', 'about.spec.ts', 'links-counters.spec.ts'],
+      testIgnore: [
+        'setup.spec.ts',
+        'auth.setup.ts',
+        'about.spec.ts',
+        'links-counters.spec.ts',
+        'latency.spec.ts',
+      ],
       dependencies: ['auth'],
       // Several specs type or hold credentials; a trace would record them.
       use: { ...devices['Desktop Chrome'], trace: 'off' },
@@ -46,11 +52,20 @@ export default defineConfig({
       dependencies: ['auth', 'chromium'],
       use: { ...devices['Desktop Chrome'], trace: 'off' },
     },
+    // Sends redirects at a steady rate and reads the server's own timings: it must share the
+    // server with no other spec, so it starts only after the counters spec has finished.
+    {
+      name: 'latency',
+      testMatch: 'latency.spec.ts',
+      fullyParallel: false,
+      dependencies: ['links-serial'],
+      use: { ...devices['Desktop Chrome'], trace: 'off' },
+    },
     // Changes the site name, which the other specs read: it runs after all of them.
     {
       name: 'about',
       testMatch: 'about.spec.ts',
-      dependencies: ['chromium'],
+      dependencies: ['chromium', 'latency'],
       use: { ...devices['Desktop Chrome'], trace: 'off' },
     },
   ],

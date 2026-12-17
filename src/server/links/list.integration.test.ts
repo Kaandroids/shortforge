@@ -576,10 +576,11 @@ describe.skipIf(skipWithoutDatabase)('GET /api/v1/links against PostgreSQL', () 
       });
     });
 
-    it('does not leave the timeout on the pooled connection', async () => {
+    it('leaves the pool default timeout on the pooled connection', async () => {
       await get();
       const result = await db.execute(sql`SELECT current_setting('statement_timeout') AS timeout`);
-      expect(result.rows[0]?.['timeout']).toBe('0');
+      // The pool gives every connection 5 s; the list's own SET LOCAL ended with its transaction.
+      expect(result.rows[0]?.['timeout']).toBe('5s');
     });
   });
 

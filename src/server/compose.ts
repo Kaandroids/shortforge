@@ -10,6 +10,7 @@ import {
   type Database,
   type Logger,
 } from './operations/index.js';
+import { createRedirect } from './redirect/index.js';
 import { createStats } from './stats/index.js';
 
 /** The production composition: the accounts and links features and the site routes in the app. */
@@ -25,6 +26,7 @@ export async function createCliApp(deps: {
   await accounts.ready;
   const links = createLinks({ db: database.db, config });
   const stats = createStats({ db: database.db, config, log: logger });
+  const redirect = createRedirect({ db: database.db, config, clicks: stats, log: logger });
   const setup = createSetupGate({ db: database.db, hasUsers });
   return buildApp({
     config,
@@ -39,6 +41,7 @@ export async function createCliApp(deps: {
       siteFeature({ db: database.db, config, setup, createUser, version }),
     ],
     setupRequired: setup.required,
+    redirect,
     webRoot: fileURLToPath(new URL('../web', import.meta.url)),
   });
 }

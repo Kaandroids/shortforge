@@ -8,6 +8,8 @@ import {
   token,
   type SeededLink,
 } from './links.js';
+import { expectClickCount, visitor } from './redirect.js';
+import { runAddress } from './users.js';
 
 // Runs alone in the `links-serial` project, after every other spec that creates or deletes links,
 // so that the overall totals can be compared with the API's.
@@ -54,10 +56,34 @@ async function summaryFromApi(playwright: Parameters<typeof keyContext>[0]): Pro
 
 const en = new Intl.NumberFormat('en-US');
 
-test('the totals equal the API summary; a delete leaves one link fewer and the same clicks', async ({
+test('the totals equal the API summary; a delete leaves one link fewer and the clicks of that link fewer', async ({
   page,
   playwright,
 }) => {
+  // Three visitors click the link that is deleted below, and one the link that stays.
+  const [doomed, kept] = seeded;
+  if (doomed === undefined || kept === undefined) throw new Error('the seeded links are missing');
+  const client = await visitor(playwright, runAddress(12));
+  try {
+    for (const [keyword, count] of [
+      [doomed.keyword, 3],
+      [kept.keyword, 1],
+    ] as const) {
+      for (let n = 0; n < count; n += 1) {
+        // Each request from a prefix of its own, so the cap per address and link does not apply.
+        const response = await client.get(`/${keyword}`, {
+          maxRedirects: 0,
+          headers: { 'X-Forwarded-For': runAddress(12) },
+        });
+        expect(response.status()).toBe(302);
+      }
+    }
+  } finally {
+    await client.dispose();
+  }
+  await expectClickCount(playwright, SPEC, address, doomed.id, 3);
+  await expectClickCount(playwright, SPEC, address, kept.id, 1);
+
   await page.goto('/admin/');
   const totals = page.getByLabel('Totals');
   const before = await summaryFromApi(playwright);
@@ -73,7 +99,8 @@ test('the totals equal the API summary; a delete leaves one link fewer and the s
 
   const after = await summaryFromApi(playwright);
   expect(after.allLinks).toBe(before.allLinks - 1);
-  expect(after.allClicks).toBe(before.allClicks);
+  // The three clicks of the deleted link go with it; the other link keeps its click.
+  expect(after.allClicks).toBe(before.allClicks - 3);
   // The header shows what the server now says: refetched, not adjusted in the browser.
   await expect(totals).toContainText(`${en.format(after.allLinks)}links`);
   await expect(totals).toContainText(`${en.format(after.allClicks)}clicks in total`);

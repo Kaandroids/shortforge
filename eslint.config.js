@@ -251,6 +251,13 @@ const boundaryConfigs = [
     productionIgnores,
     ['country'],
   ),
+  // redirect reads links and writes clicks through their indexes only, and uses api only for
+  // the in-memory counter of its click cap.
+  importRule(
+    ['src/server/redirect/**/*.ts'],
+    [testCode, apiModule, operationsModule, accountsAtAll, linksModule, statsModule, appAtAll],
+    productionIgnores,
+  ),
   // The Docker `country` stage runs this file with nothing else of the source.
   importRule(
     ['src/server/stats/country-file.ts'],
@@ -305,6 +312,12 @@ const boundaryConfigs = [
   importRule(
     ['src/server/stats/**/*.test.ts'],
     [apiModule, operationsModule, accountsModule, linksModule, redirectModule],
+    [],
+    ['country'],
+  ),
+  importRule(
+    ['src/server/redirect/**/*.test.ts'],
+    [apiModule, operationsModule, accountsModule, linksModule, statsModule],
     [],
     ['country'],
   ),

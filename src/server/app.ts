@@ -16,6 +16,7 @@ import {
   type Database,
   type Logger,
 } from './operations/index.js';
+import type { Redirect } from './redirect/index.js';
 
 export interface AppOptions {
   config: Config;
@@ -33,6 +34,8 @@ export interface AppOptions {
   features: ApiFeature[];
   /** True while no user exists: `/admin` pages then go to the setup screen. Unset: no redirect. */
   setupRequired?: () => Promise<boolean>;
+  /** Answers the public paths (short links). Unset: they get the generic 404 page. */
+  redirect?: Redirect;
 }
 
 export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
@@ -68,10 +71,12 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     database: options.database,
     version: options.version,
     shellFallback: serveAdmin ? shellFallback : undefined,
+    publicPaths: options.redirect?.handlePublicPath,
   });
   if (options.setupRequired !== undefined) {
     registerSetupRedirect(app, { setupRequired: options.setupRequired, isShellPath });
   }
+  options.redirect?.registerRoutes(app);
   registerRootRedirect(app);
   if (serveAdmin) await registerAdminStatic(app, webRoot);
 

@@ -6,6 +6,8 @@ import { problemSchema } from '../shared/problem.js';
 import { createAccounts } from './accounts/index.js';
 import type { ApiFeature } from './api/index.js';
 import { createLinks } from './links/index.js';
+import { createRedirect } from './redirect/index.js';
+import { createStats } from './stats/index.js';
 import {
   createSetupGate,
   runMigrations,
@@ -808,6 +810,58 @@ describe.skipIf(skipWithoutDatabase)('the authentication matrix', () => {
     it('refuses a foreign Origin even with a cookie', async () => {
       const headers = { ...cookie, origin: 'https://evil.example' };
       expect((await call('POST', '/session', headers, credentials)).statusCode).toBe(403);
+    });
+  });
+
+  describe('a public path (GET /<keyword>)', () => {
+    let publicApp: FastifyInstance;
+    let redirectIdle: () => Promise<void>;
+
+    beforeAll(async () => {
+      const config = testConfig();
+      const accounts = createAccounts({ db, config, passwords });
+      const links = createLinks({ db, config, fetchTitle: () => Promise.resolve(null) });
+      await links.createLink(
+        { url: 'https://example.test/matrix', keyword: 'matrix-path' },
+        { actor: { id: users[0]?.id ?? '', username: users[0]?.username ?? '' } },
+      );
+      const { logger } = captureLogger();
+      const stats = createStats({ db, config, log: logger });
+      const redirect = createRedirect({ db, config, clicks: stats, log: logger });
+      redirectIdle = () => redirect.clicksIdle();
+      ({ app: publicApp } = await buildTestApp({
+        config,
+        authenticate: accounts.authenticate,
+        features: [accounts.feature, links.feature],
+        redirect,
+      }));
+      await publicApp.ready();
+    });
+    afterAll(async () => {
+      await redirectIdle();
+      await publicApp.close();
+    });
+
+    it('redirects the same with no credential, a session, a key, a revoked key and a bad key, and sets no cookie', async () => {
+      const credentials: Record<string, string>[] = [
+        {},
+        { cookie: cookies[0] ?? '' },
+        { ...key },
+        { ...revokedKey },
+        { ...unknownKey },
+        { ...unknownKey, cookie: cookies[0] ?? '' },
+        { authorization: 'Basic dXNlcjpwYXNz' },
+      ];
+      for (const headers of credentials) {
+        const response = await publicApp.inject({
+          method: 'GET',
+          url: '/matrix-path',
+          headers,
+        });
+        expect(response.statusCode, JSON.stringify(Object.keys(headers))).toBe(302);
+        expect(response.headers['location']).toBe('https://example.test/matrix');
+        expect(response.headers['set-cookie']).toBeUndefined();
+      }
     });
   });
 
