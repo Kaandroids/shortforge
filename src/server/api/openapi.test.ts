@@ -72,6 +72,8 @@ describe('the OpenAPI document', () => {
         '/openapi.json',
         '/site',
         '/public/stats/{keyword}',
+        '/shared-one',
+        '/shared-two',
         '/things',
         '/things/{id}',
         '/numbered/{id}',
