@@ -61,7 +61,11 @@ async function totalsFromStats(
   try {
     const response = await api.get('/api/v1/stats');
     expect(response.status()).toBe(200);
-    return (await response.json()) as { totalLinks: number; totalClicks: number };
+    const { totalLinks, totalClicks } = (await response.json()) as {
+      totalLinks: number;
+      totalClicks: number;
+    };
+    return { totalLinks, totalClicks };
   } finally {
     await api.dispose();
   }
