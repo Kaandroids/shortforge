@@ -225,6 +225,83 @@ describe('the link detail page', () => {
     );
   });
 
+  it('shows the new short URL in the tweet text after a rename', async () => {
+    let current = link();
+    mockApi({
+      ...base,
+      'GET /links/7': () => json(200, current),
+      'PATCH /links/7': () => {
+        current = link({
+          keyword: 'renamed',
+          shortUrl: 'http://localhost:3000/renamed',
+          updatedAt: '2026-12-10T08:00:00.000Z',
+        });
+        return json(200, current);
+      },
+    });
+    const user = userEvent.setup();
+    renderWithProviders(<AppRoutes />, '/links/7');
+    expect(
+      (await screen.findByRole<HTMLTextAreaElement>('textbox', { name: 'Tweet text' })).value,
+    ).toContain('/docs');
+    await user.click(screen.getByRole('button', { name: 'Edit' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Edit link' });
+    const keyword = within(dialog).getByRole('textbox', { name: 'Short keyword' });
+    await user.clear(keyword);
+    await user.type(keyword, 'renamed');
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() => {
+      expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Tweet text' }).value).toBe(
+        'Product documentation http://localhost:3000/renamed',
+      );
+    });
+  });
+
+  it('keeps the list query when "View statistics" is followed', async () => {
+    mockApi(base);
+    const user = userEvent.setup();
+    renderWithProviders(<AppRoutes />, {
+      pathname: '/links/7',
+      state: { listSearch: '?q=docs' },
+    });
+    await user.click(await screen.findByRole('link', { name: 'View statistics' }));
+    expect(screen.getByTestId('location').getAttribute('data-state')).toBe(
+      JSON.stringify({ listSearch: '?q=docs' }),
+    );
+    expect(screen.getByRole('link', { name: '\u2190 Back to links' }).getAttribute('href')).toBe(
+      '/?q=docs',
+    );
+  });
+
+  it('does not crash on a malformed hash', async () => {
+    mockApi(base);
+    renderWithProviders(<AppRoutes />, '/links/7#%E0');
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'localhost:3000/docs' }),
+    ).toBeTruthy();
+  });
+
+  it('titles the document by state: loading, not found, failed, and the short URL', async () => {
+    mockApi({ ...base, 'GET /links/7': problem(404, 'not-found', 'Not found') });
+    const missing = renderWithProviders(<AppRoutes />, '/links/7');
+    await screen.findByRole('heading', { level: 1, name: 'Link not found' });
+    expect(document.title).toBe('Link not found · My links');
+    missing.unmount();
+
+    mockApi({ ...base, 'GET /links/7': problem(500, 'internal', 'Server error') });
+    const failed = renderWithProviders(<AppRoutes />, '/links/7');
+    await screen.findByText('req-1');
+    expect(document.title).toBe('The link could not be loaded · My links');
+    failed.unmount();
+
+    mockApi({ ...base, 'GET /links/7': () => new Promise<Response>(() => undefined) });
+    renderWithProviders(<AppRoutes />, '/links/7');
+    await screen.findByText('Loading the link');
+    await waitFor(() => {
+      expect(document.title).toBe('Loading the link · My links');
+    });
+  });
+
   it('asks before deleting (Escape cancels), then deletes and goes back to the list', async () => {
     const calls = mockApi({
       ...base,
@@ -272,6 +349,27 @@ describe('the link detail page', () => {
     const dialog = await screen.findByRole('alertdialog');
     await user.click(within(dialog).getByRole('button', { name: 'Delete' }));
     expect(await screen.findByRole('heading', { level: 1, name: 'Link not found' })).toBeTruthy();
+  });
+
+  it('moves focus to the "Link not found" heading when the link turns out to be gone', async () => {
+    let gone = false;
+    mockApi({
+      ...base,
+      'GET /links/7': () => (gone ? problem(404, 'not-found', 'Not found') : json(200, link())),
+      'DELETE /links/7': () => {
+        gone = true;
+        return problem(404, 'not-found', 'Not found');
+      },
+    });
+    const user = userEvent.setup();
+    renderWithProviders(<AppRoutes />, '/links/7');
+    await user.click(await screen.findByRole('button', { name: 'Delete' }));
+    const dialog = await screen.findByRole('alertdialog');
+    await user.click(within(dialog).getByRole('button', { name: 'Delete' }));
+    const heading = await screen.findByRole('heading', { level: 1, name: 'Link not found' });
+    await waitFor(() => {
+      expect(document.activeElement).toBe(heading);
+    });
   });
 
   it('marks Links as the active navigation entry', async () => {

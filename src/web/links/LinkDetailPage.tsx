@@ -78,7 +78,7 @@ export function LinkDetailPage() {
   const link = query.data;
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const { hash, state } = useLocation() as { hash: string; state: unknown };
+  const { hash, key, state } = useLocation() as { hash: string; key: string; state: unknown };
   const formatDateTime = useFormatDateTime();
   const listSearch =
     typeof state === 'object' &&
@@ -89,8 +89,21 @@ export function LinkDetailPage() {
       : '';
   const backTo = { pathname: '/', search: listSearch };
 
-  usePageTitle(link === undefined ? t('web.linkDetail.notFound') : displayShortUrl(link.shortUrl));
+  const error = query.isError ? asApiError(query.error) : undefined;
+  const missing = id === undefined || error?.status === 404;
+
+  usePageTitle(
+    missing
+      ? t('web.linkDetail.notFound')
+      : link !== undefined
+        ? displayShortUrl(link.shortUrl)
+        : error !== undefined
+          ? t('web.linkDetail.loadFailed')
+          : t('web.linkDetail.loading'),
+  );
   const heading = useRef<HTMLHeadingElement>(null);
+  const notFoundHeading = useRef<HTMLHeadingElement>(null);
+  const hadLink = useRef(false);
 
   const [editTarget, setEditTarget] = useState<LinkBody | undefined>();
   const [editOpen, setEditOpen] = useState(false);
@@ -126,16 +139,32 @@ export function LinkDetailPage() {
   const loaded = link !== undefined;
   useEffect(() => {
     if (!loaded || hash === '') return;
-    document.getElementById(decodeURIComponent(hash.slice(1)))?.scrollIntoView?.();
-  }, [loaded, hash]);
+    let wanted = hash.slice(1);
+    try {
+      wanted = decodeURIComponent(wanted);
+    } catch {
+      // A malformed escape names no section: nothing to scroll to.
+      return;
+    }
+    document.getElementById(wanted)?.scrollIntoView?.();
+    // A click on a link to the hash the address already has is a new location with the same hash.
+  }, [loaded, hash, key]);
 
-  const error = query.isError ? asApiError(query.error) : undefined;
-  const missing = id === undefined || error?.status === 404;
+  // A link that turns out to be gone while the page is open: focus goes to the new heading.
+  useEffect(() => {
+    // After a 404 the query keeps its last data, so `missing` decides, not `link`.
+    if (!missing) {
+      if (link !== undefined) hadLink.current = true;
+    } else if (hadLink.current) {
+      hadLink.current = false;
+      notFoundHeading.current?.focus();
+    }
+  }, [link, missing]);
 
   if (missing) {
     return (
       <>
-        <PageHeading>{t('web.linkDetail.notFound')}</PageHeading>
+        <PageHeading headingRef={notFoundHeading}>{t('web.linkDetail.notFound')}</PageHeading>
         <Text c="dimmed" mb="md">
           {t('web.linkDetail.notFoundText')}
         </Text>
@@ -265,7 +294,7 @@ export function LinkDetailPage() {
           <Row label={t('web.linkDetail.clicks')}>
             <Group gap="md" component="span">
               {formatCount(link.clickCount)}
-              <Anchor component={Link} to="#stats" replace>
+              <Anchor component={Link} to="#stats" state={state} replace>
                 {t('web.linkDetail.viewStats')}
               </Anchor>
             </Group>
@@ -273,7 +302,7 @@ export function LinkDetailPage() {
         </Box>
       </Paper>
 
-      <ShareBox key={link.id} link={link} />
+      <ShareBox key={`${link.id}:${link.updatedAt}`} link={link} />
       <StatisticsSlot link={link} />
 
       <EditLinkDialog

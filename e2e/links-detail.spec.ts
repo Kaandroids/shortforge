@@ -168,6 +168,10 @@ test('Edit updates the page', async ({ page }) => {
   await expect(dialog).toBeHidden();
   await expect(page.getByRole('heading', { level: 1, name: `${id}-renamed` })).toBeVisible();
   await expect(page.getByText(`Changed ${id}`, { exact: true })).toBeVisible();
+  // The share box follows the rename: its tweet text holds the new short URL.
+  await expect(page.getByRole('textbox', { name: 'Tweet text' })).toHaveValue(
+    new RegExp(`^Changed ${id} .*/${id}-renamed$`),
+  );
   await expect(page.getByRole('textbox', { name: 'Short URL' })).toHaveValue(
     new RegExp(`/${id}-renamed$`),
   );
