@@ -10,7 +10,7 @@ import { buildTestApp } from '../test/app.js';
 import { captureLogger } from '../test/capture-logger.js';
 import { testConfig } from '../test/config.js';
 import { createTestDatabase, skipWithoutDatabase, type TestDatabase } from '../test/database.js';
-import { createLinks, resolvePrefixShorten } from './index.js';
+import { createLinks } from './index.js';
 import { links } from './schema.js';
 
 describe.skipIf(skipWithoutDatabase)('quick shorten against PostgreSQL', () => {
@@ -57,20 +57,22 @@ describe.skipIf(skipWithoutDatabase)('quick shorten against PostgreSQL', () => {
     expect(await count()).toBe(before);
   });
 
-  it('has no JSONP, callback or action path in the OpenAPI document and no GET that writes', async () => {
+  it('has no JSONP, callback or action path in the OpenAPI document', async () => {
     const response = await app.inject({ method: 'GET', url: '/api/v1/openapi.json' });
     const document = response.json<{ paths: Record<string, Record<string, unknown>> }>();
-    const paths = Object.keys(document.paths);
-    expect(paths.filter((path) => /jsonp|callback|action/i.test(path))).toEqual([]);
+    expect(
+      Object.keys(document.paths).filter((path) => /jsonp|callback|action/i.test(path)),
+    ).toEqual([]);
     expect(document.paths['/links']).toBeDefined();
     expect(response.body).not.toMatch(/jsonp/i);
   });
 
-  it('turns a prefix path into the form address without creating anything', async () => {
+  it('answers GET /links?callback=cb as plain JSON or an error, never as script, and creates nothing', async () => {
     const before = await count();
-    expect(resolvePrefixShorten('/https://example.test/a?b=1&c=2')).toBe(
-      '/admin/new?url=https%3A%2F%2Fexample.test%2Fa%3Fb%3D1%26c%3D2',
-    );
+    const response = await app.inject({ method: 'GET', url: '/api/v1/links?callback=cb' });
+    expect(response.headers['content-type']).toMatch(/json/);
+    expect(response.body.startsWith('cb(')).toBe(false);
+    expect(() => JSON.parse(response.body) as unknown).not.toThrow();
     expect(await count()).toBe(before);
   });
 });

@@ -42,4 +42,10 @@ describe('bookmarkletCode', () => {
     expect(address.startsWith(`${hostile}/admin/new?url=`)).toBe(true);
     expect(bookmarkletCode(hostile)).toContain(JSON.stringify(`${hostile}/admin/new?url=`));
   });
+
+  it('writes a percent sign as %25, since the browser decodes a javascript: address', () => {
+    const code = bookmarkletCode('https://sho.rt/%41');
+    expect(code).toContain('"https://sho.rt/%2541/admin/new?url="');
+    expect(code).not.toContain('%41');
+  });
 });

@@ -1,3 +1,5 @@
+// `[^/]` is stricter than `.+`: `/https://` and `/https:///x` give nothing, so the redirect answers
+// its not-found page instead of a form with an empty or malformed address.
 const PREFIX = /^\/(https?):\/\/?([^/].*)$/i;
 
 /**
