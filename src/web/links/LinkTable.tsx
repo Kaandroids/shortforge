@@ -147,8 +147,14 @@ export function LinkTable({
                   </Anchor>
                 </Table.Td>
                 <Table.Td>
-                  <Tooltip label={heading} multiline maw={420} openDelay={300}>
-                    <Text size="sm" truncate="end">
+                  <Tooltip
+                    label={heading}
+                    multiline
+                    maw={420}
+                    openDelay={300}
+                    events={{ hover: true, focus: true, touch: false }}
+                  >
+                    <Text size="sm" truncate="end" tabIndex={0}>
                       {heading}
                     </Text>
                   </Tooltip>

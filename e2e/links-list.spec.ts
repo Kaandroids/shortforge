@@ -74,6 +74,12 @@ test.beforeAll(async ({ playwright }) => {
         url: `${host('zeta', ids.search)}/three`,
         title: `Epsilon ${ids.search}`,
       },
+      // The one plain-http link: its URL is searched with the protocol typed into the address.
+      {
+        keyword: `${ids.search}-plain`,
+        url: `http://plain-${ids.search}.example.test/four`,
+        title: `Plain ${ids.search}`,
+      },
     ]),
     filters: await seedLinks(playwright, SPEC, address, make('filters', 2)),
     sort: await seedLinks(playwright, SPEC, address, [
@@ -187,13 +193,19 @@ test('search by keyword, by URL with a protocol and by title; the address holds 
 
   // The "In" selector narrows the search to one field.
   await open(page, `q=${id}`);
-  await expect(dataRows(page)).toHaveCount(3);
+  await expect(dataRows(page)).toHaveCount(4);
   await page.getByRole('combobox', { name: 'In' }).click();
   await page.getByRole('option', { name: 'Title' }).click();
   await box.fill(`Epsilon ${id}`);
   await box.press('Enter');
   await expect(dataRows(page)).toHaveCount(1);
   expect(new URLSearchParams(searchOf(page)).get('field')).toBe('title');
+
+  // An http:// text typed into the address bar.
+  await page.goto(`/admin/?q=${encodeURIComponent(`http://plain-${id}.example.test`)}`);
+  await expect(dataRows(page)).toHaveCount(1);
+  await expect(dataRows(page).first()).toContainText(`${id}-plain`);
+  await expect(box).toHaveValue(`http://plain-${id}.example.test`);
 });
 
 test('the click and date filters, and the server message under a refused value', async ({

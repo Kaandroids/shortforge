@@ -187,6 +187,7 @@ jobs:
           path: |
             playwright-report/
             test-results/
+            !test-results/.auth/
           retention-days: 7
       - name: Show the application logs
         if: failure()

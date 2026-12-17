@@ -48,5 +48,5 @@ test('provision one user and one key for each link spec', async ({ playwright })
       await signedIn.dispose();
     }
   }
-  writeFileSync(linkKeysFile, JSON.stringify(keys));
+  writeFileSync(linkKeysFile, JSON.stringify(keys), { mode: 0o600 });
 });

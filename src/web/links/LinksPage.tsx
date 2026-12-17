@@ -131,7 +131,7 @@ export function LinksPage() {
       </Group>
 
       {data === undefined ? null : (
-        <Paper withBorder p="md" mb="md" aria-label={t('web.links.totals')}>
+        <Paper withBorder p="md" mb="md" role="region" aria-label={t('web.links.totals')}>
           <Group gap={40}>
             <div>
               <Text fw={700} fz={22} lh={1.2}>
@@ -159,7 +159,7 @@ export function LinksPage() {
           state={state}
           errors={fieldErrors}
           onApply={(draft) => {
-            go(withChange(state, draft));
+            go({ ...draft, page: '' });
           }}
           onClear={() => {
             void navigate('/');
@@ -210,14 +210,16 @@ export function LinksPage() {
         </Paper>
       ) : (
         <>
-          <ListSummary
-            id={SUMMARY_ID}
-            page={data.page}
-            pageSize={data.pageSize}
-            totalItems={data.totalItems}
-            matchedClicks={data.summary.matchedClicks}
-            filtered={filtered}
-          />
+          {data.page > data.totalPages ? null : (
+            <ListSummary
+              id={SUMMARY_ID}
+              page={data.page}
+              pageSize={data.pageSize}
+              totalItems={data.totalItems}
+              matchedClicks={data.summary.matchedClicks}
+              filtered={filtered}
+            />
+          )}
           <LinkTable
             items={data.items}
             sort={sort}

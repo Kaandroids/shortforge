@@ -527,3 +527,41 @@ describe('deleting a link', () => {
     expect(screen.getByRole('button', { name: 'Delete kw1' })).toBeTruthy();
   });
 });
+
+describe('applying the form', () => {
+  it('goes back to page 1 when the search, a filter or the sort changes', async () => {
+    const third = page([link(1)], { page: 3, totalItems: 60, totalPages: 6 });
+    mockApi({
+      ...signedIn,
+      'GET /links?q=a&page=3': json(200, third),
+      'GET /links?q=b': json(200, page([link(1)])),
+    });
+    renderWithProviders(<AppRoutes />, '/?q=a&page=3');
+    const user = userEvent.setup();
+    await loadedTable();
+    const search = screen.getByRole('textbox', { name: 'Search text' });
+    await user.clear(search);
+    await user.type(search, 'b{Enter}');
+    expect(location()).toBe('/?q=b');
+  });
+
+  it('hides the display line while the requested page is past the last', async () => {
+    mockApi({
+      ...signedIn,
+      'GET /links?page=3': json(200, page([], { page: 3, totalItems: 30, totalPages: 2 })),
+      'GET /links?page=2': json(200, page([link(1)], { page: 2, totalItems: 30, totalPages: 2 })),
+    });
+    renderWithProviders(<AppRoutes />, '/?page=3');
+    expect(screen.queryByText(/^Display /)).toBeNull();
+    await screen.findByText('Display 26 to 30 of 30 URLs');
+  });
+
+  it('makes the title of a row reachable by keyboard and gives the totals a region role', async () => {
+    mockApi({ ...signedIn, 'GET /links': json(200, page([link(1)])) });
+    renderWithProviders(<AppRoutes />);
+    await loadedTable();
+    expect(screen.getByRole('region', { name: 'Totals' })).toBeTruthy();
+    screen.getByText('Title 1').focus();
+    expect(document.activeElement?.textContent).toBe('Title 1');
+  });
+});
