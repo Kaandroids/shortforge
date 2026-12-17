@@ -359,6 +359,21 @@ describe.skipIf(skipWithoutDatabase)('recording clicks against PostgreSQL', () =
       ]);
     });
 
+    it.each([
+      ['PUBLIC_STATS', 'false'],
+      ['ALLOW_DUPLICATE_URLS', 'true'],
+      ['CLICK_RETENTION_DAYS', '0'],
+      ['LOG_LEVEL', 'fatal'],
+    ])('still records a click with %s=%s', async (name, value) => {
+      const env = { [name]: value };
+      const id = await link(testConfig(env));
+      const at = new Date();
+      expect(await statsWith(env).recordClick(id, fields, { occurredAt: at })).toBe(true);
+      expect(await events(id)).toHaveLength(1);
+      expect(await days(id)).toHaveLength(1);
+      expect(await total(id)).toBe(1);
+    });
+
     it('has no setting that turns recording off', () => {
       const config = testConfig();
       expect(Object.keys(config).filter((name) => /click|record|track/i.test(name))).toEqual([

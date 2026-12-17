@@ -123,6 +123,19 @@ describe('PublicStatsPage', () => {
     });
   });
 
+  it('shortens a URL of over 500 characters in the header and keeps its whole address in the link', async () => {
+    const long = `https://example.com/${'a'.repeat(520)}`;
+    const whole = answer();
+    open('/abc+', {
+      [base]: ok({ ...whole, link: { ...whole.link, url: long } }),
+    });
+    await screen.findByRole('heading', { level: 1, name: 'Quarterly report' });
+    const link = screen.getByRole('link', { name: long });
+    expect(link.getAttribute('href')).toBe(long);
+    expect(link.getAttribute('data-truncate')).toBe('end');
+    expect(link.style.display).toBe('block');
+  });
+
   it('opens on 7 days when only that has clicks, with one more call', async () => {
     const week = answer({
       range: { from: addDays(TODAY, -6), to: TODAY, granularity: 'day' },
