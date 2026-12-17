@@ -40,6 +40,7 @@
     "fastify-type-provider-zod": "7.0.0",
     "isbot": "5.2.4",
     "maxmind": "5.1.1",
+    "mysql2": "3.27.0",
     "pg": "8.23.1",
     "pino": "10.4.0",
     "react": "19.3.1",

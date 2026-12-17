@@ -9,3 +9,23 @@ services:
   db:
     ports:
       - '127.0.0.1:5432:5432'
+
+  # The source databases of the importer tests, started on demand:
+  #   docker compose -f compose.yaml -f compose.dev.yaml --profile importer up -d mariadb mysql
+  # Set MARIADB_ROOT_PASSWORD and MYSQL_ROOT_PASSWORD in .env first (the containers refuse to
+  # start without them). Both listen on this machine only.
+  mariadb:
+    profiles: [importer]
+    image: mariadb:10.11@sha256:c337adf7a93246ddfda55015e45c8c7a0c7cb04674e4fcde7f8c471dd4f1cf71
+    environment:
+      MARIADB_ROOT_PASSWORD: ${MARIADB_ROOT_PASSWORD:-}
+    ports:
+      - '127.0.0.1:3306:3306'
+
+  mysql:
+    profiles: [importer]
+    image: mysql:8.4@sha256:2eefa37102820b382a2655dd5f0d3c237dc9e7101881cf8606f0552b134676ac
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-}
+    ports:
+      - '127.0.0.1:3307:3306'

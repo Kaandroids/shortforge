@@ -211,6 +211,37 @@ describe('module boundaries', () => {
     ['maxmind in the admin app', 'src/web/a.tsx', "import { Reader } from 'maxmind';"],
     ['shared importing the server', 'src/shared/a.ts', "import '../server/app.js';"],
     ['the admin app importing the server', 'src/web/a.tsx', "import '../server/app.js';"],
+    ['links importing the importer', 'src/server/links/a.ts', "import '../importer/index.js';"],
+    ['stats importing the importer', 'src/server/stats/a.ts', "import '../importer/index.js';"],
+    [
+      'a command deep-importing the importer',
+      'src/server/commands/a.ts',
+      "import '../importer/run.js';",
+    ],
+    ['importer/run.ts importing mysql2', 'src/server/importer/run.ts', "import 'mysql2/promise';"],
+    ['the api importing mysql2', 'src/server/api/a.ts', "import 'mysql2';"],
+    [
+      'importer/run.ts importing links/create.js',
+      'src/server/importer/run.ts',
+      "import '../links/create.js';",
+    ],
+    ['importer/run.ts importing app.ts', 'src/server/importer/run.ts', "import '../app.js';"],
+    [
+      'importer/run.ts importing compose.ts',
+      'src/server/importer/run.ts',
+      "import '../compose.js';",
+    ],
+    [
+      'importer/run.ts importing test code',
+      'src/server/importer/run.ts',
+      "import '../test/yourls.js';",
+    ],
+    [
+      'production code importing the source test seam',
+      'src/server/importer/run.ts',
+      "import { openYourlsSourceForTest } from './source.js';",
+    ],
+    ['an importer test importing mysql2', 'src/server/importer/a.test.ts', "import 'mysql2';"],
   ])('refuses %s', async (_name, filePath, code) => {
     expect(await rules(filePath, code)).toEqual(restricted);
   });
@@ -361,6 +392,32 @@ describe('module boundaries', () => {
       "import '../../shared/stats.js';",
     ],
     ['the admin app importing shared', 'src/web/a.tsx', "import '../shared/problem.js';"],
+    [
+      'importer/source.ts importing mysql2',
+      'src/server/importer/source.ts',
+      "import 'mysql2/promise';",
+    ],
+    [
+      'the YOURLS fixture importing mysql2',
+      'src/server/test/yourls.ts',
+      "import 'mysql2/promise';",
+    ],
+    ['the fake server importing mysql2', 'src/server/test/fake-mysql.ts', "import 'mysql2';"],
+    [
+      'a command importing the importer index',
+      'src/server/commands/a.ts',
+      "import '../importer/index.js';",
+    ],
+    [
+      'compose.ts importing the importer index',
+      'src/server/compose.ts',
+      "import './importer/index.js';",
+    ],
+    [
+      'the importer importing other modules through their index',
+      'src/server/importer/run.ts',
+      "import '../links/index.js';",
+    ],
   ])('allows %s', async (_name, filePath, code) => {
     expect(await rules(filePath, code)).toEqual(clean);
   });

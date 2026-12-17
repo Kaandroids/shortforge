@@ -21,6 +21,8 @@ pnpm dev                        # server and admin app with reload; reads .env
 
 With `pnpm dev`, set `PUBLIC_URL=http://localhost:5173` in `.env`, so that the `Origin` check matches the Vite server; `vite.config.ts` proxies `/api` and `/healthz` to the server on port 3000.
 
+The importer's tests also need a YOURLS source database. Set `MARIADB_ROOT_PASSWORD` and `MYSQL_ROOT_PASSWORD` in `.env`, start both servers with `docker compose -f compose.yaml -f compose.dev.yaml --profile importer up -d mariadb mysql`, and set `YOURLS_TEST_MYSQL_URL` and `YOURLS_TEST_MYSQL8_URL` as `.env.example` shows. Without them those tests are skipped locally; in CI they always run, on MariaDB 10.11 and MySQL 8.4.
+
 The checks CI runs ([ADR 0024](docs/adr/0024-ci-checks.md)):
 
 ```sh

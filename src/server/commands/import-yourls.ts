@@ -1,5 +1,5 @@
 import { t } from '../../shared/strings.js';
-import { runImportCommand, type ImportIo } from '../importer/index.js';
+import { runImportCommand, type ImportDeps, type ImportIo } from '../importer/index.js';
 import { prepareCommand, type CommandContext } from '../operations/index.js';
 import type { CommandContextOptions } from './context.js';
 
@@ -14,6 +14,8 @@ export interface ImportCommandIo extends Omit<CommandContextOptions, 'signal' | 
   stdout: ImportIo['stdout'];
   stderr: ImportIo['stderr'];
   signals: SignalProcess;
+  /** Binds links and statistics over the prepared context (`createImportDeps` of compose.ts). */
+  createDeps: (context: CommandContext) => ImportDeps;
   /** Test seam. Default `prepareCommand`. */
   prepare?: typeof prepareCommand;
   /** Test seam. Default `runImportCommand`. */
@@ -57,7 +59,7 @@ export async function runImportYourls(
           signal: controller.signal,
         });
         if (context === null) return null;
-        return { db: context.database.db, config: context.config, log: context.logger };
+        return io.createDeps(context);
       },
     );
   } finally {

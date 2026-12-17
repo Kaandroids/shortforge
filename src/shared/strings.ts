@@ -47,7 +47,60 @@ export const catalogue = {
   'commands.controlCharacter':
     'The password has a control character (a key such as Tab or an arrow key): type it again without.',
   'commands.stopping': 'Stopping: rolling back the open batch.',
-  'commands.importUnavailable': 'import-yourls is not available in this build yet.',
+  'importer.usage': `Usage: shortforge import-yourls --owner USERNAME [options]
+
+Reads the links and clicks of a YOURLS database. The database is read only.
+
+  --mysql-url URL          mysql://USER@HOST[:PORT]/DATABASE[?ssl=required|verify[&ssl-ca=PATH]]
+                           (or the environment variable YOURLS_MYSQL_URL; no password in it)
+  YOURLS_MYSQL_PASSWORD    the database password, from the environment only
+  --prefix P               the YOURLS table prefix (default yourls_; may be empty)
+  --owner USERNAME         the Shortforge user every imported link belongs to (required)
+  --dry-run                read and check everything, write nothing
+  --on-conflict skip|rename  a link whose keyword cannot be used (default skip)
+  --batch-size N           links per batch, 1 to 1,000 (default 100)
+  --help, -h               this text`,
+  'importer.noUrl': 'Give the YOURLS database with --mysql-url or YOURLS_MYSQL_URL.',
+  'importer.urlPassword': 'Do not put the password in the URL: set YOURLS_MYSQL_PASSWORD instead.',
+  'importer.urlInvalid': 'The YOURLS database URL is not valid: {rule}.',
+  'importer.rule.shape': 'use mysql://user@host:port/database',
+  'importer.rule.noDatabase': 'the database name is missing',
+  'importer.rule.unknownParameter': 'unknown parameter {name}',
+  'importer.rule.ssl': 'ssl must be required or verify',
+  'importer.rule.sslCa': 'ssl-ca needs ssl=verify and an absolute path',
+  'importer.sslRequiredRemote':
+    "ssl=required does not check the server's certificate: use ssl=verify for {kind}.",
+  'importer.hostKind.address': 'a public address',
+  'importer.hostKind.name': 'a domain name',
+  'importer.sslRequiredWarning':
+    "ssl=required encrypts the connection but does not check the server's certificate.",
+  'importer.prefixInvalid': '--prefix may hold only letters, digits and _, at most 64 characters.',
+  'importer.batchSizeInvalid': '--batch-size must be a whole number from 1 to 1,000.',
+  'importer.onConflictInvalid': '--on-conflict must be skip or rename.',
+  'importer.ownerRequired': '--owner is required.',
+  'importer.unknownArgument': 'Unknown argument {name}.',
+  'importer.unexpectedArgument': 'Unexpected argument at position {position}.',
+  'importer.repeatedArgument': '{name} was given more than once.',
+  'importer.flagTakesNoValue': '{name} takes no value.',
+  'importer.unknownOwner': 'No Shortforge user is named {owner}.',
+  'importer.cannotConnect': 'Could not connect to the YOURLS database ({code}).',
+  'importer.caUnreadable': 'The ssl-ca file cannot be read.',
+  'importer.tableMissing': 'Table {table} was not found. Check --prefix.',
+  'importer.columnMissing':
+    'Column {column} of table {table} was not found. Upgrade YOURLS to 1.8 or later before importing.',
+  'importer.keywordNotCaseSensitive':
+    'The keyword column of {table} is not case-sensitive. Upgrade YOURLS to 1.8 or later before importing.',
+  'importer.keywordTooLong':
+    'The keyword column of {table} is longer than 100 characters. Upgrade YOURLS to 1.8 or later before importing.',
+  'importer.useSslVerify':
+    'The server asks for the password over an unencrypted connection to a remote host: use ssl=verify.',
+  'importer.shorturlUnsupported':
+    'The shorturl column of {table} has a character set the importer cannot match exactly.',
+  'importer.stopped': 'The import stopped on an error ({code}).',
+  'importer.sourceErrorMessage': 'YOURLS source error',
+  'importer.foundTitle': 'YOURLS database read. Nothing was written.',
+  'importer.foundLinks': 'Links found',
+  'importer.foundOrphans': 'Orphan clicks',
   'startup.trustProxyDefault':
     'TRUST_PROXY is not set: X-Forwarded-For is believed from every private address. Set it to the address of your proxy, or to none.',
   'startup.httpPublicUrl': 'PUBLIC_URL uses http: session cookies will not be marked secure',
