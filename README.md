@@ -51,6 +51,12 @@ Signed-in users create, edit and delete short links, and every user may edit and
 
 Titles are fetched only from public addresses, on ports 80 and 443 ([ADR 0027](docs/adr/0027-title-fetch-address-policy-and-pinning.md)). Do not run Shortforge behind a NAT64 gateway that uses its own prefix, or block that prefix at the firewall: such addresses map private IPv4 addresses to IPv6 addresses that look public, and the check cannot recognise them.
 
+### Bookmarklet and shortening by typing
+
+The Tools page in the admin area has one bookmarklet. Drag its button to your bookmarks bar; on any page, select it to open the quick-shorten form in a new tab, filled with that page's address and title. The form creates a link only when you select Shorten, and the page you came from never sees it (the tab opens with `noopener`). The bookmarklet holds no password, key or session: it only carries the site address from `PUBLIC_URL` and, when run, the address and title of the current page. If you cannot drag it, copy the code from the page and paste it as the address of a new bookmark. Selecting the button on the Tools page itself does nothing.
+
+You can also type the short domain in front of any address, for example `https://short.example/https://example.com/page`. That opens the same form with the address filled in, query string included, and it also creates nothing until you confirm. You must be signed in; otherwise you are sent to the sign-in page and back.
+
 ### API
 
 Create an API key on the Account screen, then call the link endpoints under `/api/v1`. A key needs no `Origin` header; a browser session does.
