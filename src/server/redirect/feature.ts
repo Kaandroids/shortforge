@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { createAttemptLimit } from '../api/index.js';
-import { findByKeyword, type AppFiles } from '../links/index.js';
+import { findByKeyword, resolvePrefixShorten, type AppFiles } from '../links/index.js';
 import {
   addressKey,
   type Config,
@@ -60,8 +60,13 @@ export function createRedirect(deps: RedirectDeps): Redirect {
     size: 10_000,
     now,
   });
+  // Known once the routes are registered; the handler reads it per request.
+  let appFiles: AppFiles | undefined;
   const handler = createPublicHandler({
     db: deps.db,
+    config: deps.config,
+    resolvePrefixShorten,
+    appFiles: () => appFiles,
     log: deps.log,
     findByKeyword: deps.findByKeyword ?? findByKeyword,
     lookupTimeoutMs: deps.lookupTimeoutMs ?? 3000,
@@ -96,6 +101,7 @@ export function createRedirect(deps: RedirectDeps): Redirect {
     handlePublicPath: handler.handle,
     pages,
     registerRoutes(app, options = {}) {
+      appFiles = options.appFiles;
       registerFixedRoutes(app, { config: deps.config, appFiles: options.appFiles });
       app.addHook('onResponse', (request, reply, done) => {
         if (reply.statusCode === 302) queueClick(request);

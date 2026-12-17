@@ -16,6 +16,34 @@ describe('classify', () => {
   });
 
   it.each([
+    ['/abc+', 'abc'],
+    ['/abc+/', 'abc'],
+    ['/abc%2B', 'abc'],
+    ['/abc%2b/', 'abc'],
+    ['/abc+?x=1', 'abc'],
+    ['/Abc+', 'Abc'],
+  ])('reads %s as the statistics page of %s', (url, keyword) => {
+    expect(classify(url)).toEqual({ kind: 'stats', keyword });
+  });
+
+  it.each([
+    '/https://example.com/a?b=1',
+    '/http://example.com',
+    '/HTTP://x',
+    '/Https://x',
+    '/https:/x',
+    '/https://example.com/x+',
+    '/https://example.com/x/',
+  ])('reads %s as a prefix path', (url) => {
+    expect(classify(url)).toEqual({ kind: 'prefix' });
+  });
+
+  it('keeps a prefix form whose query string is long and refuses one over 8,192 characters', () => {
+    expect(classify(`/https://example.com/?${'x'.repeat(8000)}`)).toEqual({ kind: 'prefix' });
+    expect(classify(`/https://example.com/?${'x'.repeat(8200)}`)).toEqual({ kind: 'not-found' });
+  });
+
+  it.each([
     '/',
     '',
     '/Admin',
@@ -28,13 +56,20 @@ describe('classify', () => {
     '/robots.txt',
     '/favicon.ico',
     '/.env',
-    '/abc+',
     '/abc+all',
-    '/abc%2B',
+    '/abc%2Ball',
+    '/+',
+    '/%2B',
+    '/admin+',
+    '/Api%2b/',
+    '/abc++',
+    '/abc+/x',
+    '/https:',
+    '/https:x',
+    '/ftp://example.com',
     '/abc//',
     '/abc/def',
     '/mailto:a@b.c',
-    '/https://example.com/a?b=1',
     '/a%20b',
     '/a b',
     '/%61bc',

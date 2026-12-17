@@ -74,21 +74,26 @@ describe.skipIf(skipWithoutDatabase)('the 404 and 503 pages against PostgreSQL',
     expect(response.body).toContain('<a href="/">');
   });
 
-  it('gives a lookup miss and a malformed path the same header set, apart from the id and the date', async () => {
+  it('gives a lookup miss, a malformed path and a hidden `+` page the same header set, apart from the id and the date', async () => {
     const built = await build();
-    // An undecodable path has the stricter policy (frame-ancestors) until that clause is on every
-    // response; it is the one difference, and it is compared on its own.
-    const names = (headers: Record<string, unknown>, apart: string[] = []) =>
+    const names = (headers: Record<string, unknown>) =>
       Object.fromEntries(
-        Object.entries(headers).filter(
-          ([name]) => !['x-request-id', 'date', ...apart].includes(name),
-        ),
+        Object.entries(headers).filter(([name]) => !['x-request-id', 'date'].includes(name)),
       );
     const miss = await clickFrom(built.app, '/missing');
-    for (const path of ['/a%20b', '/.env', '/Admin', '/%zz', '/assets/x']) {
-      const apart = path === '/%zz' ? ['content-security-policy'] : [];
+    for (const path of ['/a%20b', '/.env', '/Admin', '/%zz', '/assets/x', '/https:']) {
       const other = await clickFrom(built.app, path);
-      expect(names(other.headers, apart), path).toEqual(names(miss.headers, apart));
+      expect(names(other.headers), path).toEqual(names(miss.headers));
+      expect(other.headers['x-request-id']).not.toBe(miss.headers['x-request-id']);
+    }
+    // The hidden `+` page: with the page switched off, an existing keyword looks like a missing one.
+    const hidden = await statsApp(db, testConfig({ PUBLIC_STATS: 'false' }));
+    apps.push(hidden.app);
+    await hidden.links.createLink({ url: 'https://example.test/', keyword: 'abc' }, { actor });
+    for (const path of ['/abc+', '/abc+/', '/abc%2B', '/missing+']) {
+      const other = await clickFrom(hidden.app, path);
+      expect(names(other.headers), path).toEqual(names(miss.headers));
+      expect(other.body, path).toBe(miss.body);
       expect(other.headers['x-request-id']).not.toBe(miss.headers['x-request-id']);
     }
   });
