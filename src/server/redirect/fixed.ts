@@ -1,7 +1,6 @@
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyReply } from 'fastify';
 import type { AppFiles } from '../links/index.js';
 import type { Config } from '../operations/index.js';
-import { notFound } from './pages.js';
 
 /** Keywords such as `apiary` are not blocked: the trailing slash keeps the rule to the two trees. */
 export const ROBOTS_TXT = 'User-agent: *\nAllow: /\nDisallow: /admin/\nDisallow: /api/\n';
@@ -35,14 +34,15 @@ export function registerFixedRoutes(app: FastifyInstance, deps: FixedRoutesDeps)
       .send(ROBOTS_TXT),
   );
 
-  app.get('/favicon.ico', async (_request, reply) => {
-    if (deps.appFiles === undefined) {
-      return reply
-        .code(404)
-        .header('Cache-Control', 'no-store')
-        .type('text/html; charset=utf-8')
-        .send(notFound());
-    }
+  // The static plugin picks the type from its mime table (`image/vnd.microsoft.icon`); the answer
+  // is the one the design fixes.
+  const iconType = (_request: unknown, reply: FastifyReply, payload: unknown) => {
+    // Not for the 404 page of a missing app: the hook stays on the route when it is not found.
+    if (reply.statusCode === 200) reply.type('image/x-icon');
+    return Promise.resolve(payload);
+  };
+  app.get('/favicon.ico', { onSend: iconType }, async (_request, reply) => {
+    if (deps.appFiles === undefined) return reply.callNotFound();
     await deps.appFiles.send(reply, 'favicon.ico', ONE_DAY);
     return reply;
   });

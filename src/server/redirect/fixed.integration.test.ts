@@ -3,7 +3,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { createDatabase, runMigrations, setLogger } from '../operations/index.js';
+import { hasUsers } from '../accounts/index.js';
+import {
+  createDatabase,
+  createSetupGate,
+  runMigrations,
+  setLogger,
+  siteFeature,
+} from '../operations/index.js';
 import { captureLogger } from '../test/capture-logger.js';
 import { testConfig } from '../test/config.js';
 import { createTestDatabase, skipWithoutDatabase, type TestDatabase } from '../test/database.js';
@@ -37,6 +44,14 @@ describe.skipIf(skipWithoutDatabase)('the fixed answers against PostgreSQL', () 
     const built = await statsApp(testDb.database.db, testConfig(env), {
       webRoot: withApp ? webRoot : undefined,
       redirect: { findByKeyword },
+      extraFeatures: [
+        siteFeature({
+          db: testDb.database.db,
+          config: testConfig(env),
+          setup: createSetupGate({ db: testDb.database.db, hasUsers }),
+          createUser: () => Promise.reject(new Error('not used')),
+        }),
+      ],
     });
     apps.push(built.app);
     return { ...built, findByKeyword };
@@ -118,7 +133,7 @@ describe.skipIf(skipWithoutDatabase)('the fixed answers against PostgreSQL', () 
       const { app, findByKeyword } = await build();
       const response = await clickFrom(app, url);
       expect(response.statusCode).toBe(200);
-      expect(response.headers['content-type']).toMatch(/^image\/(x-icon|vnd\.microsoft\.icon)/);
+      expect(response.headers['content-type']).toBe('image/x-icon');
       expect(response.headers['cache-control']).toBe('public, max-age=86400');
       expect(response.rawPayload.equals(icon)).toBe(true);
       expect(findByKeyword).not.toHaveBeenCalled();
@@ -136,13 +151,18 @@ describe.skipIf(skipWithoutDatabase)('the fixed answers against PostgreSQL', () 
     it('still answers /robots.txt, /favicon.ico, / and /healthz', async () => {
       const unreachable = createDatabase('postgres://127.0.0.1:1/unreachable');
       closers.push(() => unreachable.close());
-      const built = await statsApp(unreachable.db, testConfig(), { webRoot });
+      const built = await statsApp(unreachable.db, testConfig(), {
+        webRoot,
+        database: unreachable,
+      });
       apps.push(built.app);
       expect((await clickFrom(built.app, '/robots.txt')).statusCode).toBe(200);
       expect((await clickFrom(built.app, '/favicon.ico')).statusCode).toBe(200);
       expect((await clickFrom(built.app, '/')).statusCode).toBe(302);
       const health = await clickFrom(built.app, '/healthz');
-      expect(health.statusCode).toBe(200);
+      // The database is down, so the health check says so; it is still answered.
+      expect(health.statusCode).toBe(503);
+      expect(health.json()).toMatchObject({ status: 'unavailable', database: 'unreachable' });
     });
   });
 
@@ -204,6 +224,9 @@ describe.skipIf(skipWithoutDatabase)('the fixed answers against PostgreSQL', () 
       const missingApi = await clickFrom(app, '/api/v1/nothing');
       expect(missingApi.statusCode).toBe(404);
       expect(missingApi.headers['content-type']).toMatch(/^application\/problem\+json/);
+      const site = await clickFrom(app, '/api/v1/site');
+      expect(site.statusCode).toBe(200);
+      expect(site.headers['content-type']).toMatch(/^application\/json/);
       const health = await clickFrom(app, '/healthz');
       expect(health.statusCode).toBe(200);
       expect(health.json()).toMatchObject({ status: 'ok' });
@@ -223,6 +246,9 @@ describe.skipIf(skipWithoutDatabase)('the fixed answers against PostgreSQL', () 
         expect(response.headers['location'], url).toBeUndefined();
         expect(response.statusCode, url).toBe(404);
       }
+      // Under /admin the app shell answers; it too never redirects to an install page.
+      const installPage = await clickFrom(app, '/admin/install.php');
+      expect(installPage.headers['location']).toBeUndefined();
       // Fixed answers are the only root routes: nothing serves a file by path.
       expect(await clickFrom(app, '/index.html').then((r) => r.statusCode)).toBe(404);
       expect(await clickFrom(app, '/package.json').then((r) => r.statusCode)).toBe(404);

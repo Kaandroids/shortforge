@@ -116,7 +116,12 @@ const parseCorsOrigins: Parser<string[]> = (text) =>
         return url && url.origin === item ? item : undefined;
       })(text);
 
-const parseHomeUrl: Parser<string> = (text) => (parseHttpUrl(text) ? text : undefined);
+// The parsed form, so that `Location` is always valid ASCII (punycode host, encoded path). A
+// credential in the address is refused, as for PUBLIC_URL.
+const parseHomeUrl: Parser<string> = (text) => {
+  const url = parseHttpUrl(text);
+  return url && url.username === '' && url.password === '' ? url.href : undefined;
+};
 
 const parseLogLevel: Parser<LogLevel> = (text) => logLevels.find((level) => level === text);
 
