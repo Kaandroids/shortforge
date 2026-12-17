@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { afterEach, describe, expect, it } from 'vitest';
+import { problem } from '../shared/problem.js';
 import type { Redirect } from './redirect/index.js';
 import { buildTestApp } from './test/app.js';
 
@@ -74,6 +75,38 @@ describe('operations with the pages of a module', () => {
     expect(plain.body).toContain('Something went wrong');
     expect(plain.body).not.toContain('stub');
     expect(plain.headers['cache-control']).toBe('no-store');
+  });
+
+  it('renders the pages for errors thrown by a route or a hook outside /api/', async () => {
+    const instance = await build();
+    instance.get('/route-down', () => {
+      throw problem.unavailable();
+    });
+    instance.get('/route-refused', () => {
+      throw Object.assign(new Error('x'), { code: 'ECONNREFUSED' });
+    });
+    instance.get('/route-missing', () => {
+      throw problem.notFound();
+    });
+    instance.addHook('onRequest', (request, _reply, done) => {
+      if (request.url === '/hook-down') throw problem.unavailable();
+      if (request.url === '/hook-missing') throw problem.notFound();
+      done();
+    });
+    for (const url of ['/route-down', '/route-refused', '/hook-down']) {
+      const response = await instance.inject({ method: 'GET', url });
+      expect(response.statusCode, url).toBe(503);
+      expect(response.body, url).toBe(
+        `<p>stub unavailable ${response.headers['x-request-id'] as string}</p>`,
+      );
+      expect(response.headers['cache-control'], url).toBe('no-store');
+    }
+    for (const url of ['/route-missing', '/hook-missing']) {
+      const response = await instance.inject({ method: 'GET', url });
+      expect(response.statusCode, url).toBe(404);
+      expect(response.body, url).toBe('<p>stub not found</p>');
+      expect(response.headers['cache-control'], url).toBe('no-store');
+    }
   });
 
   it('keeps the generic pages when no pages are given', async () => {

@@ -56,7 +56,7 @@ for (const scheme of ['light', 'dark'] as const) {
 }
 
 for (const scheme of ['light', 'dark'] as const) {
-  test(`the 503 page has no accessibility violations in the ${scheme} colour scheme and runs under the policy`, async ({
+  test(`the 503 page, rendered through route.fulfill under the server's policy, has no accessibility violations in the ${scheme} colour scheme`, async ({
     page,
   }) => {
     const problems = watchPolicy(page);

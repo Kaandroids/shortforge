@@ -1,6 +1,6 @@
 import { sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createDatabase, runMigrations, setLogger, type Db } from '../operations/index.js';
 import { captureLogger } from '../test/capture-logger.js';
 import { testConfig } from '../test/config.js';
@@ -36,23 +36,26 @@ describe.skipIf(skipWithoutDatabase)('the 404 and 503 pages against PostgreSQL',
   }
 
   it.each([
-    ['an unknown keyword', '/missing'],
-    ['an unknown keyword with a query', '/missing?secret=zzz'],
-    ['a space', '/a%20b'],
-    ['101 characters', `/${'a'.repeat(101)}`],
-    ['a dotted name', '/.env'],
-    ['another scheme', '/mailto:x@y.z'],
-    ['a reserved word', '/setup'],
-    ['a reserved word in other case', '/Admin'],
-    ['a reserved prefix in other case', '/API/x'],
-    ['a path under assets', '/assets/x'],
-    ['a path under healthz', '/healthz/x'],
-    ['a malformed percent-encoding', '/%zz'],
-    ['a malformed percent-encoding at the end', '/abc%'],
-    ['a double slash', '/abc//'],
-  ])('answers %s with the 404 page', async (_name, path) => {
-    const built = await build();
+    ['an unknown keyword', '/missing', 1],
+    ['an unknown keyword with a query', '/missing?secret=zzz', 1],
+    ['a space', '/a%20b', 0],
+    ['101 characters', `/${'a'.repeat(101)}`, 0],
+    ['a dotted name', '/.env', 0],
+    ['another scheme', '/mailto:x@y.z', 0],
+    ['a reserved word', '/setup', 0],
+    ['a reserved word in other case', '/Admin', 0],
+    ['a reserved prefix in other case', '/API/x', 0],
+    ['a path under assets', '/assets/x', 0],
+    ['a path under healthz', '/healthz/x', 0],
+    ['a malformed percent-encoding', '/%zz', 0],
+    ['a malformed percent-encoding at the end', '/abc%', 0],
+    ['a double slash', '/abc//', 0],
+  ])('answers %s with the 404 page', async (_name, path, lookups) => {
+    const findByKeyword = vi.fn(() => Promise.resolve(undefined));
+    const built = await build({ redirect: { findByKeyword } });
     expectNotFoundPage(await clickFrom(built.app, path));
+    // Only a well-formed keyword is looked up; every other class is refused before the database.
+    expect(findByKeyword).toHaveBeenCalledTimes(lookups);
   });
 
   it('answers a POST to a keyword with the same page', async () => {
@@ -96,8 +99,13 @@ describe.skipIf(skipWithoutDatabase)('the 404 and 503 pages against PostgreSQL',
     const head = await clickFrom(built.app, '/missing', { method: 'HEAD' });
     expect(head.statusCode).toBe(404);
     expect(head.body).toBe('');
-    expect(head.headers['cache-control']).toBe(get.headers['cache-control']);
-    expect(head.headers['content-type']).toBe(get.headers['content-type']);
+    const same = (headers: Record<string, unknown>) =>
+      Object.fromEntries(
+        Object.entries(headers).filter(
+          ([name]) => !['x-request-id', 'date', 'content-length'].includes(name),
+        ),
+      );
+    expect(same(head.headers)).toEqual(same(get.headers));
   });
 
   it('leaves /api/v1/%zz a Problem 400', async () => {

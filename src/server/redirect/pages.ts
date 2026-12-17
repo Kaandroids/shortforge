@@ -9,6 +9,8 @@ function escapeHtml(text: string): string {
     .replaceAll("'", '&#39;');
 }
 
+// The colours follow the mockup, except two greys that are darker than drawn there so that the
+// text meets the contrast of WCAG AA: the large "404" (#6c757d, light; #a6a7ab, dark).
 // One self-contained document: an inline style (the policy allows it), no script, no image and no
 // external resource. Light and dark follow the visitor's colour scheme.
 const style = `body { margin: 0; font-family: system-ui, sans-serif; background: #f8f9fa; color: #1c1f23; }
