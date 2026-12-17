@@ -16,7 +16,7 @@
 | [0010](0010-container-deployment-and-configuration.md) | Deployment is one Docker Compose file, configured by environment variables, with a token-protected first-run setup | accepted | operations, redirect, accounts, importer |
 | [0011](0011-built-in-rate-limiting.md) | Rate limits are built in and kept in memory | accepted | accounts, links, api, operations |
 | [0012](0012-validation-errors-and-security-baseline.md) | Inputs are validated at the boundary, errors never leak internals, and outbound fetches are guarded | accepted | all |
-| [0013](0013-logging-and-health.md) | Observability is structured logs to stdout and a health endpoint | accepted | operations, accounts, links, redirect |
+| [0013](0013-logging-and-health.md) | Observability is structured logs to stdout and a health endpoint | superseded by [0031](0031-logging-health-and-operator-command-output.md) | operations, accounts, links, redirect |
 | [0014](0014-no-plugin-system-or-custom-pages.md) | There is no plugin system and no custom server-side pages | accepted | redirect, links, api, operations |
 | [0015](0015-signed-in-users-only-create-links.md) | Only signed-in users and API keys create links | accepted | links, api, accounts |
 | [0016](0016-yourls-importer.md) | YOURLS users switch with a one-time importer that reads the YOURLS database | accepted | importer, links, stats, operations |
@@ -32,5 +32,6 @@
 | [0026](0026-login-limits-and-hashing-gate.md) | Sign-in is limited per address, per IPv6 /48 and per canonical username, and password hashing runs at most two at a time | accepted | accounts, api, operations |
 | [0027](0027-title-fetch-address-policy-and-pinning.md) | Title fetches allow only public addresses on ports 80 and 443 by a default-deny policy, connect to the address they checked, and use no proxy | accepted | links |
 | [0028](0028-bounded-click-writer-and-lookup-time-limit.md) | Redirects answer 302 without caching; clicks are written by a bounded background writer, database time is bounded, and statistics reads cannot crowd out redirects | accepted | redirect, stats, operations |
-| [0029](0029-least-privilege-compose-deployment.md) | The Compose deployment runs with least privilege: a non-superuser database role, only the variables each service needs, hardened containers and a pinned image version | proposed | operations, importer |
-| [0030](0030-image-scan-sbom-and-release-check.md) | Images are scanned for known vulnerabilities, and a release is published only after a check on the Compose limits, with an SBOM and the check's results | proposed | operations |
+| [0029](0029-least-privilege-compose-deployment.md) | The Compose deployment runs with least privilege: a non-superuser database role, only the variables each service needs, hardened containers and a pinned image version | accepted | operations, importer |
+| [0030](0030-image-scan-sbom-and-release-check.md) | Images are scanned for known vulnerabilities, and a release is published only after a check on the Compose limits, with an SBOM, provenance and the check's results | accepted | operations, importer |
+| [0031](0031-logging-health-and-operator-command-output.md) | Observability is structured logs and a health endpoint; the server logs to stdout, operator commands log to stderr | accepted | operations, accounts, links, redirect, importer |
