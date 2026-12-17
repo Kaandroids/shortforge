@@ -121,14 +121,14 @@ The image runs `shortforge` with a command. `serve` is the default; the others r
 | `import-yourls ARGS`                              | Imports links and clicks from a YOURLS database; everything after the name goes to the importer                                              | 0 done, 1 failed, 2 wrong arguments                                                 |
 | `help`                                            | Prints the usage on stdout                                                                                                                   | 0                                                                                   |
 
-An unknown command, or extra arguments to `serve` or `migrate`, print the usage on stderr and exit with 2.
+An unknown command, or extra arguments to `serve`, `migrate` or `help`, print the usage on stderr and exit with 2.
 
 The commands print their result on stdout. Their log lines and audit events (such as `user.password_reset`, with the actor `operator`) are JSON lines on stderr, and a container started with `docker compose run --rm` is removed together with its log. To keep the audit events, append stderr to a file that only you can read, and still see it in the terminal:
 
 ```sh
 umask 077
 touch operator-audit.log
-docker compose run --rm shortforge migrate 2> >(tee -a operator-audit.log >&2)
+docker compose run --rm -T shortforge migrate 2> >(tee -a operator-audit.log >&2)
 ```
 
 Set a new password. Without `--password-stdin` the command asks twice on the terminal and shows nothing while you type; Ctrl-C cancels. The password is never an argument, so it is not in the process list or the shell history:
@@ -137,7 +137,7 @@ Set a new password. Without `--password-stdin` the command asks twice on the ter
 docker compose run --rm shortforge user:reset-password alice 2> >(tee -a operator-audit.log >&2)
 ```
 
-To read it from a script instead, pass one line of at most 4 KiB on stdin and leave the terminal out with `-T`:
+With a terminal (no `-T`), Docker gives the container a pseudo-terminal that merges stderr into stdout, so the `2>` redirect does not capture the audit line `user.password_reset`. When the audit log matters, use `-T` with `--password-stdin`. To read the password from a script, or to keep the audit line, pass one line of at most 4 KiB on stdin and leave the terminal out with `-T` (`--password-stdin` refuses a terminal):
 
 ```sh
 docker compose run --rm -T shortforge user:reset-password alice --password-stdin \

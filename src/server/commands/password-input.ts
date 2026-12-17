@@ -3,11 +3,13 @@ import type { Readable } from 'node:stream';
 /** The longest password line the command reads, in bytes. */
 export const PASSWORD_LINE_LIMIT = 4096;
 
-export type LineResult = { ok: true; password: string } | { ok: false; reason: 'too-long' };
+export type LineResult =
+  { ok: true; password: string } | { ok: false; reason: 'too-long' | 'read-failed' };
 
 /**
  * Reads one line from `input`: up to the first `\n`, without it and without a `\r` before it, or
- * to the end of the stream. A line over 4 KiB is refused. An empty line is passed on.
+ * to the end of the stream. A line over 4 KiB is refused. An empty line is passed on. A read
+ * error is a failure: a partial line is never returned.
  */
 export function readPasswordLine(input: Readable): Promise<LineResult> {
   return new Promise((resolve) => {
@@ -16,7 +18,7 @@ export function readPasswordLine(input: Readable): Promise<LineResult> {
     const finish = (result: LineResult): void => {
       input.off('data', onData);
       input.off('end', onEnd);
-      input.off('error', onEnd);
+      input.off('error', onError);
       input.pause();
       resolve(result);
     };
@@ -36,9 +38,10 @@ export function readPasswordLine(input: Readable): Promise<LineResult> {
       else if (size > PASSWORD_LINE_LIMIT + 1) finish({ ok: false, reason: 'too-long' });
     };
     const onEnd = (): void => complete(Buffer.concat(chunks));
+    const onError = (): void => finish({ ok: false, reason: 'read-failed' });
     input.on('data', onData);
     input.on('end', onEnd);
-    input.on('error', onEnd);
+    input.on('error', onError);
     input.resume();
   });
 }
@@ -50,7 +53,8 @@ export interface Terminal {
 }
 
 export type HiddenResult =
-  { ok: true; password: string } | { ok: false; reason: 'cancelled' | 'mismatch' | 'too-long' };
+  | { ok: true; password: string }
+  | { ok: false; reason: 'cancelled' | 'mismatch' | 'too-long' | 'control-character' };
 
 const END_OF_TEXT = '\u0003';
 
@@ -61,15 +65,17 @@ function readHidden(terminal: Terminal, prompt: string): Promise<HiddenResult> {
     const { input, output } = terminal;
     const finish = (result: HiddenResult): void => {
       input.off('data', onData);
+      input.off('end', onClosed);
+      input.off('error', onClosed);
       input.setRawMode(false);
       input.pause();
       output.write('\n');
       resolve(result);
     };
+    // The terminal went away: nothing more can be typed.
+    const onClosed = (): void => finish({ ok: false, reason: 'cancelled' });
     const onData = (chunk: Buffer | string): void => {
       const text = typeof chunk === 'string' ? chunk : chunk.toString('utf8');
-      // An escape sequence (an arrow key) is dropped whole.
-      if (text.startsWith('\u001b')) return;
       for (const character of text) {
         if (character === END_OF_TEXT) {
           finish({ ok: false, reason: 'cancelled' });
@@ -81,15 +87,22 @@ function readHidden(terminal: Terminal, prompt: string): Promise<HiddenResult> {
         }
         if (character === '\u007f' || character === '\b') {
           password = [...password].slice(0, -1).join('');
-        } else if (character >= ' ') {
-          if (Buffer.byteLength(password + character) > PASSWORD_LINE_LIMIT) tooLong = true;
-          else password += character;
+        } else if (character < ' ' || character === '\u007f') {
+          // Tab, an arrow key, any other control character: refuse it, do not guess.
+          finish({ ok: false, reason: 'control-character' });
+          return;
+        } else if (Buffer.byteLength(password + character) > PASSWORD_LINE_LIMIT) {
+          tooLong = true;
+        } else {
+          password += character;
         }
       }
     };
     output.write(prompt);
     input.setRawMode(true);
     input.on('data', onData);
+    input.on('end', onClosed);
+    input.on('error', onClosed);
     input.resume();
   });
 }

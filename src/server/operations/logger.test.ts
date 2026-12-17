@@ -147,14 +147,21 @@ describe('serializeErr for driver, network and TLS errors', () => {
     }
   });
 
-  it.each(['ERR_SSL_WRONG_VERSION_NUMBER', 'EAI_AGAIN', 'ETIMEDOUT', 'ECONNRESET'])(
-    'drops the message of an error coded %s',
-    (code) => {
-      const out = serializeErr(Object.assign(new Error('secret-detail'), { code }));
-      expect(JSON.stringify(out)).not.toContain('secret-detail');
-      expect(out['code']).toBe(code);
-    },
-  );
+  it.each([
+    'ERR_OSSL_EVP_UNSUPPORTED',
+    'UNABLE_TO_VERIFY_LEAF_SIGNATURE',
+    'CERT_HAS_EXPIRED',
+    'DEPTH_ZERO_SELF_SIGNED_CERT',
+    'SELF_SIGNED_CERT_IN_CHAIN',
+    'ERR_SSL_WRONG_VERSION_NUMBER',
+    'EAI_AGAIN',
+    'ETIMEDOUT',
+    'ECONNRESET',
+  ])('drops the message of an error coded %s', (code) => {
+    const out = serializeErr(Object.assign(new Error('secret-detail'), { code }));
+    expect(JSON.stringify(out)).not.toContain('secret-detail');
+    expect(out['code']).toBe(code);
+  });
 
   it('drops the message at every level of a cause chain, and keeps a plain level', () => {
     const wrapped = new Error('Could not reach the source', { cause: tlsError() });

@@ -35,8 +35,9 @@ export function isDatabaseError(error: unknown): boolean {
 }
 
 const networkProperties = ['host', 'hostname', 'address', 'port', 'syscall'] as const;
-const sensitiveCode = /^(ERR_TLS_|ERR_SSL_|ECONN|EAI_|ETIMEDOUT)/;
-const loggableCode = /^[A-Za-z0-9_.-]{1,64}$/;
+const sensitiveCode =
+  /^(ERR_TLS_|ERR_SSL_|ERR_OSSL_|ECONN|EAI_|ETIMEDOUT|UNABLE_TO_VERIFY_LEAF_SIGNATURE$|CERT_HAS_EXPIRED$|DEPTH_ZERO_SELF_SIGNED_CERT$|SELF_SIGNED_CERT_IN_CHAIN$)/;
+export const loggableCode = /^[A-Za-z0-9_.-]{1,64}$/;
 
 /**
  * An error whose message can hold a MySQL user or host, a host name or an address: the error of

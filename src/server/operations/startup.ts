@@ -6,7 +6,7 @@ import { initConfig, type Config } from './config.js';
 import { connectWithRetry, createDatabase, setDb, type Database, type Db } from './database.js';
 import { StartupAborted, StartupError } from './errors.js';
 import { createScheduler, type ScheduledTask, type Scheduler } from './scheduler.js';
-import { createLogger, setLogger, type Logger } from './logger.js';
+import { createLogger, loggableCode, setLogger, type Logger } from './logger.js';
 import { runMigrations } from './migrations.js';
 import { validateAllSettings } from './settings.js';
 import { prepareSetupToken } from './setup.js';
@@ -105,7 +105,8 @@ function reportStartupFailure(
     // The message is written for the operator and holds no value.
     state.logger.fatal(err.message);
   } else if (!(err instanceof StartupReported)) {
-    const code = err instanceof Error && 'code' in err ? err.code : undefined;
+    const raw = err instanceof Error && 'code' in err ? err.code : undefined;
+    const code = typeof raw === 'string' && loggableCode.test(raw) ? raw : undefined;
     const fields = { errorClass: err instanceof Error ? err.name : 'unknown', code };
     if (state.logger) state.logger.fatal(fields, t('startup.failed'));
     else stderr.write(`${t('startup.failed')}\n`);

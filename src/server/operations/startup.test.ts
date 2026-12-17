@@ -327,6 +327,24 @@ describe('prepareCommand', () => {
     expect(poolEvents).toContain('pool.close');
   });
 
+  it('logs the code of a failed step only when it is a safe code', async () => {
+    for (const [code, expected] of [
+      ['ECONNREFUSED', 'ECONNREFUSED'],
+      ['bad code; with 10.0.0.5', undefined],
+    ] as const) {
+      failMigrations.with = Object.assign(new Error('x'), { code });
+      const log = stream();
+      try {
+        await prepareCommand({ env, logStream: log });
+      } finally {
+        failMigrations.with = undefined;
+      }
+      const line = JSON.parse(log.lines[0] ?? '') as Record<string, unknown>;
+      expect(line['code']).toBe(expected);
+      expect(log.lines.join('')).not.toContain('10.0.0.5');
+    }
+  });
+
   it('stops before a step when the signal is aborted', async () => {
     stepCalls.length = 0;
     const controller = new AbortController();

@@ -14,7 +14,10 @@ describe('printable', () => {
 
   it('cuts the result to the maximum', () => {
     expect(printable('abcdef', 3)).toBe('abc');
-    expect(printable('\u001b\u001b\u001b', 8)).toHaveLength(8);
+    // A whole escape (`\\u{1b}` is 6 characters) or nothing of it.
+    expect(printable('\u001b\u001b\u001b', 8)).toBe('\\u{1b}');
+    expect(printable('a\u001b', 4)).toBe('a');
+    expect(printable('a\u001b', 7)).toBe('a\\u{1b}');
   });
 });
 

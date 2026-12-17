@@ -6,11 +6,14 @@
 export function printable(text: string, max: number): string {
   let result = '';
   for (const character of text) {
-    if (/^[\p{L}\p{N}_.-]$/u.test(character)) result += character;
-    else result += `\\u{${character.codePointAt(0)?.toString(16) ?? '0'}}`;
-    if (result.length >= max) break;
+    const piece = /^[\p{L}\p{N}_.-]$/u.test(character)
+      ? character
+      : `\\u{${character.codePointAt(0)?.toString(16) ?? '0'}}`;
+    // An escape is never cut in half: it is left out whole when it does not fit.
+    if (result.length + piece.length > max) break;
+    result += piece;
   }
-  return result.slice(0, max);
+  return result;
 }
 
 const codePattern = /^[A-Z0-9_]{1,64}$/;

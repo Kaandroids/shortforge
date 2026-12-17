@@ -24,8 +24,10 @@ export async function runCli(args: readonly string[], deps: CliDeps): Promise<nu
   } else if (command === 'import-yourls') {
     return await deps.importYourls(rest);
   } else if (command === 'help' || command === '--help' || command === '-h') {
-    deps.stdout.write(`${deps.usage}\n`);
-    return 0;
+    if (rest.length === 0) {
+      deps.stdout.write(`${deps.usage}\n`);
+      return 0;
+    }
   }
   deps.stderr.write(`${deps.usage}\n`);
   return 2;

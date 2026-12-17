@@ -240,6 +240,23 @@ describe.skipIf(skipWithoutDatabase)('operator commands against PostgreSQL', () 
       expect(await hashOf(user.id)).toBe(before);
     });
 
+    it('exits 2 with a hint for --password-stdin on a terminal, and reads nothing', async () => {
+      const user = await seedUser();
+      const before = await hashOf(user.id);
+      const stdin = Object.assign(new PassThrough(), { isTTY: true });
+      const s = streams();
+      const code = await runResetPassword(['target', '--password-stdin'], {
+        env: env(),
+        stdin,
+        stdout: s.stdout,
+        stderr: s.stderr,
+        logStream: s.stderr,
+      });
+      expect(code).toBe(2);
+      expect(s.err.join('')).toContain('-T');
+      expect(await hashOf(user.id)).toBe(before);
+    });
+
     it('exits 2 without a terminal and without the flag, after the user is found', async () => {
       await seedUser();
       const s = streams();

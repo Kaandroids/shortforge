@@ -39,8 +39,13 @@ type Password = { password: string } | { code: number; message: string };
 
 async function askPassword(args: ResetArgs, io: ResetIo): Promise<Password> {
   if (args.passwordStdin) {
+    if (io.stdin.isTTY === true) return { code: 2, message: t('commands.stdinIsTerminal') };
     const line = await readPasswordLine(io.stdin);
-    if (!line.ok) return { code: 1, message: t('commands.passwordTooLong') };
+    if (!line.ok) {
+      const message =
+        line.reason === 'too-long' ? t('commands.passwordTooLong') : t('commands.readFailed');
+      return { code: 1, message };
+    }
     return { password: line.password };
   }
   const setRawMode = io.stdin.setRawMode?.bind(io.stdin);
@@ -56,6 +61,7 @@ async function askPassword(args: ResetArgs, io: ResetIo): Promise<Password> {
     cancelled: t('commands.cancelled'),
     mismatch: t('commands.mismatch'),
     'too-long': t('commands.passwordTooLong'),
+    'control-character': t('commands.controlCharacter'),
   }[answer.reason];
   return { code: 1, message };
 }

@@ -70,16 +70,20 @@ describe('runCli', () => {
     },
   );
 
-  it.each([[['no-such-command']], [['serve', 'now']], [['migrate', 'now']], [['--version']]])(
-    'prints the usage on stderr and returns 2 for %j, and starts nothing',
-    async (args) => {
-      const s = setup();
-      expect(await runCli(args, s.deps)).toBe(2);
-      expectOnly(s.calls, null);
-      expect(s.err).toEqual(['Usage: shortforge <command>\n']);
-      expect(s.out).toEqual([]);
-    },
-  );
+  it.each([
+    [['no-such-command']],
+    [['serve', 'now']],
+    [['migrate', 'now']],
+    [['help', 'now']],
+    [['--help', 'migrate']],
+    [['--version']],
+  ])('prints the usage on stderr and returns 2 for %j, and starts nothing', async (args) => {
+    const s = setup();
+    expect(await runCli(args, s.deps)).toBe(2);
+    expectOnly(s.calls, null);
+    expect(s.err).toEqual(['Usage: shortforge <command>\n']);
+    expect(s.out).toEqual([]);
+  });
 
   // `serve` is the only entry that reaches the listener and the scheduler: the commands go
   // through `prepareCommand`, whose steps are tested in operations/startup.test.ts.

@@ -41,6 +41,24 @@ describe('readPasswordLine', () => {
     expect(await lineFrom(`${ok}a\r\n`)).toEqual({ ok: false, reason: 'too-long' });
   });
 
+  it('fails on a read error and never returns the part read before it', async () => {
+    const input = new PassThrough();
+    const result = readPasswordLine(input);
+    input.write('part-of-a-password');
+    input.destroy(new Error('read failed'));
+    expect(await result).toEqual({ ok: false, reason: 'read-failed' });
+  });
+
+  it('does not complete before the stream ends when there is no line end', async () => {
+    const input = new PassThrough();
+    let settled = false;
+    void readPasswordLine(input).then(() => (settled = true));
+    input.write('no-line-end');
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(settled).toBe(false);
+    input.end();
+  });
+
   it('refuses a long line without reading all of it', async () => {
     expect(await lineFrom('a'.repeat(PASSWORD_LINE_LIMIT * 4))).toEqual({
       ok: false,
@@ -96,10 +114,29 @@ describe('readHiddenTwice', () => {
     expect(await readHiddenTwice(t.term, prompts)).toEqual({ ok: true, password: 'abdef' });
   });
 
-  it('ignores an arrow key', async () => {
-    const t = terminal([['ab', '\u001b[A', 'c\r'], ['abc\r']]);
-    expect(await readHiddenTwice(t.term, prompts)).toEqual({ ok: true, password: 'abc' });
+  it.each([
+    ['an arrow key', '\u001b[A'],
+    ['Tab', '\t'],
+    ['Ctrl-A', '\u0001'],
+  ])('refuses %s instead of dropping it, and restores the terminal', async (_name, key) => {
+    const t = terminal([['ab', key, 'c\r']]);
+    expect(await readHiddenTwice(t.term, prompts)).toEqual({
+      ok: false,
+      reason: 'control-character',
+    });
+    expect(t.input.rawMode).toEqual([true, false]);
   });
+
+  it.each(['end', 'error'])(
+    'settles cancelled when the terminal emits %s, with raw mode off',
+    async (event) => {
+      const t = terminal([[]]);
+      const result = readHiddenTwice(t.term, prompts);
+      setImmediate(() => t.input.emit(event, new Error('gone')));
+      expect(await result).toEqual({ ok: false, reason: 'cancelled' });
+      expect(t.input.rawMode).toEqual([true, false]);
+    },
+  );
 
   it('answers a mismatch when the two answers differ', async () => {
     const t = terminal([['first-answer\r'], ['other-answer\r']]);

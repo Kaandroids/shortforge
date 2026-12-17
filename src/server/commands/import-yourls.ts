@@ -41,6 +41,9 @@ export async function runImportYourls(
   io.signals.on('SIGINT', onSignal);
   io.signals.on('SIGTERM', onSignal);
   const run = io.run ?? runImportCommand;
+  // Not `withCommandContext`: the importer decides when to prepare (after its arguments are
+  // checked, so a usage error connects to nothing), and the pool must outlive that call, so this
+  // function closes it itself once the importer has returned.
   const prepare = io.prepare ?? prepareCommand;
   let context: CommandContext | null = null;
   try {

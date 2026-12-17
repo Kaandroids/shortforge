@@ -41,6 +41,11 @@ export const catalogue = {
   'commands.mismatch': 'The passwords do not match.',
   'commands.passwordTooLong': 'The password is too long.',
   'commands.passwordChanged': 'Password changed. All sessions of the user were ended.',
+  'commands.stdinIsTerminal':
+    'stdin is a terminal: leave out --password-stdin to be asked, or pipe the password in and run with -T.',
+  'commands.readFailed': 'The password could not be read.',
+  'commands.controlCharacter':
+    'The password has a control character (a key such as Tab or an arrow key): type it again without.',
   'commands.stopping': 'Stopping: rolling back the open batch.',
   'commands.importUnavailable': 'import-yourls is not available in this build yet.',
   'startup.trustProxyDefault':
