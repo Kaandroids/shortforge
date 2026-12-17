@@ -1,8 +1,12 @@
 // Public exports of the importer module. Other modules import only this file.
+import type { Links } from '../links/index.js';
 import type { Config, Db, Logger } from '../operations/index.js';
-import { t } from '../../shared/strings.js';
+import type { Stats } from '../stats/index.js';
+import type { SourceOptions, YourlsSource } from './source.js';
 
+export { parseImportArgs } from './args.js';
 export { printable, safeCode } from './mapping.js';
+export { runImportCommand } from './run.js';
 
 export type ImportExitCode = 0 | 1 | 2;
 
@@ -17,20 +21,13 @@ export interface ImportIo {
 export interface ImportDeps {
   db: Db;
   config: Config;
+  links: Pick<Links, 'createLink'>;
+  stats: Pick<Stats, 'deriveClickFields' | 'recordClick' | 'recordHistoricalDays'>;
   log: Logger;
-}
-
-/**
- * The command entry. The arguments, the reader and the import itself come with the later issues
- * of the importer; until then every call is a usage error that names the missing feature.
- */
-export function runImportCommand(
-  argv: readonly string[],
-  io: ImportIo,
-  prepare: () => Promise<ImportDeps | null>,
-): Promise<ImportExitCode> {
-  void argv;
-  void prepare;
-  io.stderr.write(`${t('commands.importUnavailable')}\n`);
-  return Promise.resolve(2);
+  /** Test seam. Default () => new Date(). */
+  now?: () => Date;
+  /** Test seam. Default openYourlsSource (source.ts). */
+  openSource?: (options: SourceOptions) => Promise<YourlsSource>;
+  /** Test seam: called after each batch with the batch number. */
+  afterBatch?: (batch: number) => Promise<void>;
 }
