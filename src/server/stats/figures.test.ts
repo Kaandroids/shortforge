@@ -70,4 +70,29 @@ describe('the read gate', () => {
     // The refused read left no trace: the place is free and nobody waits.
     expect(await gate.run(() => Promise.resolve('ok'))).toBe('ok');
   });
+
+  it('starts several waiters in the order they arrived', async () => {
+    const gate = createReadGate(1, 1000);
+    const order: number[] = [];
+    const first = pending();
+    const running = gate.run(() => first.done);
+    const jobs = [0, 1, 2].map((i) => {
+      const job = pending();
+      const run = gate.run(async () => {
+        order.push(i);
+        await job.done;
+      });
+      return { job, run };
+    });
+    await vi.advanceTimersByTimeAsync(100);
+    expect(order).toEqual([]);
+    first.finish();
+    await running;
+    for (const { job, run } of jobs) {
+      await vi.advanceTimersByTimeAsync(10);
+      job.finish();
+      await run;
+    }
+    expect(order).toEqual([0, 1, 2]);
+  });
 });

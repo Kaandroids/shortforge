@@ -5,6 +5,7 @@ export {
   createDatabase,
   getDb,
   isDatabaseUnavailable,
+  isStatementTimeout,
   isUniqueViolation,
   setDb,
   type Database,

@@ -12,13 +12,18 @@ import {
   type StatsQueryInput,
 } from '../../../shared/stats.js';
 import { t } from '../../../shared/strings.js';
+import type { ReadContext } from '../figures.js';
 import { parseStatsQuery } from '../query.js';
 
 export interface AdminRouteDeps {
   siteTimezone: string;
   now: () => Date;
-  getLinkStats(linkId: number, query: StatsQuery): Promise<LinkStats | undefined>;
-  getOverallStats(query: StatsQuery): Promise<OverallStats>;
+  getLinkStats(
+    linkId: number,
+    query: StatsQuery,
+    context: ReadContext,
+  ): Promise<LinkStats | undefined>;
+  getOverallStats(query: StatsQuery, context: ReadContext): Promise<OverallStats>;
 }
 
 const RANGE_NOTE =
@@ -27,8 +32,12 @@ const RANGE_NOTE =
 export const adminRoutes =
   (deps: AdminRouteDeps): FastifyPluginAsyncZod =>
   (scope) => {
-    const query = (raw: StatsQueryInput): StatsQuery =>
-      parseStatsQuery(raw, { today: dayOf(deps.now(), deps.siteTimezone) });
+    // The clock is read once per request: the query and the figures agree on today.
+    const read = (raw: StatsQueryInput, requestId: string) => {
+      const now = deps.now();
+      const query = parseStatsQuery(raw, { today: dayOf(now, deps.siteTimezone) });
+      return { query, context: { now, requestId } };
+    };
 
     scope.get(
       '/links/:id/stats',
@@ -42,8 +51,8 @@ export const adminRoutes =
         },
       },
       async (request) => {
-        const checked = query(request.query);
-        const stats = await deps.getLinkStats(request.params.id, checked);
+        const { query, context } = read(request.query, request.id);
+        const stats = await deps.getLinkStats(request.params.id, query, context);
         if (stats === undefined) throw problem.notFound(t('links.notFound'));
         return stats;
       },
@@ -59,7 +68,10 @@ export const adminRoutes =
           response: { 200: overallStatsSchema },
         },
       },
-      (request) => deps.getOverallStats(query(request.query)),
+      (request) => {
+        const { query, context } = read(request.query, request.id);
+        return deps.getOverallStats(query, context);
+      },
     );
     return Promise.resolve();
   };

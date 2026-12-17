@@ -11,7 +11,7 @@ import {
 import { problem, type FieldError } from '../../shared/problem.js';
 import { t } from '../../shared/strings.js';
 import { usernamesById } from '../accounts/index.js';
-import { getLogger, type Db, type DbTransaction } from '../operations/index.js';
+import { getLogger, isStatementTimeout, type Db, type DbTransaction } from '../operations/index.js';
 import { dayStart, nextDayStart } from '../../shared/days.js';
 import { toRecord, type LinkRecord } from './record.js';
 import { links } from './schema.js';
@@ -266,15 +266,6 @@ export interface ListDeps {
   siteTimezone: string;
   /** Test seam: runs inside the list transaction after its settings are made. */
   inTransaction?: (tx: DbTransaction) => Promise<void>;
-}
-
-function isStatementTimeout(error: unknown): boolean {
-  let current: unknown = error;
-  for (let depth = 0; depth < 5 && typeof current === 'object' && current !== null; depth++) {
-    if ((current as { code?: unknown }).code === '57014') return true;
-    current = (current as { cause?: unknown }).cause;
-  }
-  return false;
 }
 
 /**

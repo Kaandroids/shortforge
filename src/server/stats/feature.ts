@@ -9,7 +9,7 @@ import {
   type RecordClickOptions,
 } from './record.js';
 import type { ClickFields, LinkStats, OverallStats, StatsQuery } from '../../shared/stats.js';
-import { createFigures, createReadGate } from './figures.js';
+import { createFigures, createReadGate, type ReadContext } from './figures.js';
 import { adminRoutes } from './routes/admin.js';
 
 export interface StatsDeps {
@@ -22,6 +22,8 @@ export interface StatsDeps {
   /** Test seam. Default: `() => new Date()`. */
   now?: () => Date;
   /** Test seam: runs inside every statistics read transaction, after its settings are made. */
+  /** Test seam: the overall limit of one read, in milliseconds. Default 10,000. */
+  readLimitMs?: number;
   inReadTransaction?: (tx: DbTransaction) => Promise<void>;
 }
 
@@ -38,9 +40,13 @@ export interface Stats {
     options?: { tx?: DbTransaction },
   ): Promise<boolean>;
   /** The figures of one link; `query` is checked with `parseStatsQuery`. Undefined for an unknown link. */
-  getLinkStats(linkId: number, query: StatsQuery): Promise<LinkStats | undefined>;
+  getLinkStats(
+    linkId: number,
+    query: StatsQuery,
+    context?: ReadContext,
+  ): Promise<LinkStats | undefined>;
   /** The figures of all links together. */
-  getOverallStats(query: StatsQuery): Promise<OverallStats>;
+  getOverallStats(query: StatsQuery, context?: ReadContext): Promise<OverallStats>;
 }
 
 /** Builds the statistics part of the application: the bound functions and the feature. */
@@ -56,6 +62,7 @@ export function createStats(deps: StatsDeps): Stats {
     log: deps.log,
     now,
     gate: createReadGate(),
+    ...(deps.readLimitMs === undefined ? {} : { readLimitMs: deps.readLimitMs }),
     ...(deps.inReadTransaction === undefined ? {} : { inTransaction: deps.inReadTransaction }),
   });
   return {

@@ -133,7 +133,7 @@ export const catalogue = {
   'stats.toBeforeFrom': 'The end date is before the start date',
   'stats.tooManyPoints':
     'Choose a later start date or a coarser granularity: at most 366 days, 156 weeks or 120 months',
-  'stats.readTimeout': 'stats.readTimeout',
+  'stats.readTimeout': 'A statistics read took too long and was stopped',
   'stats.clickFieldsInvalid': 'click fields invalid: {fields}',
   'stats.countryDbMissing': 'country database not found: clicks are recorded without a country',
   'stats.countryDbInvalid':

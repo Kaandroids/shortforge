@@ -76,7 +76,7 @@ export interface StatsAppDeps {
   clicks?: Pick<Stats, 'deriveClickFields' | 'recordClick'>;
   countries?: CountryLookup;
   /** Seams of `createStats`: the clock and a hook inside every statistics read. */
-  stats?: Pick<StatsDeps, 'now' | 'inReadTransaction'>;
+  stats?: Pick<StatsDeps, 'now' | 'inReadTransaction' | 'readLimitMs'>;
   /** The directory of the built admin app, as `AppOptions.webRoot`. */
   webRoot?: string;
   /** What `/healthz` checks. Default: always healthy. */

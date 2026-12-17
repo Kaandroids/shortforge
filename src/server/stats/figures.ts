@@ -1,7 +1,7 @@
 import { sql, type SQL } from 'drizzle-orm';
 import { countryName } from '../../shared/countries.js';
 import { addDays, dayOf, dayStart, hourStart, nextDayStart } from '../../shared/days.js';
-import { problem, ProblemError } from '../../shared/problem.js';
+import { ProblemError } from '../../shared/problem.js';
 import {
   dayNumber,
   type CountryBreakdown,
@@ -13,12 +13,20 @@ import {
 } from '../../shared/stats.js';
 import { t } from '../../shared/strings.js';
 import { getLinkById, getLinkTotals, shortUrlFor } from '../links/index.js';
-import type { Config, Db, DbTransaction, Logger } from '../operations/index.js';
+import {
+  isStatementTimeout,
+  type Config,
+  type Db,
+  type DbTransaction,
+  type Logger,
+} from '../operations/index.js';
 import { buildSeries, figure, splitTop, type DayCount } from './series.js';
 
 const HOUR_MS = 3_600_000;
 const DAY_MS = 86_400_000;
 const STATEMENT_TIMEOUT = '5s';
+/** One read of about seven statements holds its gate place for about this long at most. */
+const READ_LIMIT_MS = 10_000;
 
 /** At most this many statistics reads run at once, public and admin together. */
 export const READ_GATE_MAX = 2;
@@ -74,15 +82,6 @@ export function createReadGate(max = READ_GATE_MAX, waitMs = READ_GATE_WAIT_MS):
       }
     },
   };
-}
-
-function isStatementTimeout(error: unknown): boolean {
-  let current: unknown = error;
-  for (let depth = 0; depth < 5 && typeof current === 'object' && current !== null; depth++) {
-    if ((current as { code?: unknown }).code === '57014') return true;
-    current = (current as { cause?: unknown }).cause;
-  }
-  return false;
 }
 
 // The figure queries. `linkId` undefined means all links. Every instant is computed in TypeScript
@@ -146,12 +145,17 @@ export const topReferrersSql = (linkId: number | undefined, b0: Date, t1: Date):
      AND referrer_host IS NOT NULL
    GROUP BY referrer_host ORDER BY n DESC, referrer_host COLLATE "C" LIMIT 20`;
 
+/** The error of a read that ran over its overall limit; it takes the path of a statement timeout. */
+const readTooLong = () => Object.assign(new Error('read over its limit'), { code: '57014' });
+
 export interface FiguresDeps {
   db: Db;
   config: Pick<Config, 'publicUrl' | 'siteTimezone' | 'clickRetentionDays'>;
   log: Pick<Logger, 'warn'>;
   now: () => Date;
   gate: ReadGate;
+  /** Test seam: the overall limit of one read in milliseconds. Default 10,000. */
+  readLimitMs?: number;
   /** Test seam: runs inside the read transaction after its settings are made. */
   inTransaction?: (tx: DbTransaction) => Promise<void>;
 }
@@ -170,12 +174,12 @@ interface Shared {
 
 async function readShared(
   deps: FiguresDeps,
-  tx: DbTransaction,
+  tx: Pick<DbTransaction, 'execute'>,
   linkId: number | undefined,
   query: StatsQuery,
+  now: Date,
 ): Promise<Shared> {
   const zone = deps.config.siteTimezone;
-  const now = deps.now();
   const today = dayOf(now, zone);
 
   const daily = await tx.execute<{
@@ -274,8 +278,19 @@ async function readShared(
 
 export interface Figures {
   /** The figures of one link, or undefined when it does not exist. */
-  getLinkStats(linkId: number, query: StatsQuery): Promise<LinkStats | undefined>;
-  getOverallStats(query: StatsQuery): Promise<OverallStats>;
+  getLinkStats(
+    linkId: number,
+    query: StatsQuery,
+    context?: ReadContext,
+  ): Promise<LinkStats | undefined>;
+  getOverallStats(query: StatsQuery, context?: ReadContext): Promise<OverallStats>;
+}
+
+export interface ReadContext {
+  /** The instant the request was read at; today and the hours come from it. Default: the clock. */
+  now?: Date;
+  /** For the log line of a read that ran over its time. */
+  requestId?: string;
 }
 
 /**
@@ -285,7 +300,12 @@ export interface Figures {
 export function createFigures(deps: FiguresDeps): Figures {
   const zone = deps.config.siteTimezone;
 
-  function read<T>(work: (tx: DbTransaction) => Promise<T>): Promise<T> {
+  function read<T>(
+    context: ReadContext,
+    work: (tx: DbTransaction, now: Date, limited: Pick<DbTransaction, 'execute'>) => Promise<T>,
+  ): Promise<T> {
+    const now = context.now ?? deps.now();
+    const limit = deps.readLimitMs ?? READ_LIMIT_MS;
     return deps.gate.run(async () => {
       try {
         return await deps.db.transaction(
@@ -293,16 +313,28 @@ export function createFigures(deps: FiguresDeps): Figures {
             await tx.execute(
               sql`SET LOCAL statement_timeout = ${sql.raw(`'${STATEMENT_TIMEOUT}'`)}`,
             );
+            const deadline = Date.now() + limit;
             await deps.inTransaction?.(tx);
-            return work(tx);
+            // The whole read, about seven statements, is bounded as well: no statement starts
+            // after the limit, so a slow read cannot hold its place for seven timeouts.
+            const limited = {
+              execute: (query: SQL) => {
+                if (Date.now() > deadline) throw readTooLong();
+                return tx.execute(query);
+              },
+            } as Pick<DbTransaction, 'execute'>;
+            return work(tx, now, limited);
           },
           { accessMode: 'read only', isolationLevel: 'repeatable read' },
         );
       } catch (error) {
         if (isStatementTimeout(error)) {
           // The SQLSTATE only: never the query text or its parameters.
-          deps.log.warn({ sqlstate: '57014' }, t('stats.readTimeout'));
-          throw problem.unavailable();
+          deps.log.warn(
+            { requestId: context.requestId, sqlstate: '57014' },
+            t('stats.readTimeout'),
+          );
+          throw new ProblemError('unavailable', { retryAfter: 5, headers: { 'Retry-After': '5' } });
         }
         throw error;
       }
@@ -310,11 +342,11 @@ export function createFigures(deps: FiguresDeps): Figures {
   }
 
   return {
-    getLinkStats: (linkId, query) =>
-      read(async (tx) => {
+    getLinkStats: (linkId, query, context = {}) =>
+      read(context, async (tx, now, limited) => {
         const link = await getLinkById(tx, linkId);
         if (link === undefined) return undefined;
-        const shared = await readShared(deps, tx, linkId, query);
+        const shared = await readShared(deps, limited, linkId, query, now);
         const createdAt = link.createdAt.toISOString();
         const age = Math.max(0, dayNumber(shared.today) - dayNumber(dayOf(link.createdAt, zone)));
         return {
@@ -341,10 +373,10 @@ export function createFigures(deps: FiguresDeps): Figures {
           breakdownFrom: shared.breakdownFrom,
         };
       }),
-    getOverallStats: (query) =>
-      read(async (tx) => {
+    getOverallStats: (query, context = {}) =>
+      read(context, async (tx, now, limited) => {
         const totals = await getLinkTotals(tx);
-        const shared = await readShared(deps, tx, undefined, query);
+        const shared = await readShared(deps, limited, undefined, query, now);
         return {
           timezone: zone,
           range: query,

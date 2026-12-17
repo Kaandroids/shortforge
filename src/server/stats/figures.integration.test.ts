@@ -62,10 +62,14 @@ describe.skipIf(skipWithoutDatabase)('the statistics endpoints against PostgreSQ
   /** Hooks the app under test runs inside every statistics read. */
   const hooks: ((tx: DbTransaction) => Promise<void>)[] = [];
 
-  async function build(env: Record<string, string> = {}): Promise<Built> {
+  async function build(
+    env: Record<string, string> = {},
+    seams: { readLimitMs?: number } = {},
+  ): Promise<Built> {
     const config = testConfig({ SITE_TIMEZONE: 'Europe/Berlin', ...env });
     const built = await statsApp(db, config, {
       stats: {
+        ...seams,
         now: () => clock,
         inReadTransaction: async (tx) => {
           for (const hook of hooks) await hook(tx);
@@ -588,19 +592,45 @@ describe.skipIf(skipWithoutDatabase)('the statistics endpoints against PostgreSQ
       for (const read of reads) expect((await read).statusCode).toBe(200);
     });
 
-    it('answers 503 when a statistics query runs over its limit', async () => {
+    it('answers 503 with Retry-After 5 when a statistics query runs over its limit', async () => {
       const created = await link();
       hooks.push(async (tx) => {
         await tx.execute(sql`SET LOCAL statement_timeout = '50ms'`);
         await tx.execute(sql`SELECT pg_sleep(1)`);
       });
       const response = await get(`/links/${created.id}/stats`);
-      expectProblem(response, 503);
-      expect(JSON.stringify(captured.lines)).not.toContain('pg_sleep');
+      const problem = expectProblem(response, 503);
+      expect(response.headers['retry-after']).toBe('5');
+      expect(problem.retryAfter).toBe(5);
+      const logged = main.built.lines.filter((line) => line['sqlstate'] === '57014');
+      expect(logged).toHaveLength(1);
+      expect(logged[0]).toMatchObject({
+        msg: 'A statistics read took too long and was stopped',
+        requestId: response.headers['x-request-id'],
+      });
+      expect(JSON.stringify(main.built.lines)).not.toContain('pg_sleep');
+    });
+
+    it('stops a read whose statements together run over its overall limit, with the same 503', async () => {
+      const who = await build({}, { readLimitMs: 300 });
+      try {
+        const created = await link(who);
+        hooks.push(async (tx) => {
+          await tx.execute(sql`SELECT pg_sleep(0.5)`);
+        });
+        const response = await get(`/links/${created.id}/stats`, who);
+        expectProblem(response, 503);
+        expect(response.headers['retry-after']).toBe('5');
+        expect(who.built.lines.some((line) => line['sqlstate'] === '57014')).toBe(true);
+      } finally {
+        await who.app.close();
+      }
     });
   });
 
   describe('the query plans', () => {
+    // These checks show that each query can use its index on a table with many links, with
+    // sequential scans switched off. They do not claim what the planner picks on a small table.
     async function plan(query: ReturnType<typeof dailyRowsSql>): Promise<string> {
       await db.execute(sql`ANALYZE click_events`);
       await db.execute(sql`ANALYZE click_daily`);
