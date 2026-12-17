@@ -60,3 +60,56 @@ export function tabOfFragment<T extends string>(
   }
   return { tab: first, known: false };
 }
+
+/**
+ * What the admin panel's address says about the range: a preset (the default is 30 days) or a
+ * custom range with its own dates, which the server checks.
+ */
+export type AdminView =
+  | { kind: 'preset'; preset: Preset; granularity: Granularity | undefined }
+  | { kind: 'custom'; from: string; to: string; granularity: Granularity };
+
+const MAX_DATE_TEXT = 32;
+
+/** Reads `?range=…&granularity=…` or `?from=…&to=…&granularity=…`; a range without a name is 30 days. */
+export function parseAdminSearch(search: string): AdminView {
+  const params = new URLSearchParams(search);
+  const range = params.get('range');
+  const granularity = params.get('granularity');
+  const wanted = isGranularity(granularity) ? granularity : undefined;
+  if (isPreset(range)) return { kind: 'preset', preset: range, granularity: wanted };
+  const from = (params.get('from') ?? '').slice(0, MAX_DATE_TEXT);
+  const to = (params.get('to') ?? '').slice(0, MAX_DATE_TEXT);
+  if (from !== '' || to !== '') {
+    return { kind: 'custom', from, to, granularity: wanted ?? 'day' };
+  }
+  return { kind: 'preset', preset: '30d', granularity: wanted };
+}
+
+/** The query string of a view (with the `?`, or empty): the reverse of `parseAdminSearch`. */
+export function formatAdminSearch(view: AdminView): string {
+  const params = new URLSearchParams();
+  if (view.kind === 'preset') {
+    params.set('range', view.preset);
+    if (view.granularity !== undefined) params.set('granularity', view.granularity);
+  } else {
+    if (view.from !== '') params.set('from', view.from);
+    if (view.to !== '') params.set('to', view.to);
+    params.set('granularity', view.granularity);
+  }
+  return `?${params.toString()}`;
+}
+
+/** The query string of the figures call of a custom range. */
+export function customQuery(view: Extract<AdminView, { kind: 'custom' }>): string {
+  const params = new URLSearchParams();
+  if (view.from !== '') params.set('from', view.from);
+  if (view.to !== '') params.set('to', view.to);
+  params.set('granularity', view.granularity);
+  return params.toString();
+}
+
+/** Whether a fragment is one of the tabs' own (`#stat_tab_…`), known or not. */
+export function isTabFragment(hash: string): boolean {
+  return hash.startsWith(FRAGMENT_PREFIX);
+}

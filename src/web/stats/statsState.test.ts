@@ -1,8 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
+  customQuery,
+  formatAdminSearch,
   formatStatsSearch,
   fragmentOfTab,
+  isTabFragment,
   panelIdOfTab,
+  parseAdminSearch,
   parseStatsSearch,
   tabOfFragment,
 } from './statsState.js';
@@ -50,5 +54,51 @@ describe('statsState', () => {
     for (const hash of ['', '#', '#nope', '#stat_tab_', '#stat_tab_sources', '#stats', '#share']) {
       expect(tabOfFragment(hash, tabs), hash).toEqual({ tab: 'traffic', known: false });
     }
+  });
+});
+
+describe('the admin address', () => {
+  it('reads a preset, a custom range and the default', () => {
+    expect(parseAdminSearch('')).toEqual({
+      kind: 'preset',
+      preset: '30d',
+      granularity: undefined,
+    });
+    expect(parseAdminSearch('?range=12m&granularity=month')).toEqual({
+      kind: 'preset',
+      preset: '12m',
+      granularity: 'month',
+    });
+    expect(parseAdminSearch('?from=2020-01-01&to=2026-12-14')).toEqual({
+      kind: 'custom',
+      from: '2020-01-01',
+      to: '2026-12-14',
+      granularity: 'day',
+    });
+    // A preset wins over dates; an unknown range counts as absent.
+    expect(parseAdminSearch('?range=7d&from=2020-01-01')).toMatchObject({ kind: 'preset' });
+    expect(parseAdminSearch('?range=zz&granularity=hour')).toEqual({
+      kind: 'preset',
+      preset: '30d',
+      granularity: undefined,
+    });
+  });
+
+  it('writes the address a view is read from', () => {
+    const views = [
+      '?range=30d&granularity=day',
+      '?range=24h',
+      '?from=2020-01-01&to=2026-12-14&granularity=week',
+    ];
+    for (const search of views) expect(formatAdminSearch(parseAdminSearch(search))).toBe(search);
+    expect(customQuery({ kind: 'custom', from: '2020-01-01', to: '', granularity: 'month' })).toBe(
+      'from=2020-01-01&granularity=month',
+    );
+  });
+
+  it('tells a tab fragment from the detail page own anchors', () => {
+    expect(isTabFragment('#stat_tab_nope')).toBe(true);
+    expect(isTabFragment('#stats')).toBe(false);
+    expect(isTabFragment('#share')).toBe(false);
   });
 });

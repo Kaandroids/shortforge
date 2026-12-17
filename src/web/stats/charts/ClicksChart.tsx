@@ -1,6 +1,6 @@
 import '@mantine/charts/styles.css';
 import { LineChart } from '@mantine/charts';
-import { Box, Button } from '@mantine/core';
+import { Badge, Box, Button } from '@mantine/core';
 import { useId, useState } from 'react';
 import { formatCount } from '../../../shared/format.js';
 import { t } from '../../../shared/strings.js';
@@ -10,8 +10,10 @@ export interface ClickPoint {
   /** The bucket as people read it: a day, a month or an hour. Unique within the chart. */
   label: string;
   count: number;
-  /** The row is set in bold (the best day). */
+  /** The row is set in bold (the bucket that holds the best day). */
   best?: boolean;
+  /** A badge after the label in the table, such as "best day Oct 14". */
+  badge?: string;
 }
 
 /**
@@ -65,7 +67,19 @@ export default function ClicksChart({
           columns={[{ label: columnLabel }, { label: t('web.stats.colClicks'), numeric: true }]}
           rows={points.map((point) => ({
             key: point.label,
-            cells: [point.label, formatCount(point.count)],
+            cells: [
+              point.badge === undefined ? (
+                point.label
+              ) : (
+                <span key="label">
+                  {point.label}{' '}
+                  <Badge size="sm" variant="light" component="span">
+                    {point.badge}
+                  </Badge>
+                </span>
+              ),
+              formatCount(point.count),
+            ],
             strong: point.best === true,
           }))}
         />

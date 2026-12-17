@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { LinkBody } from '../../shared/links.js';
 import { AppRoutes } from '../app/App.js';
 import {
@@ -46,8 +46,13 @@ const listAnswer = {
   summary: { allLinks: 0, allClicks: 0, matchedClicks: 0 },
 };
 
-afterEach(() => {
+// The statistics panel registers itself; these tests are about the page, so the slot starts empty.
+const registered = [...linkDetailPanels];
+beforeEach(() => {
   linkDetailPanels.length = 0;
+});
+afterEach(() => {
+  linkDetailPanels.splice(0, linkDetailPanels.length, ...registered);
 });
 
 describe('the link detail page', () => {

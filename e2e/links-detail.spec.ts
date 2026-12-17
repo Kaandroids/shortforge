@@ -90,8 +90,9 @@ test('Stats and Share in a row open the detail page at their sections; Copy says
   await page.getByRole('button', { name: 'Copy' }).click();
   await expect(page.getByRole('button', { name: 'Copied!' })).toBeVisible();
   expect(await page.evaluate('navigator.clipboard.readText()')).toBe(link.shortUrl);
-  // The statistics slot holds its sentence until a module registers a panel.
-  await expect(page.getByText('Statistics will appear here.')).toBeVisible();
+  // The statistics slot holds the statistics panel (its own spec follows its flows).
+  await expect(page.getByText('Statistics will appear here.')).toHaveCount(0);
+  await expect(page.locator('#stats').getByRole('tab')).toHaveCount(3);
   await expect(
     page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Links' }),
   ).toHaveAttribute('aria-current', 'page');
