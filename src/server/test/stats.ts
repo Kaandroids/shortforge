@@ -8,7 +8,8 @@ import { expect } from 'vitest';
 import { createAccounts } from '../accounts/index.js';
 import { buildApp } from '../app.js';
 import { createLinks } from '../links/index.js';
-import type { Config, Db } from '../operations/index.js';
+import type { ApiFeature } from '../api/index.js';
+import type { Config, Database, Db } from '../operations/index.js';
 import { createRedirect, type Redirect, type RedirectDeps } from '../redirect/index.js';
 import {
   createStats,
@@ -76,6 +77,12 @@ export interface StatsAppDeps {
   countries?: CountryLookup;
   /** Seams of `createStats`: the clock and a hook inside every statistics read. */
   stats?: Pick<StatsDeps, 'now' | 'inReadTransaction'>;
+  /** The directory of the built admin app, as `AppOptions.webRoot`. */
+  webRoot?: string;
+  /** What `/healthz` checks. Default: always healthy. */
+  database?: Pick<Database, 'check'>;
+  /** Features registered after those of accounts, links and stats. */
+  extraFeatures?: ApiFeature[];
 }
 
 /**
@@ -107,11 +114,12 @@ export async function statsApp(
   const app = await buildApp({
     config,
     logger,
-    database: { check: () => Promise.resolve() },
+    database: deps.database ?? { check: () => Promise.resolve() },
     version: '1.2.3',
     authenticate: accounts.authenticate,
-    features: [accounts.feature, links.feature, stats.feature],
+    features: [accounts.feature, links.feature, stats.feature, ...(deps.extraFeatures ?? [])],
     redirect,
+    webRoot: deps.webRoot,
   });
   await app.ready();
   return { app, lines, links, config, stats, redirect };

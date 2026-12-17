@@ -4,6 +4,7 @@ import { t } from '../../shared/strings.js';
 import { initConfig, type Config } from './config.js';
 import { connectWithRetry, createDatabase, setDb, type Database, type Db } from './database.js';
 import { StartupAborted, StartupError } from './errors.js';
+import { createScheduler, type ScheduledTask, type Scheduler } from './scheduler.js';
 import { createLogger, setLogger, type Logger } from './logger.js';
 import { runMigrations } from './migrations.js';
 import { validateAllSettings } from './settings.js';
@@ -46,6 +47,8 @@ export interface ServeOptions {
     database: Database;
     version: string;
   }): Promise<FastifyInstance>;
+  /** The periodic tasks of the scheduler step, which only `serve` runs. */
+  tasks?: (deps: { config: Config; database: Database; logger: Logger }) => ScheduledTask[];
 }
 
 const shutdownTimeoutMs = 8000;
@@ -60,6 +63,7 @@ export async function serve(options: ServeOptions): Promise<number> {
   let logger: Logger | undefined;
   let database: Database | undefined;
   let app: FastifyInstance | undefined;
+  let scheduler: Scheduler | undefined;
 
   // The handlers come first: a signal during startup must stop it.
   const onSignal = (name: NodeJS.Signals): void => {
@@ -114,7 +118,18 @@ export async function serve(options: ServeOptions): Promise<number> {
       app = await options.createApp({ config, logger, database, version: readVersion() });
       await app.listen({ port: options.port ?? 3000, host: '0.0.0.0' });
     },
-    scheduler: () => Promise.resolve(),
+    scheduler: () => {
+      if (config === undefined || logger === undefined || database === undefined) {
+        throw new Error('startup steps ran out of order');
+      }
+      const created = createScheduler({ log: logger });
+      for (const task of options.tasks?.({ config, database, logger }) ?? []) {
+        created.registerTask(task.name, task.everyMs, task.firstDelayMs, task.run);
+      }
+      created.start();
+      scheduler = created;
+      return Promise.resolve();
+    },
   };
 
   try {
@@ -131,6 +146,7 @@ export async function serve(options: ServeOptions): Promise<number> {
           if (logger) logger.fatal(fields, t('startup.failed'));
           else process.stderr.write(`${t('startup.failed')}\n`);
         }
+        // The scheduler step is last, so no scheduler is running when a step fails.
         await app?.close().catch(() => undefined);
         await database?.close().catch(() => undefined);
         return 1;
@@ -150,9 +166,10 @@ export async function serve(options: ServeOptions): Promise<number> {
     }
 
     logger?.info(t('startup.shuttingDown'));
-    // The scheduler stops here once it exists.
     try {
-      await app.close();
+      // The scheduler stops alongside the server; the pool closes after both.
+      const [closed] = await Promise.allSettled([app.close(), scheduler?.stop(2000)]);
+      if (closed.status === 'rejected') throw closed.reason;
       await database?.close();
     } catch (err) {
       const code = err instanceof Error && 'code' in err ? err.code : undefined;

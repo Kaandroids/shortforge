@@ -1,6 +1,6 @@
 ---
 id: 0013
-status: accepted
+status: superseded-by-0031
 date: 2026-12-01
 features: [operations, accounts, links, redirect]
 supersedes: none
