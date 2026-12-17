@@ -3,8 +3,11 @@
 #
 # Caddy is the only public listener. The application's own port is unpublished,
 # and the application trusts forwarded addresses only from Caddy, which has the
-# fixed address 10.213.0.2 on the `proxy` network. If 10.213.0.0/29 collides with
-# a local network, change the subnet, the address and TRUST_PROXY together.
+# fixed addresses 10.213.0.2 and fd5f:213::2 on the `proxy` network, which has
+# IPv6 so that visitors keep their own address. If 10.213.0.0/29 or fd5f:213::/64
+# collides with a local network, change the subnets, the addresses and TRUST_PROXY
+# together (and the ip_range lines, which keep the other containers away from Caddy's
+# addresses). On a host with IPv6 turned off in the kernel, remove the IPv6 lines.
 services:
   caddy:
     image: caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
@@ -22,6 +25,16 @@ services:
     networks:
       proxy:
         ipv4_address: 10.213.0.2
+        ipv6_address: fd5f:213::2
+    mem_limit: 128m
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 128
     depends_on:
       shortforge:
         condition: service_healthy
@@ -34,16 +47,21 @@ services:
   shortforge:
     ports: !reset []
     environment:
-      TRUST_PROXY: 10.213.0.2
+      TRUST_PROXY: 10.213.0.2,fd5f:213::2
     networks:
       - default
       - proxy
 
 networks:
   proxy:
+    enable_ipv6: true
     ipam:
       config:
         - subnet: 10.213.0.0/29
+          # Other containers get their address from this range, so it never meets Caddy's.
+          ip_range: 10.213.0.4/30
+        - subnet: fd5f:213::/64
+          ip_range: fd5f:213::1:0/112
 
 volumes:
   caddy-data:

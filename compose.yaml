@@ -1,14 +1,31 @@
 services:
   shortforge:
-    image: ghcr.io/kaandroids/shortforge:${SHORTFORGE_VERSION:-latest}
+    image: ghcr.io/kaandroids/shortforge:${SHORTFORGE_VERSION:?SHORTFORGE_VERSION must be set in .env}
     restart: unless-stopped
     init: true
-    env_file: .env
+    # No env_file: the application receives only the variables listed here, so it holds neither
+    # the PostgreSQL superuser's password nor anything else in .env.
     environment:
-      # Overrides DATABASE_URL from .env, which points at 127.0.0.1 for use on the host.
-      DATABASE_URL: postgres://${POSTGRES_USER:?POSTGRES_USER must be set in .env}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}@db:5432/${POSTGRES_DB:?POSTGRES_DB must be set in .env}
+      # The application's own role, not the superuser; the host is the db service.
+      DATABASE_URL: postgres://${SHORTFORGE_DB_USER:?SHORTFORGE_DB_USER must be set in .env}:${SHORTFORGE_DB_PASSWORD:?SHORTFORGE_DB_PASSWORD must be set in .env}@db:5432/${POSTGRES_DB:?POSTGRES_DB must be set in .env}
       PUBLIC_URL: ${PUBLIC_URL:?PUBLIC_URL must be set in .env}
+      SITE_TIMEZONE: ${SITE_TIMEZONE:-}
+      CLICK_RETENTION_DAYS: ${CLICK_RETENTION_DAYS:-}
+      PUBLIC_STATS: ${PUBLIC_STATS:-}
+      ALLOW_DUPLICATE_URLS: ${ALLOW_DUPLICATE_URLS:-}
+      KEYWORD_LENGTH: ${KEYWORD_LENGTH:-}
+      TRUST_PROXY: ${TRUST_PROXY:-}
+      CORS_ORIGINS: ${CORS_ORIGINS:-}
+      HOME_URL: ${HOME_URL:-}
+      LOG_LEVEL: ${LOG_LEVEL:-}
       NODE_OPTIONS: --max-old-space-size=384
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 128
     ports:
       # Loopback only: reach it through a reverse proxy such as Caddy.
       - '127.0.0.1:3000:3000'
@@ -37,11 +54,31 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:?POSTGRES_USER must be set in .env}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}
       POSTGRES_DB: ${POSTGRES_DB:?POSTGRES_DB must be set in .env}
+      # Read by initdb/10-shortforge-role.sh on the first start.
+      SHORTFORGE_DB_USER: ${SHORTFORGE_DB_USER:?SHORTFORGE_DB_USER must be set in .env}
+      SHORTFORGE_DB_PASSWORD: ${SHORTFORGE_DB_PASSWORD:?SHORTFORGE_DB_PASSWORD must be set in .env}
     volumes:
       - pgdata:/var/lib/postgresql/data
+      - ./initdb/10-shortforge-role.sh:/docker-entrypoint-initdb.d/10-shortforge-role.sh:ro
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+      - /var/run/postgresql:size=1m
+    cap_drop: [ALL]
+    # What the entrypoint needs to prepare its directories and switch to the postgres user.
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 256
     mem_limit: 512m
     healthcheck:
-      test: ['CMD-SHELL', 'pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}']
+      # Healthy only when the application's role exists, can connect and is no superuser. After a
+      # refusal of the init script the container restarts on the half-initialised volume and
+      # starts PostgreSQL without the role (or, for equal names, with the superuser alone),
+      # which must not count as healthy.
+      test:
+        - CMD-SHELL
+        - psql -U $${SHORTFORGE_DB_USER} -d $${POSTGRES_DB} -Atc 'select not rolsuper from pg_roles where rolname = current_user' | grep -qx t
       interval: 10s
       timeout: 5s
       retries: 5
