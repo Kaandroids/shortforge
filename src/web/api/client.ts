@@ -52,6 +52,18 @@ export class ApiError extends Error {
   }
 }
 
+/** The error as an `ApiError`: anything else that was thrown becomes a generic 500. */
+export function asApiError(caught: unknown): ApiError {
+  return caught instanceof ApiError
+    ? caught
+    : new ApiError({
+        status: 500,
+        slug: 'server-error',
+        title: t('problem.server-error.title'),
+        detail: t('problem.server-error.detail'),
+      });
+}
+
 export type Unauthenticated = () => void;
 
 let onUnauthenticated: Unauthenticated | undefined;
@@ -67,6 +79,8 @@ export interface ApiOptions<T> {
   schema?: z.ZodType<T>;
   /** `'throw'`: a 401 is an ordinary error (the sign-in form and sign-out), not a lost session. */
   on401?: 'throw';
+  /** Called with the status of a success answer, for a caller that tells 200 from 201. */
+  onStatus?: (status: number) => void;
 }
 
 function genericServerError(status: number, requestId: string | undefined): ApiError {
@@ -129,7 +143,7 @@ export async function api<T>(
   path: string,
   options: ApiOptions<T> = {},
 ): Promise<T | undefined> {
-  const { body, schema, on401 } = options;
+  const { body, schema, on401, onStatus } = options;
   let response: Response;
   try {
     response = await fetch(`${API_ROOT}${path}`, {
@@ -154,6 +168,7 @@ export async function api<T>(
     if (response.status === 401 && on401 !== 'throw') onUnauthenticated?.();
     throw error;
   }
+  onStatus?.(response.status);
   if (response.status === 204 || schema === undefined) return undefined;
   const parsed = schema.safeParse(await response.json().catch(() => undefined));
   if (!parsed.success) {

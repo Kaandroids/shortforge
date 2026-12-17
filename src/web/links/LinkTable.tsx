@@ -82,6 +82,7 @@ export function LinkTable({
   busy,
   describedBy,
   onSort,
+  onEdit,
   onDelete,
 }: {
   items: readonly LinkBody[];
@@ -90,6 +91,7 @@ export function LinkTable({
   busy: boolean;
   describedBy: string;
   onSort: (column: string) => void;
+  onEdit: (link: LinkBody) => void;
   onDelete: (link: LinkBody) => void;
 }) {
   const formatDate = useFormatDate();
@@ -192,12 +194,13 @@ export function LinkTable({
                     >
                       {t('web.links.share')}
                     </Button>
-                    {/* The edit dialog arrives with the create and edit dialogs. */}
                     <Button
                       variant="default"
                       size="compact-sm"
-                      disabled
                       aria-label={t('web.links.editFor', { keyword: link.keyword })}
+                      onClick={() => {
+                        onEdit(link);
+                      }}
                     >
                       {t('web.links.edit')}
                     </Button>

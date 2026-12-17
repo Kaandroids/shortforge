@@ -5,12 +5,14 @@ import { useLocation, useNavigate } from 'react-router';
 import { formatCount } from '../../shared/format.js';
 import type { LinkBody } from '../../shared/links.js';
 import { t } from '../../shared/strings.js';
-import { ApiError, api } from '../api/client.js';
+import { api, asApiError } from '../api/client.js';
 import { queryKeys, useLinks } from '../api/queries.js';
 import { notifyError, notifySuccess } from '../app/notify.js';
 import { PageHeading, usePageTitle } from '../app/Page.js';
+import { CreateLinkDialog } from './CreateLinkDialog.js';
 import { DeleteLinkDialog } from './DeleteLinkDialog.js';
 import { displayShortUrl } from './display.js';
+import { EditLinkDialog } from './EditLinkDialog.js';
 import { LinkTable, TableSkeleton } from './LinkTable.js';
 import { ListFilters } from './ListFilters.js';
 import { ListSummary } from './ListSummary.js';
@@ -28,17 +30,6 @@ import {
 
 const SUMMARY_ID = 'links-summary';
 
-function asApiError(caught: unknown): ApiError {
-  return caught instanceof ApiError
-    ? caught
-    : new ApiError({
-        status: 500,
-        slug: 'server-error',
-        title: t('problem.server-error.title'),
-        detail: t('problem.server-error.detail'),
-      });
-}
-
 /** The link list: the totals, the search and filters, the table and the paging. */
 export function LinksPage() {
   usePageTitle(t('web.nav.links'));
@@ -54,6 +45,11 @@ export function LinksPage() {
   const [target, setTarget] = useState<LinkBody | undefined>();
   const [open, setOpen] = useState(false);
   const [rowGone, setRowGone] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const [addGeneration, setAddGeneration] = useState(0);
+  const [editGone, setEditGone] = useState(false);
+  const [editTarget, setEditTarget] = useState<LinkBody | undefined>();
+  const [editOpen, setEditOpen] = useState(false);
 
   /** Writes the address; every write is a history step, so Back steps through list states. */
   function go(next: ListState, replace = false) {
@@ -126,8 +122,14 @@ export function LinksPage() {
     <>
       <Group justify="space-between" align="center" mb="xs">
         <PageHeading headingRef={heading}>{t('web.nav.links')}</PageHeading>
-        {/* The create dialog arrives with the create and edit dialogs. */}
-        <Button disabled>{t('web.links.add')}</Button>
+        <Button
+          onClick={() => {
+            setAddGeneration((n) => n + 1);
+            setAdding(true);
+          }}
+        >
+          {t('web.links.add')}
+        </Button>
       </Group>
 
       {data === undefined ? null : (
@@ -227,6 +229,11 @@ export function LinksPage() {
             busy={links.isFetching}
             describedBy={SUMMARY_ID}
             onSort={sortBy}
+            onEdit={(link) => {
+              setEditGone(false);
+              setEditTarget(link);
+              setEditOpen(true);
+            }}
             onDelete={(link) => {
               setRowGone(false);
               setTarget(link);
@@ -269,6 +276,30 @@ export function LinksPage() {
         </>
       )}
 
+      <CreateLinkDialog
+        opened={adding}
+        generation={addGeneration}
+        onClose={() => {
+          setAdding(false);
+        }}
+      />
+      <EditLinkDialog
+        link={editTarget}
+        opened={editOpen}
+        onClose={() => {
+          setEditOpen(false);
+        }}
+        returnFocus={!editGone}
+        onNotFound={() => {
+          setEditGone(true);
+        }}
+        onExited={() => {
+          // The link is gone: the opener's row is too, so focus goes to the heading.
+          if (editGone) heading.current?.focus();
+          setEditGone(false);
+          setEditTarget(undefined);
+        }}
+      />
       <DeleteLinkDialog
         link={target}
         opened={open}
