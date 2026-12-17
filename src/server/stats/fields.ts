@@ -23,7 +23,7 @@ const none: ClickFields = {
   device: null,
 };
 
-type Header = string | readonly string[] | undefined;
+export type Header = string | readonly string[] | undefined;
 
 export interface FieldDeriverDeps {
   countries: CountryLookup;
@@ -52,6 +52,12 @@ function countryOf(countries: CountryLookup, ip: string | undefined): string | n
   }
 }
 
+/** Names of a private network: a single label, or a suffix that only a local network resolves. */
+const PRIVATE_SUFFIXES = ['.local', '.internal', '.lan', '.home.arpa'];
+function isPrivateName(host: string): boolean {
+  return !host.includes('.') || PRIVATE_SUFFIXES.some((suffix) => host.endsWith(suffix));
+}
+
 function referrerHostOf(referrer: Header, ownHost: string): string | null {
   const value = firstValue(referrer);
   if (value === undefined) return null;
@@ -66,6 +72,7 @@ function referrerHostOf(referrer: Header, ownHost: string): string | null {
   if (host === '' || host.length > MAX_REFERRER_HOST_LENGTH) return null;
   // An address as a referrer may be a visitor's own machine: it counts as direct, never stored.
   if (isIP(host.replace(/^\[|\]$/g, '')) !== 0) return null;
+  if (isPrivateName(host)) return null;
   return host === ownHost ? null : host;
 }
 

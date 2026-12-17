@@ -26,9 +26,15 @@ export function openCountryDb(
   try {
     reader = new Reader<CountryResponse>(readFileSync(file));
   } catch (error) {
-    const missing = (error as NodeJS.ErrnoException).code === 'ENOENT';
-    if (missing) log?.warn(t('stats.countryDbMissing'));
-    else log?.error(t('stats.countryDbInvalid'));
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === 'ENOENT') log?.warn(t('stats.countryDbMissing'));
+    // Only the errno code is logged: the error object is left out on purpose, because its
+    // message and stack can hold the path of the file.
+    else
+      log?.error(
+        { code: typeof code === 'string' ? code : undefined },
+        t('stats.countryDbInvalid'),
+      );
     return nowhere;
   }
   return {

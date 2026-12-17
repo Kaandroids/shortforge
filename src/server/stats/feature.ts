@@ -1,7 +1,7 @@
 import type { ApiFeature } from '../api/index.js';
 import type { Config, Db, Logger } from '../operations/index.js';
 import { openCountryDb, type CountryLookup } from './country-db.js';
-import { createFieldDeriver } from './fields.js';
+import { createFieldDeriver, type Header } from './fields.js';
 import { recordClick, type RecordClickOptions } from './record.js';
 import type { ClickFields } from '../../shared/stats.js';
 
@@ -19,11 +19,7 @@ export interface StatsDeps {
 export interface Stats {
   feature: ApiFeature;
   /** The five coarse fields of a click. Synchronous, never throws, keeps nothing it is given. */
-  deriveClickFields(
-    ip: string | undefined,
-    userAgent: string | undefined,
-    referrer: string | undefined,
-  ): ClickFields;
+  deriveClickFields(ip: string | undefined, userAgent: Header, referrer: Header): ClickFields;
   /** Writes one click; false when the link no longer exists. See `recordClick` of record.ts. */
   recordClick(linkId: number, fields: ClickFields, options?: RecordClickOptions): Promise<boolean>;
 }

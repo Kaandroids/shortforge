@@ -151,6 +151,11 @@ describe('module boundaries', () => {
       'src/server/links/a.test.ts',
       "import '../stats/fields.js';",
     ],
+    [
+      'links/schema.ts importing stats',
+      'src/server/links/schema.ts',
+      "import '../stats/index.js';",
+    ],
     ['links importing stats', 'src/server/links/a.ts', "import '../stats/index.js';"],
     ['accounts importing stats', 'src/server/accounts/a.ts', "import '../stats/index.js';"],
     ['operations importing stats', 'src/server/operations/a.ts', "import '../stats/index.js';"],

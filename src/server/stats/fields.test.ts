@@ -149,6 +149,12 @@ describe('deriveClickFields', () => {
       ['a public IPv4 literal', 'https://81.2.69.160/x'],
       ['an IPv4 literal with a trailing dot', 'http://10.0.0.1./'],
       ['an IPv6 literal', 'http://[::1]/'],
+      ['a single-label host', 'http://intranet/page'],
+      ['a single-label host with a trailing dot', 'http://nas./'],
+      ['a .local host', 'http://printer.local/'],
+      ['a .internal host', 'https://wiki.corp.internal/x'],
+      ['a .lan host', 'http://router.lan:8080/'],
+      ['a .home.arpa host', 'http://tv.home.arpa/'],
       ['a long IPv6 literal', 'https://[2001:db8::1]:8443/x'],
       [
         'a 300-character host',
@@ -168,6 +174,15 @@ describe('deriveClickFields', () => {
     it('writes a Unicode host in punycode', () => {
       expect(deriveClickFields(undefined, undefined, 'https://bücher.example/').referrerHost).toBe(
         'xn--bcher-kva.example',
+      );
+    });
+
+    it('keeps hosts that only end like a private suffix', () => {
+      expect(deriveClickFields(undefined, undefined, 'https://notlocal.com/').referrerHost).toBe(
+        'notlocal.com',
+      );
+      expect(deriveClickFields(undefined, undefined, 'https://a.lan.example/').referrerHost).toBe(
+        'a.lan.example',
       );
     });
 
@@ -271,12 +286,13 @@ describe('deriveClickFields', () => {
 
 describe('openCountryDb', () => {
   const logged = () => {
-    const calls: { level: string; message: unknown }[] = [];
+    const calls: { level: string; message: unknown; fields?: unknown }[] = [];
     return {
       calls,
       log: {
         warn: (message: unknown) => calls.push({ level: 'warn', message }),
-        error: (message: unknown) => calls.push({ level: 'error', message }),
+        error: (fields: unknown, message: unknown) =>
+          calls.push({ level: 'error', message, fields }),
       } as unknown as Parameters<typeof openCountryDb>[1],
     };
   };
@@ -300,6 +316,9 @@ describe('openCountryDb', () => {
       expect(lookup.country('81.2.69.160')).toBeNull();
       expect(calls).toHaveLength(1);
       expect(calls[0]?.level).toBe('error');
+      // Only the errno code is logged, never the error object, its message or the path.
+      expect(Object.keys(calls[0]?.fields as object)).toEqual(['code']);
+      expect(JSON.stringify(calls)).not.toContain('garbage');
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
