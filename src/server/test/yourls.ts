@@ -4,6 +4,7 @@
 // the server URLs come from the environment and the user's password lives in memory.
 import { randomBytes } from 'node:crypto';
 import { createConnection, type Connection } from 'mysql2/promise';
+import { describe, it } from 'vitest';
 
 export type YourlsEngine = 'mariadb' | 'mysql';
 
@@ -40,6 +41,25 @@ if (skipWithoutMysql) {
   console.warn(
     'SKIPPED importer tests: YOURLS_TEST_MYSQL_URL and YOURLS_TEST_MYSQL8_URL are not set (both are required in CI).',
   );
+}
+
+/**
+ * `describe.each` over the configured engines. Without any engine (or with `skip`) it registers
+ * one skipped placeholder, so that a file never fails for having no suite.
+ */
+export function describeEngines(
+  name: string,
+  suite: (engine: YourlsEngineConfig) => void,
+  skip = false,
+): void {
+  const engines = yourlsEngines();
+  if (skip || engines.length === 0) {
+    describe.skip(name.replace('$name', 'without a source database'), () => {
+      it('needs YOURLS_TEST_MYSQL_URL and YOURLS_TEST_MYSQL8_URL', () => undefined);
+    });
+    return;
+  }
+  describe.each(engines)(name, suite);
 }
 
 /** The three tables of YOURLS 1.10 as `functions-install.php` creates them. */
@@ -122,6 +142,8 @@ export interface YourlsFixtureOptions {
   omitColumn?: { table: 'url' | 'log'; column: string };
   /** Changes the keyword column to a case-insensitive collation. */
   caseInsensitiveKeyword?: boolean;
+  /** Widens the keyword column to this many characters (YOURLS makes it 100). */
+  keywordLength?: number;
 }
 
 export interface YourlsFixture {
@@ -169,7 +191,11 @@ export async function createYourlsFixture(
   const database = `yourls_t_${suffix}`;
   const user = `ro_${suffix}`;
   const password = randomBytes(16).toString('hex');
-  const admin = await createConnection({ uri: engine.adminUrl, multipleStatements: false });
+  const admin = await createConnection({
+    uri: engine.adminUrl,
+    multipleStatements: false,
+    allowPublicKeyRetrieval: true,
+  });
   const server = new URL(engine.adminUrl);
   try {
     await admin.query(`CREATE DATABASE \`${database}\` CHARACTER SET utf8mb4`);
@@ -185,6 +211,11 @@ export async function createYourlsFixture(
     if (options.caseInsensitiveKeyword === true) {
       await admin.query(
         `ALTER TABLE \`${prefix}url\` MODIFY \`keyword\` varchar(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT ''`,
+      );
+    }
+    if (options.keywordLength !== undefined) {
+      await admin.query(
+        `ALTER TABLE \`${prefix}url\` MODIFY \`keyword\` varchar(${options.keywordLength}) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL DEFAULT ''`,
       );
     }
     const links = options.links ?? [];
@@ -227,6 +258,7 @@ export async function createYourlsFixture(
       ]);
     }
   } catch (error) {
+    await admin.query('DROP USER IF EXISTS ?@?', [user, '%']).catch(() => undefined);
     await admin.query(`DROP DATABASE IF EXISTS \`${database}\``).catch(() => undefined);
     await admin.end().catch(() => undefined);
     throw error;

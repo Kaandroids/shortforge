@@ -1,11 +1,9 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, expect, it } from 'vitest';
 import {
   createYourlsFixture,
-  skipWithoutMysql,
-  yourlsEngines,
+  describeEngines,
   type FixtureClick,
   type FixtureLink,
-  type YourlsEngineConfig,
   type YourlsFixture,
 } from '../test/yourls.js';
 import {
@@ -74,9 +72,8 @@ const clicks: FixtureClick[] = [
   },
 ];
 
-describe.skipIf(skipWithoutMysql).each(yourlsEngines())(
-  'YOURLS reader on $name',
-  (engine: YourlsEngineConfig) => {
+describeEngines('YOURLS reader on $name', (engine) => {
+  {
     let fixture: YourlsFixture;
     let source: YourlsSource;
 
@@ -292,10 +289,11 @@ describe.skipIf(skipWithoutMysql).each(yourlsEngines())(
     );
 
     it('keeps only SELECT, SET SESSION TRANSACTION READ ONLY and START TRANSACTION in the server query log', async () => {
-      await fixture.admin.query("SET GLOBAL log_output = 'TABLE'");
-      await fixture.admin.query("SET GLOBAL general_log = 'ON'");
-      const logged = await createYourlsFixture(engine, { links, clicks: manyClicks('abc', 5) });
+      let logged: YourlsFixture | undefined;
       try {
+        logged = await createYourlsFixture(engine, { links, clicks: manyClicks('abc', 5) });
+        await fixture.admin.query("SET GLOBAL log_output = 'TABLE'");
+        await fixture.admin.query("SET GLOBAL general_log = 'ON'");
         const reader = await openYourlsSource(optionsFor(logged));
         await reader.checkSchema();
         await reader.countLinks();
@@ -327,15 +325,14 @@ describe.skipIf(skipWithoutMysql).each(yourlsEngines())(
         for (const entry of entries) expect(['Query', 'Connect', 'Quit']).toContain(entry.type);
       } finally {
         await fixture.admin.query("SET GLOBAL general_log = 'OFF'");
-        await logged.drop();
+        await logged?.drop();
       }
     });
-  },
-);
+  }
+});
 
-describe.skipIf(skipWithoutMysql).each(yourlsEngines())(
-  'YOURLS reader schema checks on $name',
-  (engine: YourlsEngineConfig) => {
+describeEngines('YOURLS reader schema checks on $name', (engine) => {
+  {
     it('names a missing column: a fixture without title', async () => {
       const fixture = await createYourlsFixture(engine, {
         omitColumn: { table: 'url', column: 'title' },
@@ -415,6 +412,41 @@ describe.skipIf(skipWithoutMysql).each(yourlsEngines())(
       }
     });
 
+    it('reports a keyword column wider than 100 characters', async () => {
+      const fixture = await createYourlsFixture(engine, { keywordLength: 255 });
+      try {
+        const source = await openYourlsSource(optionsFor(fixture));
+        try {
+          expect(await source.checkSchema()).toEqual([
+            { kind: 'keyword-length', table: 'yourls_url' },
+          ]);
+        } finally {
+          await source.close();
+        }
+      } finally {
+        await fixture.drop();
+      }
+    });
+
+    it.runIf(engine.name === 'mysql')(
+      'leaves public key retrieval off for a host that is not local: the driver refuses, with its code',
+      async () => {
+        const fixture = await createYourlsFixture(engine, { links });
+        try {
+          // 0.0.0.0 reaches this machine but is neither loopback nor a private address.
+          const error = await failure(
+            openYourlsSource(
+              optionsFor(fixture, { target: { ...optionsFor(fixture).target, host: '0.0.0.0' } }),
+            ),
+          );
+          expect(error).toBeInstanceOf(SourceError);
+          expect((error as SourceError).code).toBe('PUBLIC_KEY_RETRIEVAL_NOT_ALLOWED');
+        } finally {
+          await fixture.drop();
+        }
+      },
+    );
+
     it('matches the log exactly on the upgraded log table: case, trailing space and orphans', async () => {
       const fixture = await createYourlsFixture(engine, { ddl: 'upgraded', links, clicks });
       try {
@@ -444,5 +476,5 @@ describe.skipIf(skipWithoutMysql).each(yourlsEngines())(
         await fixture.drop();
       }
     });
-  },
-);
+  }
+});

@@ -17,6 +17,9 @@ env:
   POSTGRES_USER: shortforge
   POSTGRES_PASSWORD: ci-only
   POSTGRES_DB: shortforge
+  # Source databases of the importer tests (the `test` job only).
+  MARIADB_ROOT_PASSWORD: ci-only
+  MYSQL_ROOT_PASSWORD: ci-only
 
 jobs:
   lint:
@@ -62,7 +65,7 @@ jobs:
       mariadb:
         image: mariadb:10.11@sha256:c337adf7a93246ddfda55015e45c8c7a0c7cb04674e4fcde7f8c471dd4f1cf71
         env:
-          MARIADB_ROOT_PASSWORD: ci-only
+          MARIADB_ROOT_PASSWORD: ${{ env.MARIADB_ROOT_PASSWORD }}
         ports:
           - 3306:3306
         options: >-
@@ -73,7 +76,7 @@ jobs:
       mysql:
         image: mysql:8.4@sha256:2eefa37102820b382a2655dd5f0d3c237dc9e7101881cf8606f0552b134676ac
         env:
-          MYSQL_ROOT_PASSWORD: ci-only
+          MYSQL_ROOT_PASSWORD: ${{ env.MYSQL_ROOT_PASSWORD }}
         ports:
           - 3307:3306
         options: >-
@@ -96,8 +99,8 @@ jobs:
       - name: Point the importer tests at the YOURLS source databases
         run: |
           {
-            echo "YOURLS_TEST_MYSQL_URL=mysql://root:ci-only@127.0.0.1:3306/mysql"
-            echo "YOURLS_TEST_MYSQL8_URL=mysql://root:ci-only@127.0.0.1:3307/mysql"
+            echo "YOURLS_TEST_MYSQL_URL=mysql://root:${MARIADB_ROOT_PASSWORD}@127.0.0.1:3306/mysql"
+            echo "YOURLS_TEST_MYSQL8_URL=mysql://root:${MYSQL_ROOT_PASSWORD}@127.0.0.1:3307/mysql"
           } >> "$GITHUB_ENV"
       - name: Run the tests with coverage
         env:

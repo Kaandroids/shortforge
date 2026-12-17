@@ -90,6 +90,12 @@ const mysqlLibrary = {
   message:
     'mysql2 is imported only by src/server/importer/source.ts (and the test fixtures and scripts).',
 };
+// A statement-sending seam on the source connection, for tests only.
+const sourceTestSeam = {
+  group: ['**/importer/source.js', './source.js'],
+  importNamePattern: '^openYourlsSourceForTest$',
+  message: 'openYourlsSourceForTest is a test seam: production code must not import it.',
+};
 const composeAndCommands = {
   group: ['**/compose.js', '**/commands', '**/commands/**'],
   message: 'The importer must not import compose.ts or the operator commands.',
@@ -113,10 +119,15 @@ function importRule(files, patterns, ignores = [], allow = []) {
     ...(allow.includes('country') ? [] : [countryLibrary]),
     ...(allow.includes('mysql') ? [] : [mysqlLibrary]),
   ];
+  // Every block that leaves out the test files is production code.
+  const production = ignores.includes('src/server/test/**');
+  const seams = production ? [sourceTestSeam] : [];
   return {
     files,
     ignores,
-    rules: { 'no-restricted-imports': ['error', { patterns: [...patterns, ...libraries] }] },
+    rules: {
+      'no-restricted-imports': ['error', { patterns: [...patterns, ...libraries, ...seams] }],
+    },
   };
 }
 const testFiles = ['src/**/*.test.ts', 'src/**/*.test.tsx'];

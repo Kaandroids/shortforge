@@ -236,6 +236,11 @@ describe('module boundaries', () => {
       'src/server/importer/run.ts',
       "import '../test/yourls.js';",
     ],
+    [
+      'production code importing the source test seam',
+      'src/server/importer/run.ts',
+      "import { openYourlsSourceForTest } from './source.js';",
+    ],
     ['an importer test importing mysql2', 'src/server/importer/a.test.ts', "import 'mysql2';"],
   ])('refuses %s', async (_name, filePath, code) => {
     expect(await rules(filePath, code)).toEqual(restricted);

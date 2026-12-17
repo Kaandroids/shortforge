@@ -90,6 +90,10 @@ Reads the links and clicks of a YOURLS database. The database is read only.
     'Column {column} of table {table} was not found. Upgrade YOURLS to 1.8 or later before importing.',
   'importer.keywordNotCaseSensitive':
     'The keyword column of {table} is not case-sensitive. Upgrade YOURLS to 1.8 or later before importing.',
+  'importer.keywordTooLong':
+    'The keyword column of {table} is longer than 100 characters. Upgrade YOURLS to 1.8 or later before importing.',
+  'importer.useSslVerify':
+    'The server asks for the password over an unencrypted connection to a remote host: use ssl=verify.',
   'importer.shorturlUnsupported':
     'The shorturl column of {table} has a character set the importer cannot match exactly.',
   'importer.stopped': 'The import stopped on an error ({code}).',

@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { createConnection, type Connection } from 'mysql2/promise';
 import { t } from '../../shared/strings.js';
 import { safeCode } from './mapping.js';
-import type { SourceTarget } from './source-url.js';
+import { isLocalHost, type SourceTarget } from './source-url.js';
 
 export class SourceError extends Error {
   readonly code: string;
@@ -39,6 +39,7 @@ export type SchemaProblem =
   | { kind: 'table'; table: string }
   | { kind: 'column'; table: string; column: string }
   | { kind: 'keyword-collation'; table: string }
+  | { kind: 'keyword-length'; table: string }
   | { kind: 'shorturl-charset'; table: string };
 
 export interface YourlsSource {
@@ -174,10 +175,10 @@ async function openWithRaw(
       disableEval: true,
       supportBigNumbers: true,
       ...(ssl === undefined ? {} : { ssl }),
-      // Without TLS the server's key for caching_sha2_password can only be fetched over the plain
-      // connection; the driver refuses that unless asked (the README tells to use TLS, a tunnel,
-      // a Docker network or the same machine). With TLS the key is not needed.
-      allowPublicKeyRetrieval: ssl === undefined,
+      // Without TLS, caching_sha2_password fetches the server's key over the plain connection,
+      // which the driver refuses unless asked. It is asked only for a local or private host
+      // (the same machine, a Docker network or a tunnel); a remote host needs ssl=verify.
+      allowPublicKeyRetrieval: ssl === undefined && isLocalHost(target.host),
       authPlugins: {
         // A server, or a machine in the middle, that asks for the password in clear text gets
         // nothing.
@@ -245,16 +246,25 @@ async function openWithRaw(
       };
       const rows = await query(
         'SELECT TABLE_NAME AS table_name, COLUMN_NAME AS column_name, ' +
-          'CHARACTER_SET_NAME AS character_set, COLLATION_NAME AS collation_name ' +
+          'CHARACTER_SET_NAME AS character_set, COLLATION_NAME AS collation_name, ' +
+          'CHARACTER_MAXIMUM_LENGTH AS max_length ' +
           'FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME IN (?, ?)',
         [`${prefix}url`, `${prefix}log`],
       );
-      const found = new Map<string, Map<string, { charset: string; collation: string }>>();
+      const found = new Map<
+        string,
+        Map<string, { charset: string; collation: string; length: number }>
+      >();
       for (const row of rows) {
         const table = text(row[0]).toLowerCase();
         const columns =
-          found.get(table) ?? new Map<string, { charset: string; collation: string }>();
-        columns.set(text(row[1]).toLowerCase(), { charset: text(row[2]), collation: text(row[3]) });
+          found.get(table) ??
+          new Map<string, { charset: string; collation: string; length: number }>();
+        columns.set(text(row[1]).toLowerCase(), {
+          charset: text(row[2]),
+          collation: text(row[3]),
+          length: whole(row[4]),
+        });
         found.set(table, columns);
       }
       const problems: SchemaProblem[] = [];
@@ -271,6 +281,9 @@ async function openWithRaw(
       const keyword = found.get(`${prefix}url`.toLowerCase())?.get('keyword');
       if (keyword !== undefined && !/_bin$/.test(keyword.collation)) {
         problems.push({ kind: 'keyword-collation', table: `${prefix}url` });
+      }
+      if (keyword !== undefined && keyword.length > 100) {
+        problems.push({ kind: 'keyword-length', table: `${prefix}url` });
       }
       const shorturl = found.get(`${prefix}log`.toLowerCase())?.get('shorturl');
       if (shorturl !== undefined) {

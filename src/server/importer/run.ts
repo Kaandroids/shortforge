@@ -16,15 +16,17 @@ function schemaMessage(problem: SchemaProblem): string {
       });
     case 'keyword-collation':
       return t('importer.keywordNotCaseSensitive', { table: printable(problem.table, 100) });
+    case 'keyword-length':
+      return t('importer.keywordTooLong', { table: printable(problem.table, 100) });
     case 'shorturl-charset':
       return t('importer.shorturlUnsupported', { table: printable(problem.table, 100) });
   }
 }
 
 function connectionMessage(error: SourceError): string {
-  return error.code === 'CA_UNREADABLE'
-    ? t('importer.caUnreadable')
-    : t('importer.cannotConnect', { code: error.code });
+  if (error.code === 'CA_UNREADABLE') return t('importer.caUnreadable');
+  if (error.code === 'PUBLIC_KEY_RETRIEVAL_NOT_ALLOWED') return t('importer.useSslVerify');
+  return t('importer.cannotConnect', { code: error.code });
 }
 
 function stoppedMessage(error: unknown): string {

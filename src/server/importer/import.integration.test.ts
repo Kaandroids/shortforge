@@ -4,13 +4,7 @@ import { createTestUser, fakePasswords } from '../test/accounts.js';
 import { captureLogger } from '../test/capture-logger.js';
 import { testConfig } from '../test/config.js';
 import { createTestDatabase, skipWithoutDatabase, type TestDatabase } from '../test/database.js';
-import {
-  createYourlsFixture,
-  skipWithoutMysql,
-  yourlsEngines,
-  type YourlsEngineConfig,
-  type YourlsFixture,
-} from '../test/yourls.js';
+import { createYourlsFixture, describeEngines, type YourlsFixture } from '../test/yourls.js';
 import { createLinks } from '../links/index.js';
 import { runMigrations, setLogger } from '../operations/index.js';
 import { createStats } from '../stats/index.js';
@@ -33,9 +27,9 @@ function streams(env: Record<string, string | undefined>) {
   };
 }
 
-describe.skipIf(skipWithoutDatabase || skipWithoutMysql).each(yourlsEngines())(
+describeEngines(
   'the import command against the YOURLS fixture on $name',
-  (engine: YourlsEngineConfig) => {
+  (engine) => {
     let testDb: TestDatabase;
     let fixture: YourlsFixture;
     let deps: ImportDeps;
@@ -235,6 +229,7 @@ describe.skipIf(skipWithoutDatabase || skipWithoutMysql).each(yourlsEngines())(
       expect(s.err.join('')).toBe('The import stopped on an error (ECONNRESET).\n');
     });
   },
+  skipWithoutDatabase,
 );
 
 describe.skipIf(skipWithoutDatabase)('preparation failures', () => {

@@ -32,7 +32,10 @@ function decode(text: string): string | undefined {
 
 /** Whether a password is written in the user information of the URL, even an empty one. */
 export function urlHasPassword(raw: string): boolean {
-  const authority = /^[A-Za-z][A-Za-z0-9+.-]*:\/\/([^/?#]*)/.exec(raw)?.[1];
+  // The URL parser ignores tabs, line breaks and surrounding control characters: so does this.
+  // eslint-disable-next-line no-control-regex
+  const cleaned = raw.replace(/[\s\u0000-\u001f\u007f]/g, '');
+  const authority = /^[A-Za-z][A-Za-z0-9+.-]*:\/\/([^/?#]*)/.exec(cleaned)?.[1];
   if (authority === undefined) return false;
   const at = authority.lastIndexOf('@');
   return at >= 0 && authority.slice(0, at).includes(':');
@@ -58,7 +61,7 @@ function isPrivateV6(host: string): boolean {
 }
 
 /** A loopback or private address, a name without a dot (a Docker service) or the Docker host. */
-function isLocalHost(host: string): boolean {
+export function isLocalHost(host: string): boolean {
   const family = isIP(host);
   if (family === 4) return isPrivateV4(host);
   if (family === 6) return isPrivateV6(host);
@@ -81,10 +84,12 @@ export function parseSourceUrl(raw: string): SourceUrlResult {
     (url.protocol !== 'mysql:' && url.protocol !== 'mariadb:') ||
     url.username === '' ||
     url.hostname === '' ||
-    url.hash !== ''
+    url.hash !== '' ||
+    url.port === '0'
   ) {
     return invalid(t('importer.rule.shape'));
   }
+  if (url.password !== '') return { ok: false, message: t('importer.urlPassword') };
   const segments = url.pathname.split('/');
   if (segments.length > 2) return invalid(t('importer.rule.shape'));
   if (segments[1] === undefined || segments[1] === '') {

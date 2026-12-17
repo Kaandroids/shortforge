@@ -35,6 +35,12 @@ describe('parseSourceUrl', () => {
   });
 
   it.each([
+    [' mysql://reader:secret@db.example.test/yourls'],
+    ['\tmysql://reader:secret@db.example.test/yourls'],
+    ['my\tsql://reader:secret@db.example.test/yourls'],
+    ['mysql:/\t/reader:secret@db.example.test/yourls'],
+    ['mysql://reader:sec\nret@db.example.test/yourls'],
+    ['mysql://reader:secret@db.example.test/yourls\n'],
     ['mysql://reader:secret@db.example.test/yourls'],
     ['mysql://reader:@db.example.test/yourls'],
     ['mariadb://:secret@db.example.test/yourls'],
@@ -48,6 +54,7 @@ describe('parseSourceUrl', () => {
     ['postgres://reader@db.example.test/yourls', 'use mysql://user@host:port/database'],
     ['mysql://db.example.test/yourls', 'use mysql://user@host:port/database'],
     ['mysql://reader@/yourls', 'use mysql://user@host:port/database'],
+    ['mysql://reader@db.example.test:0/yourls', 'use mysql://user@host:port/database'],
     ['mysql://reader@db.example.test', 'the database name is missing'],
     ['mysql://reader@db.example.test/', 'the database name is missing'],
     ['mysql://reader@db.example.test/a/b', 'use mysql://user@host:port/database'],
