@@ -26,7 +26,10 @@ function UnauthenticatedHandler() {
       // The sign-in and setup forms handle their own 401; a late answer there is not a lost session.
       if (pathname === '/login' || pathname === '/setup') return;
       const hadSession = queryClient.getQueryData(queryKeys.me) !== undefined;
-      const next = safeNext(`${pathname}${search}`);
+      // The query is written again so that `/` and `:` in a pre-filled address are percent-encoded
+      // and `safeNext` (which refuses a literal `//`) keeps the page.
+      const query = new URLSearchParams(search).toString();
+      const next = safeNext(query === '' ? pathname : `${pathname}?${query}`);
       const state: LoginState = hadSession ? { notice: 'sessionEnded' } : {};
       void navigate(next === '/' ? '/login' : `/login?next=${encodeURIComponent(next)}`, {
         replace: true,

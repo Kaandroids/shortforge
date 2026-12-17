@@ -13,6 +13,7 @@ export type {
   TitleFetcher,
 } from './create.js';
 export type { EditContext, LinkPatch } from './edit.js';
+export { resolvePrefixShorten } from './prefix.js';
 export { LINK_CREATE_LIMIT } from './limits.js';
 export { getLinkTotals, getLinksWithSameUrl, parseListQuery } from './list.js';
 export type { LinkList, ListQuery } from './list.js';

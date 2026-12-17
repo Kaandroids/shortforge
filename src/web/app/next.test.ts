@@ -7,6 +7,7 @@ describe('safeNext', () => {
     ['/users?page=2&sort=a', '/users?page=2&sort=a'],
     ['/links/12#top', '/links/12#top'],
     ['/a%20b', '/a%20b'],
+    ['/new?url=https%3A%2F%2Fx', '/new?url=https%3A%2F%2Fx'],
     ['/', '/'],
   ])('keeps %s', (next, expected) => {
     expect(safeNext(next)).toBe(expected);

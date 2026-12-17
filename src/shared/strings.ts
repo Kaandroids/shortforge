@@ -279,7 +279,31 @@ export const catalogue = {
     'The keyword changed. Click history stays with this link, but {oldShortUrl} stops working.',
   'web.links.retry': 'Too many links created. Try again in {minutes} minutes.',
   'web.links.retry1': 'Too many links created. Try again in 1 minute.',
-  'web.tools.placeholder': 'The bookmarklet is not available yet.',
+  'web.quick.title': 'Quick shorten',
+  'web.quick.intro': 'Check the address and confirm. Nothing is created until you select Shorten.',
+  'web.quick.titleLabel': 'Title',
+  'web.quick.goToLinks': 'Go to links',
+  'web.tools.bookmarkletTitle': 'Shorten bookmarklet',
+  'web.tools.bookmarkletIntro':
+    'Drag this button to your bookmarks bar. On any page, select it to open a pre-filled form here. You confirm before a link is created.',
+  'web.tools.button': 'Shorten with Shortforge',
+  'web.tools.dragHint': 'Drag this button to your bookmarks bar',
+  'web.tools.buttonNote':
+    'Selecting it on this page does nothing: it works from your bookmarks bar.',
+  'web.tools.cannotDrag':
+    'Cannot drag it? Copy the code and paste it as the address of a new bookmark.',
+  'web.tools.codeLabel': 'Bookmarklet code',
+  'web.tools.copyCode': 'Copy code',
+  'web.tools.copiedCode': 'Copied!',
+  'web.tools.tryIt': 'Try it: open the form with an example',
+  'web.tools.typingTitle': 'Shorten by typing',
+  'web.tools.typingIntro':
+    "Type the short domain in front of any address in the browser's address bar:",
+  'web.tools.typingExample': '{publicUrl}/https://example.com/page',
+  'web.tools.typingNote':
+    'This opens the quick-shorten form with the address filled in. It does not create a link by itself.',
+  'web.tools.loadFailed':
+    'The bookmarklet could not be prepared because the site address is unknown.',
   'web.login.title': 'Sign in',
   'web.login.subtitle': 'Sign in to the admin area',
   'web.login.username': 'Username',

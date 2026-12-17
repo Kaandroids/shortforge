@@ -544,6 +544,7 @@ Written through `audit()`. The allow list already holds `requestId`, `linkId`, `
 - The target is `<scheme in lower case>://<the rest>`, query string included, taken as received (still percent-encoded where the browser encoded it). A browser never sends a fragment, so none can arrive.
 - It answers `/admin/new?url=` followed by `encodeURIComponent(target)`, a path without origin, which redirect turns into the 302 to `PUBLIC_URL` plus that path.
 - Anything else (`/ftp://x`, `//https://x`, `/https:`, `/abc`) answers `undefined`.
+- The pattern's `[^/]` after the slashes is stricter than `.+`: `/https://` and `/https:///x` answer `undefined`, so the redirect answers its not-found page.
 - Example: `/https://example.com/a?b=1&c=2` gives `/admin/new?url=https%3A%2F%2Fexample.com%2Fa%3Fb%3D1%26c%3D2`.
 
 Nothing is created by any of this: the page creates a link only through `POST /api/v1/links` after the user confirms. There is no `?u=` page: `/admin?u=…` is the link list with an unknown parameter, which it drops.

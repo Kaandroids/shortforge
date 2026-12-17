@@ -5,6 +5,7 @@ import { AccountPage } from '../accounts/AccountPage.js';
 import { LoginPage } from '../accounts/LoginPage.js';
 import { LinkDetailPage } from '../links/LinkDetailPage.js';
 import { LinksPage } from '../links/LinksPage.js';
+import { QuickShortenPage } from '../links/QuickShortenPage.js';
 import { ToolsPage } from '../links/ToolsPage.js';
 import { AboutPage } from '../operations/AboutPage.js';
 import { SetupPage } from '../operations/SetupPage.js';
@@ -33,6 +34,7 @@ export const screens: ScreenDef[] = [
     layout: 'shell',
     nav: { label: 'web.nav.links', order: 10 },
   },
+  { path: '/new', element: <QuickShortenPage />, layout: 'shell', section: '/' },
   {
     path: '/tools',
     element: <ToolsPage />,
