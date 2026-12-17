@@ -16,9 +16,19 @@ import { AppRoutes } from './App.js';
 import type { ScreenDef } from './screens.js';
 import { useFormatDateTime } from './dates.js';
 
+const emptyList = {
+  items: [],
+  page: 1,
+  pageSize: 25,
+  totalItems: 0,
+  totalPages: 0,
+  summary: { allLinks: 0, allClicks: 0, matchedClicks: 0 },
+};
+
 const signedIn = {
   'GET /me': json(200, alice),
   'GET /site': json(200, site),
+  'GET /links': json(200, emptyList),
 };
 
 function location(): { path: string; state: unknown } {
@@ -58,7 +68,7 @@ describe('the layout', () => {
     expect(main.id).toBe('content');
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
     expect(within(main).getByRole('heading', { level: 1 }).textContent).toBe('Links');
-    expect(within(main).getByText('Link management is not available yet.')).toBeTruthy();
+    await within(main).findByText('No URLs.');
     expect(document.title).toBe('Links · My links');
   });
 
@@ -131,6 +141,37 @@ describe('the layout', () => {
     ).toEqual(['/', '/reports']);
     expect(screen.getByRole('heading', { level: 1, name: 'Reports page' })).toBeTruthy();
   });
+
+  it.each(['/', '/links/5', '/new'])(
+    'highlights Links at %s for screens that belong under it, and no other entry',
+    async (route) => {
+      mockApi(signedIn);
+      const screens: ScreenDef[] = [
+        {
+          path: '/',
+          layout: 'shell',
+          element: <h1>Start</h1>,
+          nav: { label: 'web.nav.links', order: 10 },
+        },
+        { path: '/links/:id', layout: 'shell', element: <h1>Detail</h1>, section: '/' },
+        { path: '/new', layout: 'shell', element: <h1>Quick</h1>, section: '/' },
+        {
+          path: '/tools',
+          layout: 'shell',
+          element: <h1>Tools</h1>,
+          nav: { label: 'web.nav.tools', order: 20 },
+        },
+      ];
+      renderWithProviders(<AppRoutes screens={screens} />, route);
+      const nav = await screen.findByRole('navigation', { name: 'Main' });
+      expect(within(nav).getByRole('link', { name: 'Links' }).getAttribute('aria-current')).toBe(
+        'page',
+      );
+      expect(
+        within(nav).getByRole('link', { name: 'Tools' }).getAttribute('aria-current'),
+      ).toBeNull();
+    },
+  );
 
   it('shows "Page not found" inside the shell for an unknown route', async () => {
     mockApi(signedIn);

@@ -41,11 +41,11 @@ export class ApiError extends Error {
     this.requestId = init.requestId;
   }
 
-  /** The messages of the field errors by form field name: the `body.` prefix is dropped. */
+  /** The messages of the field errors by form field name: the `body.` and `query.` prefixes are dropped. */
   fieldErrors(): Record<string, string> {
     const byField: Record<string, string> = {};
     for (const { field, message } of this.errors) {
-      const name = field.startsWith('body.') ? field.slice('body.'.length) : field;
+      const name = field.replace(/^(body|query)\./, '');
       byField[name] ??= message;
     }
     return byField;

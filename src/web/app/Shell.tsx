@@ -16,27 +16,25 @@ import { t } from '../../shared/strings.js';
 import { ApiError, api } from '../api/client.js';
 import { useMe, useSiteName } from '../api/queries.js';
 import type { LoginState } from './next.js';
-import { navEntries, type NavEntry, type ScreenDef } from './screens.js';
+import { activeEntryPath, navEntries, type NavEntry, type ScreenDef } from './screens.js';
 import './shell.css';
 
 const NAVBAR_ID = 'main-navigation';
 
-function isActive(pathname: string, path: string): boolean {
-  return path === '/' ? pathname === '/' : pathname === path || pathname.startsWith(`${path}/`);
-}
-
 function NavLinks({
   entries,
+  active: activePath,
   orientation,
   onNavigate,
 }: {
   entries: NavEntry[];
+  /** The path of the active entry. */
+  active: string | undefined;
   orientation: 'horizontal' | 'vertical';
   onNavigate?: () => void;
 }) {
-  const { pathname } = useLocation();
   const links = entries.map((entry) => {
-    const active = isActive(pathname, entry.path);
+    const active = entry.path === activePath;
     return (
       <NavLink
         key={entry.path}
@@ -127,6 +125,8 @@ function UserMenu({
 export function Shell({ screens }: { screens: readonly ScreenDef[] }) {
   const siteName = useSiteName();
   const entries = navEntries(screens);
+  const { pathname } = useLocation();
+  const active = activeEntryPath(screens, pathname);
   const wide = useMediaQuery('(min-width: 48em)', true, { getInitialValueInEffect: false });
   const [opened, setOpened] = useState(false);
   const [signOutFailed, setSignOutFailed] = useState(false);
@@ -170,7 +170,7 @@ export function Shell({ screens }: { screens: readonly ScreenDef[] }) {
             {siteName}
           </Text>
           <div style={{ flex: 1 }}>
-            {wide ? <NavLinks entries={entries} orientation="horizontal" /> : null}
+            {wide ? <NavLinks entries={entries} active={active} orientation="horizontal" /> : null}
           </div>
           <UserMenu
             hasAccount={entries.some((entry) => entry.path === '/account')}
@@ -182,6 +182,7 @@ export function Shell({ screens }: { screens: readonly ScreenDef[] }) {
         {!wide && opened ? (
           <NavLinks
             entries={entries}
+            active={active}
             orientation="vertical"
             onNavigate={() => {
               setOpened(false);

@@ -1,6 +1,7 @@
-import { useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { z } from 'zod';
 import { apiKeySchema, meSchema, userSchema } from '../../shared/accounts.js';
+import { linkPageSchema } from '../../shared/links.js';
 import { pagedResponseSchema } from '../../shared/pagination.js';
 import { aboutSchema, setupStatusSchema, siteSchema } from '../../shared/site.js';
 import { t } from '../../shared/strings.js';
@@ -13,6 +14,7 @@ export const queryKeys = {
   users: ['users'] as const,
   about: ['about'] as const,
   apiKeys: ['api-keys'] as const,
+  links: ['links'] as const,
 };
 
 /** The signed-in user. A 401 sends the browser to the login route (see the API client). */
@@ -89,5 +91,19 @@ export function useApiKeys() {
   return useQuery({
     queryKey: queryKeys.apiKeys,
     queryFn: () => api('GET', '/me/api-keys', { schema: apiKeyListSchema }),
+  });
+}
+
+/**
+ * One page of the link list. `search` is the canonical query string of the list state, so the
+ * address, the query key and the request agree. The rows of the previous answer stay while the next
+ * one loads.
+ */
+export function useLinks(search: string) {
+  return useQuery({
+    queryKey: [...queryKeys.links, search],
+    queryFn: () =>
+      api('GET', search === '' ? '/links' : `/links?${search}`, { schema: linkPageSchema }),
+    placeholderData: keepPreviousData,
   });
 }
