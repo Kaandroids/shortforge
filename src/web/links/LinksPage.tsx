@@ -9,8 +9,10 @@ import { ApiError, api } from '../api/client.js';
 import { queryKeys, useLinks } from '../api/queries.js';
 import { notifyError, notifySuccess } from '../app/notify.js';
 import { PageHeading, usePageTitle } from '../app/Page.js';
+import { CreateLinkDialog } from './CreateLinkDialog.js';
 import { DeleteLinkDialog } from './DeleteLinkDialog.js';
 import { displayShortUrl } from './display.js';
+import { EditLinkDialog } from './EditLinkDialog.js';
 import { LinkTable, TableSkeleton } from './LinkTable.js';
 import { ListFilters } from './ListFilters.js';
 import { ListSummary } from './ListSummary.js';
@@ -54,6 +56,9 @@ export function LinksPage() {
   const [target, setTarget] = useState<LinkBody | undefined>();
   const [open, setOpen] = useState(false);
   const [rowGone, setRowGone] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const [editTarget, setEditTarget] = useState<LinkBody | undefined>();
+  const [editOpen, setEditOpen] = useState(false);
 
   /** Writes the address; every write is a history step, so Back steps through list states. */
   function go(next: ListState, replace = false) {
@@ -126,8 +131,13 @@ export function LinksPage() {
     <>
       <Group justify="space-between" align="center" mb="xs">
         <PageHeading headingRef={heading}>{t('web.nav.links')}</PageHeading>
-        {/* The create dialog arrives with the create and edit dialogs. */}
-        <Button disabled>{t('web.links.add')}</Button>
+        <Button
+          onClick={() => {
+            setAdding(true);
+          }}
+        >
+          {t('web.links.add')}
+        </Button>
       </Group>
 
       {data === undefined ? null : (
@@ -227,6 +237,10 @@ export function LinksPage() {
             busy={links.isFetching}
             describedBy={SUMMARY_ID}
             onSort={sortBy}
+            onEdit={(link) => {
+              setEditTarget(link);
+              setEditOpen(true);
+            }}
             onDelete={(link) => {
               setRowGone(false);
               setTarget(link);
@@ -269,6 +283,22 @@ export function LinksPage() {
         </>
       )}
 
+      <CreateLinkDialog
+        opened={adding}
+        onClose={() => {
+          setAdding(false);
+        }}
+      />
+      <EditLinkDialog
+        link={editTarget}
+        opened={editOpen}
+        onClose={() => {
+          setEditOpen(false);
+        }}
+        onExited={() => {
+          setEditTarget(undefined);
+        }}
+      />
       <DeleteLinkDialog
         link={target}
         opened={open}
