@@ -19,27 +19,29 @@ Nothing else: no PHP, no PHP extensions and no database server of your own. Post
 
 ## Quick start
 
-These steps run the published image behind Caddy, which gets a TLS certificate for your domain. Set `v` to the release you want (see the releases page) and download its deployment files into a new folder; the init script goes into a folder named `initdb`:
+These steps run the published image behind Caddy, which gets a TLS certificate for your domain. Set `v` to the release you want (see the releases page), download its deployment files from the release into a new folder and check them against the release's `SHA256SUMS`:
 
 ```sh
 v=1.0.0
-mkdir shortforge && cd shortforge && mkdir initdb
-base="https://raw.githubusercontent.com/kaandroids/shortforge/v$v"
-for f in compose.yaml compose.caddy.yaml Caddyfile .env.example initdb/10-shortforge-role.sh; do
-  curl -fsSL -o "$f" "$base/$f"
+mkdir shortforge && cd shortforge
+base="https://github.com/kaandroids/shortforge/releases/download/v$v"
+for f in SHA256SUMS compose.yaml compose.caddy.yaml Caddyfile env.example 10-shortforge-role.sh; do
+  curl --proto '=https' -fsSLO "$base/$f"
 done
-(umask 077 && cp .env.example .env)
+sha256sum -c --ignore-missing SHA256SUMS
+mkdir initdb && mv 10-shortforge-role.sh initdb/
+(umask 077 && cp env.example .env)
 chmod 600 .env
 ```
 
-Download the files with your usual permissions, as above, and create only `.env` under `umask 077`: the database and Caddy containers must be able to read the init script and the `Caddyfile`.
+`sha256sum` must print `OK` for each of the five files; stop if it does not. The release names the example file `env.example`, because GitHub renames release files whose name starts with a dot. Download the files with your usual permissions, as above, and create only `.env` under `umask 077`: the database and Caddy containers must be able to read the init script and the `Caddyfile`.
 
 Fill in `.env`:
 
 - `PUBLIC_URL`: the address of your site, such as `https://links.example.com`;
 - `SHORTFORGE_DOMAIN`: the same domain without the scheme, such as `links.example.com`;
 - `POSTGRES_PASSWORD` and `SHORTFORGE_DB_PASSWORD`: run `openssl rand -hex 32` once for each;
-- `SHORTFORGE_VERSION`: the release, the same as `v` above.
+- `SHORTFORGE_VERSION`: the release, the same as `v` above. To pin the exact image, add its digest from the release notes: `SHORTFORGE_VERSION=1.0.0@sha256:...`.
 
 The other values can stay as they are; `DATABASE_URL` in `.env` is used only for development (see [Configuration](#configuration)). Then start the stack:
 
@@ -138,11 +140,11 @@ The Compose files run with least privilege ([ADR 0029](docs/adr/0029-least-privi
 
 **Upgrading from an earlier installation** (one that connected as `POSTGRES_USER`). The existing volume has no application role, so it is recreated:
 
-1. Back up with the old superuser: `docker compose exec db pg_dump --no-owner -U <old POSTGRES_USER> <POSTGRES_DB> > backup.sql`.
+1. Back up with the old superuser, leaving out owners and privileges: `umask 077 && docker compose exec -T db pg_dump --no-owner --no-privileges -U <old POSTGRES_USER> <POSTGRES_DB> > backup.sql`.
 2. `docker compose down -v` (this removes the database volume).
 3. In `.env`, set `POSTGRES_USER=postgres`, add `SHORTFORGE_DB_USER` and `SHORTFORGE_DB_PASSWORD` (`openssl rand -hex 32`) and set `SHORTFORGE_VERSION`. Do not reuse the old `POSTGRES_USER` as `SHORTFORGE_DB_USER`: the script refuses equal names, and a role that already owns objects in a restored dump is not the clean application role.
-4. `docker compose up -d db`, wait until it is healthy, restore with the new superuser (`docker compose exec -T db psql -U postgres -d <POSTGRES_DB> < backup.sql`), then give the tables to the application's role: `docker compose exec db psql -U postgres -d <POSTGRES_DB> -c "REASSIGN OWNED BY postgres TO <SHORTFORGE_DB_USER>"`.
-5. `docker compose up -d`.
+4. `docker compose up -d db` and wait until it is healthy. Restore as the application's role, so that it owns every schema, table and sequence the dump creates: `docker compose exec -T db sh -c 'psql -v ON_ERROR_STOP=1 -q -U "$SHORTFORGE_DB_USER" -d "$POSTGRES_DB"' < backup.sql`. `docker compose exec db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "\dt public.*"'` then shows `SHORTFORGE_DB_USER` as the owner of every table.
+5. `docker compose up -d`, and check that `GET /healthz` answers `"database":"ok"` and your links are there. Then delete `backup.sql` (`rm backup.sql`), or keep it as you keep your other backups.
 
 - **Only the variables each service needs.** The application receives its own settings, never the superuser password. The database receives only its own variables.
 - **Hardened containers.** Every service runs with a read-only file system (and small, size-limited temporary file systems where it needs them), with all Linux capabilities dropped, `no-new-privileges` and a limit on processes. PostgreSQL gets back the five capabilities its entrypoint needs to prepare its directories and switch to its own user; Caddy gets back `NET_BIND_SERVICE`. Memory is limited to 512 MB for the application and the database and 128 MB for Caddy. A program that needs a writable path outside its volumes fails; report it.
@@ -179,9 +181,13 @@ docker compose run --rm shortforge user:reset-password alice 2> >(tee -a operato
 With a terminal (no `-T`), Docker gives the container a pseudo-terminal that merges stderr into stdout, so the `2>` redirect does not capture the audit line `user.password_reset`. When the audit log matters, use `-T` with `--password-stdin`. To read the password from a script, or to keep the audit line, pass one line of at most 4 KiB on stdin and leave the terminal out with `-T` (`--password-stdin` refuses a terminal):
 
 ```sh
-docker compose run --rm -T shortforge user:reset-password alice --password-stdin \
-  < new-password.txt 2> >(tee -a operator-audit.log >&2)
+read -rs P
+printf '%s\n' "$P" | docker compose run --rm -T shortforge user:reset-password alice --password-stdin \
+  2> >(tee -a operator-audit.log >&2)
+unset P
 ```
+
+`read -rs` takes the password without echo and `printf` is a shell builtin, so the password is in no file, no process list and no shell history.
 
 The password follows the rule of the sign-in screen (12 to 128 characters). An unknown user is refused before the password is read.
 
@@ -211,7 +217,11 @@ unset YOURLS_MYSQL_PASSWORD YOURLS_MYSQL_URL
 
 Give the importer a database user with `SELECT` on the two tables `yourls_url` and `yourls_log` and nothing else; the options table and the YOURLS users are never read.
 
-- **Encryption.** A remote database needs `ssl=verify`: the connection is encrypted and the server's certificate and host name are checked against the trusted authorities, or against your own authority with `ssl-ca=/run/yourls-ca.pem` and `-v /path/to/ca.pem:/run/yourls-ca.pem:ro` on the `run` command. `ssl=required` encrypts without checking the certificate, so it is accepted only for local hosts: loopback and private addresses, a Docker service name without a dot, and `host.docker.internal`. Without `ssl` the connection is not encrypted; use that only on the same machine, on a Docker network or through an SSH tunnel.
+To reach a YOURLS database on this host or on a Docker network of this host, download `compose.import.yaml` or `compose.import-network.yaml` of your release the same way as the files of the quick start (they are listed in its `SHA256SUMS`), and add it with `-f` (see [Moving from YOURLS](#moving-from-yourls)).
+
+`docker compose run --rm` removes its container when the run ends. If a run was killed or the terminal closed, check `docker ps -a` for a leftover `shortforge-run-...` container and remove it with `docker rm -f`: its settings hold the YOURLS password.
+
+- **Encryption.** A remote database needs `ssl=verify`: the connection is encrypted and the server's certificate and host name are checked against the trusted authorities, or against your own authority with `ssl-ca=/run/yourls-ca.pem` and `-v /path/to/ca.pem:/run/yourls-ca.pem:ro` on the `run` command. `ssl=required` encrypts without checking the certificate, so it is accepted only for local hosts: loopback and private addresses, a host name without a dot, and `host.docker.internal`. A host name without a dot counts as local because it must be a Docker service on the network the import joins; do not use one for anything else. Without `ssl` the connection is not encrypted; use that only on the same machine, on a Docker network or through an SSH tunnel.
 - **The server's public key.** A MySQL account using `caching_sha2_password`, reached without TLS, may need the server's public key to send the password. The importer asks the server for it only for the local hosts above. A remote host without `ssl` that needs it stops the run with `The server asks for the password over an unencrypted connection to a remote host: use ssl=verify.`. A server that asks for the password in clear text gets nothing, and the run stops.
 - **Dry run first.** `--dry-run` runs every batch exactly as a real run and rolls it back, so its report shows the numbers the real run will give, but it takes about as long. It still uses up link ids: rolled-back rows consume their sequence values, so the ids of later links have a gap. The random keywords it shows for renamed links are not the ones the real run draws.
 - **Back up first.** Back up Shortforge before the real run (see [Backup and restore](#backup-and-restore)); restoring that backup is how you undo an import. Batches already committed stay when a run stops on an error or on Ctrl-C; run the same command again to continue, and links already imported are skipped.
@@ -244,7 +254,7 @@ umask 077
 docker compose exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" -Fc "$POSTGRES_DB"' > shortforge.dump
 ```
 
-Copy the file off the machine and keep it no longer than you need. To restore it, stop the application, load the dump in one transaction (it replaces every table it holds), and start the application again:
+Copy the file off the machine, encrypted (for example with `age -r <recipient> shortforge.dump > shortforge.dump.age` or `gpg --encrypt`), and keep it no longer than you need. To restore it, stop the application, load the dump in one transaction (it replaces every table it holds), and start the application again:
 
 ```sh
 docker compose stop shortforge
@@ -252,7 +262,13 @@ docker compose exec -T db sh -c 'pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB
 docker compose start shortforge
 ```
 
-Whatever was created after the backup is gone after the restore, and sessions are as they were in the backup. A restore into a fresh installation works the same way: start the stack once, with the same `SHORTFORGE_DB_USER` as the old one, so that the database and its roles exist, then run the three commands.
+Whatever was created after the backup is gone after the restore, and the sessions, API keys and passwords are as they were in the backup. End every session at once, before starting the application again or right after:
+
+```sh
+docker compose exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "DELETE FROM sessions"'
+```
+
+Then repeat every revocation of an API key, deletion of a user and password reset made since the backup was taken: the restore brought those keys, users and passwords back. A restore into a fresh installation works the same way: start the stack once, with the same `SHORTFORGE_DB_USER` as the old one, so that the database and its roles exist, then run the three commands.
 
 ## Using Shortforge
 
@@ -271,9 +287,12 @@ You can also type the short domain in front of any address, for example `https:/
 Create an API key on the Account screen, then call the link endpoints under `/api/v1`. A key needs no `Origin` header; a browser session does.
 
 ```sh
-curl -H "Authorization: Bearer $SHORTFORGE_KEY" -H "Content-Type: application/json" \
+read -rs SHORTFORGE_KEY
+printf 'Authorization: Bearer %s\n' "$SHORTFORGE_KEY" | curl -H @- -H "Content-Type: application/json" \
   -d '{"url":"https://example.com"}' https://short.example/api/v1/links
 ```
+
+The key goes to `curl` on its standard input (`-H @-`), so it is not on the command line or in the process list.
 
 The answer is `201` with the new link, or `200` with the existing link when the URL already has one. Read, edit and delete a link by its id with `GET`, `PATCH` and `DELETE` on `/api/v1/links/{id}`; `GET /api/v1/links/expand?shortUrl=...` (or `?keyword=...`) finds a link from its short URL. The OpenAPI document is at `/api/v1/openapi.json`. If you call YOURLS today, [the mapping from the YOURLS API](docs/yourls-api-mapping.md) names the Shortforge call for each of its calls.
 
@@ -291,7 +310,7 @@ Opening `https://short.example/abc+` shows the public statistics page of the lin
 
 A short link is an open redirect by nature: anyone with an account can create links that carry your domain's reputation, so give accounts only to people you trust. To find every link to a reported target, search the link list by URL. Delete a reported link and it stops redirecting at once; nothing is cached. Rate limits for the public paths need a module of your reverse proxy (for Caddy, a third-party module such as `caddy-ratelimit` and a custom build). For sizing: one redirect costs one indexed lookup of about a millisecond, so the reference machine serves hundreds of redirects a second, far above a few thousand a day.
 
-The cap of 10 clicks a minute is per address, so someone with many addresses can still inflate a count; the counts are not proof of reach. At most 6 keyword lookups run at once; beyond that a visitor gets the `503` page at once. Every database statement of the application ends after 5 seconds, and a redirect waits at most 3 seconds for its lookup before it answers `503`.
+The cap of 10 clicks a minute is per address, so someone with many addresses can still inflate a count; the counts are not proof of reach. At most 4 keyword lookups run at once; beyond that a visitor gets the `503` page at once. Every database statement of the application ends after 5 seconds, and a redirect waits at most 3 seconds for its lookup before it answers `503`.
 
 ### Checking the redirect time
 
@@ -362,7 +381,7 @@ Shortforge is built to record as little as it can ([ADR 0008](docs/adr/0008-priv
 
 ## Moving from YOURLS
 
-_The step-by-step guide is coming with the click import. Until then, see [Importing from YOURLS](#importing-from-yourls) for the command and [the mapping from the YOURLS API](docs/yourls-api-mapping.md) for your API calls._
+_The step-by-step guide to a whole move belongs here. Until it is written, see [Importing from YOURLS](#importing-from-yourls) for the command and [the mapping from the YOURLS API](docs/yourls-api-mapping.md) for your API calls._
 
 ## Development
 

@@ -864,6 +864,8 @@ pnpm release:check --version 1.0.0 --image <local image id> [--out release-check
 
 **Release assets**: `compose.yaml`, `compose.caddy.yaml`, `compose.import.yaml`, `compose.import-network.yaml`, `Caddyfile`, `.env.example`, `initdb/10-shortforge-role.sh` (the deployment files the README's quick start downloads), `sbom.spdx.json`, `release-check.json` and `release-check.md`, and, attached by the maintainer, `reference-vm.md` (the run on the reference machine) and `yourls-rehearsal.md` (the stock YOURLS rehearsal). The image tar is never a release asset.
 
+`SHA256SUMS` is a release asset too: the SHA-256 of every other asset, one `sha256sum` line each by its asset name, which the quick start checks with `sha256sum -c --ignore-missing`; `.env.example` is uploaded as `env.example` and `initdb/10-shortforge-role.sh` as `10-shortforge-role.sh`, because asset names have no folders and GitHub renames names starting with a dot.
+
 `release-check.yml` (`workflow_dispatch` on any branch; `permissions: contents: read`; checkout with `persist-credentials: false`) runs `verify`'s steps 2 to 4 only, so a candidate can be measured before tagging; its artifacts are the results and the SBOM.
 
 **Repository settings** (recorded in `docs/architecture/infrastructure.md` by issue 8; set by the maintainer): a tag ruleset on `refs/tags/v*` that lets only the maintainer create tags and blocks updates and deletions; immutable releases turned on; the environment `release` limited to `v*` tags. `deployment.test.ts` checks that every `uses:` of every workflow is pinned to a 40-character commit.
