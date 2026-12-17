@@ -26,6 +26,8 @@ export const AUDIT_FIELDS = [
   'linkId',
   'keyword',
   'previousKeyword',
+  'urlChanged',
+  'titleChanged',
   'count',
   'apiKeysRevoked',
   'reason',
