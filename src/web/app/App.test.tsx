@@ -15,6 +15,7 @@ import {
 import { AppRoutes } from './App.js';
 import type { ScreenDef } from './screens.js';
 import { useFormatDateTime } from './dates.js';
+import { safeNext } from './next.js';
 
 const emptyList = {
   items: [],
@@ -183,11 +184,13 @@ describe('the layout', () => {
     expect(document.title).toBe('Page not found · My links');
   });
 
-  it('shows the Tools placeholder with its own h1', async () => {
+  it('shows the Tools page with its own h1', async () => {
     mockApi(signedIn);
     renderWithProviders(<AppRoutes />, '/tools');
     expect(await screen.findByRole('heading', { level: 1, name: 'Tools' })).toBeTruthy();
-    expect(screen.getByText('The bookmarklet is not available yet.')).toBeTruthy();
+    expect(
+      await screen.findByRole('heading', { level: 2, name: 'Shorten bookmarklet' }),
+    ).toBeTruthy();
   });
 
   it('renders the login and setup routes without the layout', async () => {
@@ -328,6 +331,18 @@ describe('loading and failure', () => {
 });
 
 describe('a 401', () => {
+  it('keeps a pre-filled quick-shorten address through the sign-in redirect', async () => {
+    mockApi({
+      'GET /me': problem(401, 'unauthenticated', 'Authentication required'),
+      'GET /site': json(200, site),
+    });
+    renderWithProviders(<AppRoutes />, '/new?url=https://example.com/a?b=1&title=T');
+    await screen.findByRole('heading', { level: 1, name: 'My links' });
+    const next = new URLSearchParams(location().path.split('?')[1]).get('next');
+    expect(next).toBe('/new?url=https%3A%2F%2Fexample.com%2Fa%3Fb%3D1&title=T');
+    expect(safeNext(next)).toBe(next);
+  });
+
   it('sends a signed-out visitor to the login route with the requested route, without a notice', async () => {
     mockApi({
       'GET /me': problem(401, 'unauthenticated', 'Authentication required'),

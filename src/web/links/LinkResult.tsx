@@ -15,10 +15,16 @@ export function LinkResult({
   link,
   existing,
   onClose,
+  closeTo,
+  closeLabel,
 }: {
   link: LinkBody;
   existing: boolean;
-  onClose: () => void;
+  /** Called by Close and by Open details; a page that has no dialog to close leaves it out. */
+  onClose?: () => void;
+  /** The second button leads here instead of closing: the quick-shorten page's "Go to links". */
+  closeTo?: string;
+  closeLabel?: string;
 }) {
   const details = useRef<HTMLAnchorElement>(null);
   useEffect(() => {
@@ -53,9 +59,15 @@ export function LinkResult({
         </Text>
       </Alert>
       <Group justify="flex-end">
-        <Button variant="default" onClick={onClose}>
-          {t('web.links.close')}
-        </Button>
+        {closeTo === undefined ? (
+          <Button variant="default" onClick={onClose}>
+            {closeLabel ?? t('web.links.close')}
+          </Button>
+        ) : (
+          <Button variant="default" component={Link} to={closeTo}>
+            {closeLabel ?? t('web.links.close')}
+          </Button>
+        )}
         <Button component={Link} to={`/links/${link.id}`} ref={details} onClick={onClose}>
           {t('web.links.openDetails')}
         </Button>
