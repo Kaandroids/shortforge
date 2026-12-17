@@ -110,6 +110,42 @@ The application learns a visitor's address from the `X-Forwarded-For` header, bu
 
 - **Do not trust more than you need.** A wide `TRUST_PROXY` lets anyone who can reach the application through a trusted range send a made-up `X-Forwarded-For` and choose the address that is counted: they can dodge the rate limits or use up someone else's. Never publish the application's own port on a public interface while a wide range is trusted; the Compose files publish it on `127.0.0.1` only.
 
+## Operator commands
+
+The image runs `shortforge` with a command. `serve` is the default; the others run once and stop. Run them in a one-off container of the Compose stack, with `-T` when you pipe input:
+
+| Command                                           | What it does                                                                                                                                 | Exit codes                                                                          |
+| ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| `migrate`                                         | Applies the pending database migrations (the server does this at start too) and prints the name of each one on stdout, or `Nothing to apply` | 0 done, 1 failed                                                                    |
+| `user:reset-password USERNAME [--password-stdin]` | Sets a new password, ends every session of the user and keeps their API keys                                                                 | 0 done, 1 failed (unknown user, password refused), 2 wrong arguments or no terminal |
+| `import-yourls ARGS`                              | Imports links and clicks from a YOURLS database; everything after the name goes to the importer                                              | 0 done, 1 failed, 2 wrong arguments                                                 |
+| `help`                                            | Prints the usage on stdout                                                                                                                   | 0                                                                                   |
+
+An unknown command, or extra arguments to `serve` or `migrate`, print the usage on stderr and exit with 2.
+
+The commands print their result on stdout. Their log lines and audit events (such as `user.password_reset`, with the actor `operator`) are JSON lines on stderr, and a container started with `docker compose run --rm` is removed together with its log. To keep the audit events, append stderr to a file that only you can read, and still see it in the terminal:
+
+```sh
+umask 077
+touch operator-audit.log
+docker compose run --rm shortforge migrate 2> >(tee -a operator-audit.log >&2)
+```
+
+Set a new password. Without `--password-stdin` the command asks twice on the terminal and shows nothing while you type; Ctrl-C cancels. The password is never an argument, so it is not in the process list or the shell history:
+
+```sh
+docker compose run --rm shortforge user:reset-password alice 2> >(tee -a operator-audit.log >&2)
+```
+
+To read it from a script instead, pass one line of at most 4 KiB on stdin and leave the terminal out with `-T`:
+
+```sh
+docker compose run --rm -T shortforge user:reset-password alice --password-stdin \
+  < new-password.txt 2> >(tee -a operator-audit.log >&2)
+```
+
+The password follows the rule of the sign-in screen (12 to 128 characters). An unknown user is refused before the password is read.
+
 ## The country database
 
 Shortforge finds the country of a click with the free "IP to Country Lite" database of [DB-IP](https://db-ip.com), licensed [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The file is downloaded once, when the image is built, checked against a SHA-256 checksum and looked up in memory; the running application never contacts DB-IP or any other host. The About screen shows the release month and the attribution, and the third-party list includes the database.
