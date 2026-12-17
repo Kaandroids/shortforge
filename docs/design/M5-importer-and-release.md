@@ -461,7 +461,8 @@ SELECT LEFT(keyword, 101), LEFT(TRIM(url), 2049), CHAR_LENGTH(TRIM(url)), LEFT(t
 -- the exact match of a log row to a keyword K:
 --   shorturl = K                                         (uses the index)
 --   AND CHAR_LENGTH(shorturl) = CHAR_LENGTH(K)           (the collations ignore trailing spaces)
---   AND shorturl = CONVERT(K USING CS) COLLATE CS_bin    (case, also in an upgraded case-insensitive table)
+--   AND CAST(shorturl AS BINARY) = CAST(CONVERT(K USING CS) AS BINARY)
+--                                                        (case, also in an upgraded case-insensitive table)
 
 SELECT COUNT(*) FROM `p_log`
  WHERE <exact match of ?> AND click_time >= '1970-01-01 00:00:00';
@@ -476,9 +477,11 @@ SELECT click_id, click_time, LEFT(referrer, 200), LEFT(user_agent, 512), LEFT(ip
 -- under PAD SPACE `abc ` and `abc` are one value, so `abc ` would be hidden from the count
 SELECT COUNT(*) FROM `p_log` l
   LEFT JOIN `p_url` u ON u.keyword = l.shorturl AND CHAR_LENGTH(u.keyword) = CHAR_LENGTH(l.shorturl)
-                     AND l.shorturl = CONVERT(u.keyword USING CS) COLLATE CS_bin
+                     AND CAST(l.shorturl AS BINARY) = CAST(CONVERT(u.keyword USING CS) AS BINARY)
  WHERE u.keyword IS NULL;
 ```
+
+**Bytes, not a `_bin` collation** (amendment found while building the click import): MySQL 8.4 merges `shorturl = CONVERT(K USING CS) COLLATE CS_bin` with the index lookup `shorturl = K` and drops it, so on an upgraded case-insensitive `log` table `COUNT(*)` of `abc` also counted `ABC` and `Abc` (the paged `SELECT` happened to answer right). Comparing the bytes of the column with the bytes of the keyword converted to the column's character set cannot be merged and is exact on both engines; the index lookup and the length term stay.
 
 A keyword of 101 characters is longer than either system allows and is refused by the link rules as `keyword_invalid`. A trimmed URL of more than 2,048 characters (`CHAR_LENGTH`) is skipped as `url_too_long` by the importer itself, without calling `createLink` on the cut value; JavaScript's `trim()` then removes the remaining whitespace that MySQL's `TRIM` (spaces only) leaves. Rows whose `click_time` is a zero or pre-1970 date are not clicks the importer can place in time; they stay out of `countClicks` and `readClicks` and are covered by the link total (see `base` below).
 
@@ -1050,8 +1053,8 @@ At most two issues run at once ([ADR 0023](../adr/0023-delivery-workflow.md)). T
 3. **No password on a command line or in a URL.** `user:reset-password` prompts twice without echo or reads one line from stdin; the importer takes its password only from `YOURLS_MYSQL_PASSWORD` and refuses a URL that holds one ([ADR 0012](../adr/0012-validation-errors-and-security-baseline.md)).
 4. **Nothing of the source connection is printed or logged.** Fixed messages and sanitised codes; `SourceError` carries a code and nothing else; the `err` serializer drops the messages of driver, network and TLS errors at every cause level ([ADR 0031](../adr/0031-logging-health-and-operator-command-output.md)).
 5. **One read-only snapshot, the server's own time zone.** A read-only session and one consistent-snapshot transaction; the session time zone is left at the server default, because YOURLS wrote its `TIMESTAMP` values through it; all times are then read as UTC. This replaces the session time zone `+00:00` of the importer's earlier specification, which would shift every link time on a server not running in UTC ([ADR 0016](../adr/0016-yourls-importer.md)).
-6. **A careful driver configuration.** Text-protocol queries with escaped values, rows as arrays, no run-time code generation, local files off, no multi-statements, values cut in SQL, the clear-text password plugin refused, `ssl=verify` with an optional CA file, `ssl=required` only for local hosts, and a minimum `mysql2` version above its 2024 advisories ([ADR 0012](../adr/0012-validation-errors-and-security-baseline.md), [ADR 0021](../adr/0021-libraries-for-user-agents-and-geolocation.md)).
-7. **Exact keyword matching on an index, also on upgraded tables.** `=` finds the rows by index; equal length removes the trailing-space match; a comparison in the log column's own `_bin` collation makes case exact even in a case-insensitive upgraded table; key-set paging by keyword and by `click_id`, 1,000 clicks a page ([ADR 0016](../adr/0016-yourls-importer.md)).
+6. **A careful driver configuration.** Text-protocol queries with escaped values, rows as arrays, no run-time code generation, local files off, no multi-statements, values cut in SQL, the clear-text password plugin refused, `ssl=verify` with an optional CA file, `ssl=required` and the server key request only for hosts whose every resolved address is loopback or private, with the connection pinned to those addresses, and a minimum `mysql2` version above its 2024 advisories ([ADR 0012](../adr/0012-validation-errors-and-security-baseline.md), [ADR 0021](../adr/0021-libraries-for-user-agents-and-geolocation.md)).
+7. **Exact keyword matching on an index, also on upgraded tables.** `=` finds the rows by index; equal length removes the trailing-space match; a comparison of the bytes, with the keyword converted to the log column's own character set, makes case exact even in a case-insensitive upgraded table (amended from a `_bin` collation, which MySQL 8.4 drops, see "Bytes, not a `_bin` collation"); key-set paging by keyword and by `click_id`, 1,000 clicks a page ([ADR 0016](../adr/0016-yourls-importer.md)).
 8. **Batches are the unit of resumption; a dry run rolls back each batch.** Real runs commit each batch; a re-run skips what is there by keyword and URL, and renamed links by owner, URL and creation time before `createLink` is called. A dry run rolls each batch back and remembers keywords and URL hashes in a ledger, so its numbers equal a real run's and no lock outlives a batch ([ADR 0004](../adr/0004-data-model-integrity.md)).
 9. **Renames in a final pass.** Links whose keyword cannot be used are renamed after every link has been tried with its own keyword, so a random keyword never takes one a YOURLS link still needs ([ADR 0018](../adr/0018-random-generated-keywords.md)).
 10. **All rules through `createLink`, all clicks through stats.** The importer copies no link rule and writes no statistics table; refusal codes become skip reasons; only `url_too_long` on a cut value is decided by the importer, from the length MySQL reports; titles are cut first so they are never refused ([ADR 0004](../adr/0004-data-model-integrity.md), [ADR 0008](../adr/0008-privacy-friendly-analytics.md)).

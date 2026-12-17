@@ -305,13 +305,16 @@ async function openWithRaw(
   const linkColumns =
     'LEFT(keyword, 101), LEFT(TRIM(url), 2049), CHAR_LENGTH(TRIM(url)), LEFT(title, 1000), `timestamp`, clicks';
   // How a log row is matched to the exact keyword: set by checkSchema from the column's own
-  // character set, so that case is exact also in an upgraded, case-insensitive table.
+  // character set, so that case is exact also in an upgraded, case-insensitive table. The bytes
+  // are compared, not the column under a `_bin` collation: MySQL 8.4 folds
+  // `shorturl = CONVERT(? USING cs) COLLATE cs_bin` into the index lookup `shorturl = ?` and
+  // drops it, so a COUNT(*) on a case-insensitive column counted `abc`, `ABC` and `Abc` together.
   let logCharset: string | undefined;
   const exactMatch = (): string => {
     if (logCharset === undefined) throw new SourceError('SCHEMA_NOT_CHECKED');
     return (
       'shorturl = ? AND CHAR_LENGTH(shorturl) = CHAR_LENGTH(?) ' +
-      `AND shorturl = CONVERT(? USING ${logCharset}) COLLATE ${logCharset}_bin`
+      `AND CAST(shorturl AS BINARY) = CAST(CONVERT(? USING ${logCharset}) AS BINARY)`
     );
   };
 
@@ -429,7 +432,7 @@ async function openWithRaw(
       const [row] = await query(
         `SELECT COUNT(*) FROM ${logTable} l LEFT JOIN ${urlTable} u ON u.keyword = l.shorturl ` +
           'AND CHAR_LENGTH(u.keyword) = CHAR_LENGTH(l.shorturl) ' +
-          `AND l.shorturl = CONVERT(u.keyword USING ${logCharset}) COLLATE ${logCharset}_bin ` +
+          `AND CAST(l.shorturl AS BINARY) = CAST(CONVERT(u.keyword USING ${logCharset}) AS BINARY) ` +
           'WHERE u.keyword IS NULL',
       );
       return whole(row?.[0]);
