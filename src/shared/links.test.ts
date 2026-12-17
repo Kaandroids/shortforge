@@ -256,4 +256,28 @@ describe('linkSchema', () => {
     expect(linkSchema.parse(link)).toEqual(link);
     expect(Object.keys(linkSchema.shape).sort()).toEqual(Object.keys(link).sort());
   });
+
+  it('accepts only an http or https short URL', () => {
+    const link = {
+      id: 1,
+      keyword: 'abc',
+      url: 'https://example.com/',
+      title: null,
+      clickCount: 0,
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+      createdBy: null,
+    };
+    for (const shortUrl of ['http://sho.rt/abc', 'https://sho.rt/abc']) {
+      expect(linkSchema.safeParse({ ...link, shortUrl }).success).toBe(true);
+    }
+    for (const shortUrl of [
+      'javascript:alert(1)',
+      'data:text/html,x',
+      '//sho.rt/abc',
+      'sho.rt/abc',
+    ]) {
+      expect(linkSchema.safeParse({ ...link, shortUrl }).success).toBe(false);
+    }
+  });
 });

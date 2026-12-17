@@ -200,7 +200,8 @@ export const linkSchema = z
     keyword: z.string(),
     url: z.string(),
     title: z.string().nullable(),
-    shortUrl: z.string(),
+    // Used as an address in the browser: nothing but http or https.
+    shortUrl: z.string().regex(/^https?:/i),
     clickCount: z.number().int(),
     createdAt: z.iso.datetime(),
     updatedAt: z.iso.datetime(),

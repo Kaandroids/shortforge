@@ -138,7 +138,9 @@ export function LinkDetailPage() {
   // The list's Stats and Share actions arrive with `#stats` or `#share`: scroll there once loaded.
   const loaded = link !== undefined;
   useEffect(() => {
-    if (!loaded || hash === '') return;
+    // The statistics panel's own fragments (`#stat_tab_…`) are the panel's business: it scrolls
+    // once on opening, and changing tabs must not move the page.
+    if (!loaded || hash === '' || hash.startsWith('#stat_tab_')) return;
     let wanted = hash.slice(1);
     try {
       wanted = decodeURIComponent(wanted);

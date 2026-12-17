@@ -1,5 +1,5 @@
 import { Alert, Anchor, Group, Skeleton, Tabs, Text, VisuallyHidden } from '@mantine/core';
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import { dayOf } from '../../shared/days.js';
 import type { LinkBody } from '../../shared/links.js';
@@ -101,16 +101,27 @@ export function LinkStatsPanel({ link }: { link: LinkBody }) {
     createdDay !== undefined &&
     resolveRange(view.preset, view.granularity, today, createdDay).granularity !== view.granularity;
   useEffect(() => {
-    if (refused && view.kind === 'preset') {
+    const current = parseAdminSearch(location.search);
+    if (refused && current.kind === 'preset') {
       void navigate(
         {
-          search: formatAdminSearch({ ...view, granularity: undefined }),
+          search: formatAdminSearch({ ...current, granularity: undefined }),
           hash: location.hash,
         },
         { replace: true, state },
       );
     }
-  }, [refused, view, location.hash, state, navigate]);
+  }, [refused, location.search, location.hash, state, navigate]);
+
+  // Opening the panel with a tab fragment in the address scrolls the section into view once, when
+  // the first answer is there and the page has its final height. Changing tabs later never does.
+  const opened = useRef(false);
+  const arrived = base !== undefined;
+  useEffect(() => {
+    if (!arrived || opened.current) return;
+    opened.current = true;
+    if (isTabFragment(location.hash)) document.getElementById('stats')?.scrollIntoView?.();
+  }, [arrived, location.hash]);
 
   function go(next: AdminView) {
     void navigate(
@@ -175,24 +186,23 @@ export function LinkStatsPanel({ link }: { link: LinkBody }) {
         </Tabs.List>
         <Tabs.Panel value="traffic">
           <div id={panelIdOfTab('traffic')}>
-            {loadFailure ??
-              (waiting ? (
-                <Loading />
-              ) : (
-                <AdminTrafficTab
-                  base={base}
-                  data={data}
-                  view={view}
-                  today={today}
-                  createdDay={createdDay}
-                  busy={figures.isPlaceholderData}
-                  error={figuresError}
-                  onRetry={() => {
-                    void figures.refetch();
-                  }}
-                  onView={go}
-                />
-              ))}
+            {waiting ? (
+              <Loading />
+            ) : (
+              <AdminTrafficTab
+                base={base}
+                data={data}
+                view={view}
+                today={today}
+                createdDay={createdDay}
+                busy={figures.isPlaceholderData}
+                error={figuresError}
+                onRetry={() => {
+                  void figures.refetch();
+                }}
+                onView={go}
+              />
+            )}
           </div>
         </Tabs.Panel>
         <Tabs.Panel value="locations">

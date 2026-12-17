@@ -1,6 +1,6 @@
 import { configure, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { addDays } from '../../shared/days.js';
 import type { LinkBody } from '../../shared/links.js';
 import type { LinkStats } from '../../shared/stats.js';
@@ -352,14 +352,69 @@ describe('LinkStatsPanel', () => {
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
   });
 
-  it('shows a failed range instead of the chart and keeps the tabs', async () => {
+  it('keeps the figures and the range controls when a range fails, with Try again', async () => {
+    let fail = true;
     open('/?range=7d', {
       [stats]: json(200, answer()),
-      [`${stats}?from=2026-12-08&granularity=day`]: problem(503, 'unavailable', 'Unavailable', {
-        retryAfter: 5,
-      }),
+      [`${stats}?from=2026-12-08&granularity=day`]: () =>
+        fail ? problem(503, 'unavailable', 'Unavailable', { retryAfter: 5 }) : json(200, answer()),
     });
     expect(await screen.findByText(/busy right now/)).toBeDefined();
     expect(screen.getByRole('tab', { name: 'Traffic sources' })).toBeDefined();
+    // The key figures, the summary and the range controls stay; no chart is drawn.
+    expect(screen.getByText('Total clicks')).toBeDefined();
+    expect(screen.getByRole('radio', { name: '7 days' })).toHaveProperty('checked', true);
+    expect(screen.queryByTestId('clicks-chart')).toBeNull();
+    // Another range can be chosen from there.
+    expect(screen.getByRole('radio', { name: '30 days' })).toBeDefined();
+    fail = false;
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByTestId('clicks-chart')).toBeDefined();
+  });
+
+  it('keeps the range controls when a range is limited, with its own text', async () => {
+    open('/?range=7d', {
+      [stats]: json(200, answer()),
+      [`${stats}?from=2026-12-08&granularity=day`]: problem(429, 'rate-limited', 'Too many', {
+        retryAfter: 30,
+      }),
+    });
+    expect(await screen.findByText(/Too many requests from your address/)).toBeDefined();
+    expect(screen.getByRole('radio', { name: '7 days' })).toBeDefined();
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+  });
+
+  it('drops a granularity the range does not allow, also after the address changes', async () => {
+    const { getByTestId } = open('/?range=24h&granularity=week', {
+      [stats]: json(200, answer()),
+    });
+    await waitFor(() => {
+      expect(getByTestId('location').textContent).toBe('/?range=24h');
+    });
+  });
+
+  it('scrolls the section into view once, on opening with a tab fragment, and not on tab changes', async () => {
+    const scrolled: string[] = [];
+    const spy = vi.spyOn(HTMLElement.prototype, 'scrollIntoView').mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      scrolled.push(this.id);
+    });
+    try {
+      const section = document.createElement('section');
+      section.id = 'stats';
+      document.body.append(section);
+      open('/#stat_tab_sources', { [stats]: json(200, answer()) });
+      await screen.findByRole('tab', { name: 'Traffic sources', selected: true });
+      await waitFor(() => {
+        expect(scrolled).toEqual(['stats']);
+      });
+      await userEvent.click(screen.getByRole('tab', { name: 'Traffic location' }));
+      await screen.findByRole('tab', { name: 'Traffic location', selected: true });
+      expect(scrolled).toEqual(['stats']);
+      section.remove();
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

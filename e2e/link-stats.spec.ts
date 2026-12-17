@@ -9,7 +9,7 @@ import {
   type SeededLink,
 } from './links.js';
 import { expectClickCount, visitor } from './redirect.js';
-import { runAddress } from './users.js';
+import { createUser, runAddress } from './users.js';
 
 // The statistics panel of the link detail page. Links are seeded once, with their clicks made
 // through the redirect: three from a referring page and two direct on the main link, two direct on
@@ -288,15 +288,92 @@ async function signedOut(browser: Browser) {
   return { context, page: await context.newPage() };
 }
 
-test('without a session the panel sends the visitor to the login', async ({ browser }) => {
+test('without a session the panel sends the visitor to the login; signing in returns to the panel', async ({
+  browser,
+  playwright,
+}) => {
+  const user = await createUser(playwright, runAddress(15));
   const { context, page } = await signedOut(browser);
   try {
     await page.goto(`/admin/links/${main.id}#stat_tab_traffic`);
     await expect(page).toHaveURL(new RegExp(`/admin/login\\?next=.*links%2F${main.id}`));
     await expect(page.getByRole('tab')).toHaveCount(0);
+    await page.getByLabel('Username').fill(user.username);
+    await page.getByLabel('Password', { exact: true }).fill(user.password);
+    await page.getByRole('button', { name: 'Sign in' }).click();
+    await expect(page).toHaveURL(new RegExp(`/admin/links/${main.id}`));
+    await expect(panel(page).getByRole('tab', { name: 'Traffic statistics' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    await expect(panel(page).getByRole('img', { name: /^Clicks per day, / })).toBeVisible();
   } finally {
     await context.close();
   }
+});
+
+test('a tab fragment brings the section into view once; changing tabs does not move the page', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 500 });
+  await page.goto(`/admin/links/${main.id}#stat_tab_sources`);
+  await expect(
+    panel(page).getByRole('tab', { name: 'Traffic sources', selected: true }),
+  ).toBeVisible();
+  await expect(panel(page)).toBeInViewport();
+  const top = await page.evaluate('window.scrollY');
+  expect(top).toBeGreaterThan(0);
+
+  await panel(page).getByRole('tab', { name: 'Traffic sources' }).focus();
+  await page.keyboard.press('ArrowLeft');
+  await expect(
+    panel(page).getByRole('tab', { name: 'Traffic location', selected: true }),
+  ).toBeVisible();
+  await panel(page).getByRole('tab', { name: 'Traffic statistics' }).click();
+  await expect(page).toHaveURL(/#stat_tab_traffic$/);
+  expect(await page.evaluate('window.scrollY')).toBe(top);
+
+  // "View statistics" still brings the section into view from the top of the page.
+  await page.goto(`/admin/links/${main.id}`);
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+  expect(await page.evaluate('window.scrollY')).toBe(0);
+  await page.getByRole('link', { name: 'View statistics' }).click();
+  await expect(page).toHaveURL(/#stats$/);
+  await expect(panel(page)).toBeInViewport();
+});
+
+test('a failed range keeps the figures and the range controls and offers Try again', async ({
+  page,
+}) => {
+  let fail = true;
+  await page.route(`**/api/v1/links/${main.id}/stats?*`, async (route) => {
+    if (fail) {
+      await route.fulfill({
+        status: 503,
+        headers: { 'Retry-After': '5', 'Content-Type': 'application/problem+json' },
+        body: JSON.stringify({
+          type: 'urn:shortforge:problem:unavailable',
+          title: 'Unavailable',
+          status: 503,
+          detail: 'Busy.',
+          retryAfter: 5,
+        }),
+      });
+    } else {
+      await route.continue();
+    }
+  });
+  await openLink(page, main, '#stat_tab_traffic');
+  await panel(page)
+    .locator('label', { hasText: /^7 days$/ })
+    .click();
+  await expect(panel(page).getByRole('alert')).toContainText('Try again in 5 seconds');
+  await expect(panel(page).getByText('Total clicks')).toBeVisible();
+  await expect(panel(page).getByRole('radio', { name: '7 days' })).toBeChecked();
+  await expectNoViolations(page);
+  fail = false;
+  await panel(page).getByRole('button', { name: 'Try again' }).click();
+  await expect(panel(page).getByRole('img', { name: /^Clicks per day, / })).toBeVisible();
 });
 
 test('a link deleted while its statistics are open reads "This link does not exist."', async ({
