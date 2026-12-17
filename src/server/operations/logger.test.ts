@@ -91,6 +91,115 @@ describe('serializeErr', () => {
   });
 });
 
+/** An error shaped like mysql2's: the message holds the MySQL user and host. */
+function mysqlError(): Error {
+  const error = new Error("Access denied for user 'reader'@'10.0.0.5' (using password: YES)");
+  error.stack = `Error: ${error.message}\n    at Packet.asError (/app/mysql2/packet.js:1:1)`;
+  return Object.assign(error, {
+    code: 'ER_ACCESS_DENIED_ERROR',
+    errno: 1045,
+    sqlState: '28000',
+    sqlMessage: "Access denied for user 'reader'@'10.0.0.5'",
+    fatal: true,
+  });
+}
+
+function systemError(): Error {
+  const error = new Error('connect ECONNREFUSED 10.0.0.5:3306');
+  error.stack = `Error: ${error.message}\n    at TCPConnectWrap.afterConnect (node:net:1:1)`;
+  return Object.assign(error, {
+    code: 'ECONNREFUSED',
+    errno: -111,
+    syscall: 'connect',
+    address: '10.0.0.5',
+    port: 3306,
+  });
+}
+
+function tlsError(): Error {
+  const error = new Error(
+    "Host: db.example.internal. is not in the cert's altnames: DNS:other.test",
+  );
+  error.stack = `Error: ${error.message}\n    at checkServerIdentity (node:tls:1:1)`;
+  return Object.assign(error, { code: 'ERR_TLS_CERT_ALTNAME_INVALID' });
+}
+
+describe('serializeErr for driver, network and TLS errors', () => {
+  const probes = ['10.0.0.5', 'reader', 'db.example.internal', 'Access denied', 'altnames', '3306'];
+
+  it.each([
+    ['a mysql2-like error', mysqlError, 'ER_ACCESS_DENIED_ERROR'],
+    ['a system error', systemError, 'ECONNREFUSED'],
+    ['a TLS error', tlsError, 'ERR_TLS_CERT_ALTNAME_INVALID'],
+  ])('keeps class, code and the at lines of %s, and nothing else', (_name, make, code) => {
+    const out = serializeErr(make());
+    expect(out).toMatchObject({ type: 'Error', code });
+    expect(out).not.toHaveProperty('message');
+    const text = JSON.stringify(out);
+    for (const probe of probes) expect(text).not.toContain(probe);
+    expect(String(out['stack'])).toMatch(/^Error\n {4}at /);
+  });
+
+  it('drops the message of an error that only has a network property or a fatal flag', () => {
+    for (const extra of [{ host: 'h.test' }, { hostname: 'h.test' }, { fatal: true }]) {
+      const out = serializeErr(Object.assign(new Error('secret-detail'), extra));
+      expect(JSON.stringify(out)).not.toContain('secret-detail');
+    }
+  });
+
+  it.each(['ERR_SSL_WRONG_VERSION_NUMBER', 'EAI_AGAIN', 'ETIMEDOUT', 'ECONNRESET'])(
+    'drops the message of an error coded %s',
+    (code) => {
+      const out = serializeErr(Object.assign(new Error('secret-detail'), { code }));
+      expect(JSON.stringify(out)).not.toContain('secret-detail');
+      expect(out['code']).toBe(code);
+    },
+  );
+
+  it('drops the message at every level of a cause chain, and keeps a plain level', () => {
+    const wrapped = new Error('Could not reach the source', { cause: tlsError() });
+    const outer = new Error('plain outer', { cause: wrapped });
+    const out = serializeErr(outer);
+    expect(out['message']).toBe('plain outer');
+    const middle = out['cause'] as Record<string, unknown>;
+    expect(middle['message']).toBe('Could not reach the source');
+    const inner = middle['cause'] as Record<string, unknown>;
+    expect(inner).toMatchObject({ code: 'ERR_TLS_CERT_ALTNAME_INVALID' });
+    expect(inner).not.toHaveProperty('message');
+    expect(JSON.stringify(out)).not.toContain('db.example.internal');
+  });
+
+  it('drops a mysql2 message nested under a database error and under a system error', () => {
+    const out = serializeErr(new Error('top', { cause: systemError() }));
+    expect(JSON.stringify(out)).not.toContain('10.0.0.5');
+    const deep = serializeErr(
+      Object.assign(new Error('x'), { code: 'ECONNREFUSED', cause: mysqlError() }),
+    );
+    expect(JSON.stringify(deep)).not.toContain('reader');
+  });
+
+  it('logs a code only when it is short and made of safe characters', () => {
+    expect(
+      serializeErr(Object.assign(new Error('x'), { code: 'ER_X; rm -rf' })),
+    ).not.toHaveProperty('code');
+    expect(
+      serializeErr(Object.assign(new Error('x'), { code: 'A'.repeat(65) })),
+    ).not.toHaveProperty('code');
+    expect(serializeErr(Object.assign(new Error('x'), { code: 'ER_X.y-1' }))).toHaveProperty(
+      'code',
+      'ER_X.y-1',
+    );
+  });
+
+  it('keeps these messages out of msg when the logger is given the error', () => {
+    const { logger, lines } = captureLogger();
+    logger.error(systemError());
+    logger.error({ err: tlsError() }, tlsError().message);
+    logger.error({ err: mysqlError() });
+    expect(JSON.stringify(lines)).not.toMatch(/10\.0\.0\.5|db\.example\.internal|reader/);
+  });
+});
+
 describe('logger', () => {
   it('writes the err, req and res serializers on every line, and no pid or hostname', () => {
     const { logger, lines } = captureLogger();
