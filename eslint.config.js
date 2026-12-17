@@ -68,6 +68,14 @@ const countryLibrary = {
   message:
     'maxmind is imported only by src/server/stats/country-db.ts and country-file.ts (and test fixtures).',
 };
+const importerModule = {
+  regex: '(^|/)importer(/|$)(?!index\\.js$)',
+  message: 'Import the importer module only through its index.js.',
+};
+const importerAtAll = {
+  group: ['**/importer', '**/importer/**'],
+  message: 'This module must not import the importer: only commands, cli.ts and compose.ts do.',
+};
 const operationsModule = {
   regex: '(^|/)operations(/|$)(?!index\\.js$)',
   message: 'Import the operations module only through its index.js.',
@@ -75,6 +83,16 @@ const operationsModule = {
 const appAtAll = {
   group: ['**/app.js', '**/cli.js'],
   message: 'Modules must not import app.ts or cli.ts: they are the composition roots.',
+};
+// Only the importer's source.ts reads a YOURLS database (docs/adr/0016).
+const mysqlLibrary = {
+  group: ['mysql2', 'mysql2/*'],
+  message:
+    'mysql2 is imported only by src/server/importer/source.ts (and the test fixtures and scripts).',
+};
+const composeAndCommands = {
+  group: ['**/compose.js', '**/commands', '**/commands/**'],
+  message: 'The importer must not import compose.ts or the operator commands.',
 };
 const serverFromShared = {
   group: ['**/server', '**/server/**', '**/web', '**/web/**'],
@@ -87,12 +105,13 @@ const serverFromWeb = {
 
 /**
  * One `no-restricted-imports` block; `ignores` keeps the groups disjoint. The library rules are
- * added to every block, except those a block lists in `allow` (`'userAgent'` or `'country'`).
+ * added to every block, except those a block lists in `allow` (`'userAgent'`, `'country'` or `'mysql'`).
  */
 function importRule(files, patterns, ignores = [], allow = []) {
   const libraries = [
     ...(allow.includes('userAgent') ? [] : [userAgentLibraries]),
     ...(allow.includes('country') ? [] : [countryLibrary]),
+    ...(allow.includes('mysql') ? [] : [mysqlLibrary]),
   ];
   return {
     files,
@@ -102,6 +121,7 @@ function importRule(files, patterns, ignores = [], allow = []) {
 }
 const testFiles = ['src/**/*.test.ts', 'src/**/*.test.tsx'];
 const productionIgnores = [...testFiles, 'src/server/test/**'];
+const mysqlTestFiles = ['src/server/test/yourls.ts', 'src/server/test/fake-mysql.ts'];
 
 // Every visible text of the admin app comes from the string catalogue (src/shared/strings.ts), and
 // the app navigates through the router only (docs/design/M2-accounts-and-setup.md, "Screens").
@@ -163,6 +183,7 @@ const boundaryConfigs = [
   importRule(
     ['src/server/**/*.ts'],
     [
+      importerModule,
       testCode,
       apiModule,
       operationsModule,
@@ -178,6 +199,7 @@ const boundaryConfigs = [
   importRule(
     ['src/server/links/schema.ts'],
     [
+      importerAtAll,
       testCode,
       apiModule,
       operationsModule,
@@ -190,34 +212,87 @@ const boundaryConfigs = [
   ),
   importRule(
     ['src/server/**/*.test.ts', 'src/server/test/**/*.ts'],
-    [apiModule, operationsModule, accountsModule, linksModule, statsModule, redirectModule],
-    [],
+    [
+      importerModule,
+      apiModule,
+      operationsModule,
+      accountsModule,
+      linksModule,
+      statsModule,
+      redirectModule,
+    ],
+    mysqlTestFiles,
     ['country'],
   ),
   importRule(
     ['src/server/operations/**/*.ts'],
-    [testCode, apiAtAll, accountsAtAll, linksAtAll, statsAtAll, redirectAtAll, appAtAll],
+    [
+      importerAtAll,
+      testCode,
+      apiAtAll,
+      accountsAtAll,
+      linksAtAll,
+      statsAtAll,
+      redirectAtAll,
+      appAtAll,
+    ],
     productionIgnores,
   ),
   importRule(
     ['src/server/api/**/*.ts'],
-    [testCode, operationsModule, accountsAtAll, linksAtAll, statsAtAll, redirectAtAll, appAtAll],
+    [
+      importerAtAll,
+      testCode,
+      operationsModule,
+      accountsAtAll,
+      linksAtAll,
+      statsAtAll,
+      redirectAtAll,
+      appAtAll,
+    ],
     productionIgnores,
   ),
   importRule(
     ['src/server/accounts/**/*.ts'],
-    [testCode, apiModule, operationsModule, linksAtAll, statsAtAll, redirectAtAll, appAtAll],
+    [
+      importerAtAll,
+      testCode,
+      apiModule,
+      operationsModule,
+      linksAtAll,
+      statsAtAll,
+      redirectAtAll,
+      appAtAll,
+    ],
     productionIgnores,
   ),
   importRule(
     ['src/server/links/**/*.ts'],
-    [testCode, apiModule, operationsModule, accountsModule, linksModule, statsAtAll, redirectAtAll],
+    [
+      importerAtAll,
+      testCode,
+      apiModule,
+      operationsModule,
+      accountsModule,
+      linksModule,
+      statsAtAll,
+      redirectAtAll,
+    ],
     [...productionIgnores, 'src/server/links/schema.ts'],
   ),
   // stats reads links through its index, and its schema file alone also the links schema.
   importRule(
     ['src/server/stats/**/*.ts'],
-    [testCode, apiModule, operationsModule, accountsAtAll, linksModule, redirectAtAll, appAtAll],
+    [
+      importerAtAll,
+      testCode,
+      apiModule,
+      operationsModule,
+      accountsAtAll,
+      linksModule,
+      redirectAtAll,
+      appAtAll,
+    ],
     [
       ...productionIgnores,
       'src/server/stats/schema.ts',
@@ -229,6 +304,7 @@ const boundaryConfigs = [
   importRule(
     ['src/server/stats/schema.ts'],
     [
+      importerAtAll,
       testCode,
       apiModule,
       operationsModule,
@@ -241,13 +317,31 @@ const boundaryConfigs = [
   ),
   importRule(
     ['src/server/stats/fields.ts'],
-    [testCode, apiModule, operationsModule, accountsAtAll, linksModule, redirectAtAll, appAtAll],
+    [
+      importerAtAll,
+      testCode,
+      apiModule,
+      operationsModule,
+      accountsAtAll,
+      linksModule,
+      redirectAtAll,
+      appAtAll,
+    ],
     productionIgnores,
     ['userAgent'],
   ),
   importRule(
     ['src/server/stats/country-db.ts'],
-    [testCode, apiModule, operationsModule, accountsAtAll, linksModule, redirectAtAll, appAtAll],
+    [
+      importerAtAll,
+      testCode,
+      apiModule,
+      operationsModule,
+      accountsAtAll,
+      linksModule,
+      redirectAtAll,
+      appAtAll,
+    ],
     productionIgnores,
     ['country'],
   ),
@@ -255,7 +349,16 @@ const boundaryConfigs = [
   // the in-memory counter of its click cap.
   importRule(
     ['src/server/redirect/**/*.ts'],
-    [testCode, apiModule, operationsModule, accountsAtAll, linksModule, statsModule, appAtAll],
+    [
+      importerAtAll,
+      testCode,
+      apiModule,
+      operationsModule,
+      accountsAtAll,
+      linksModule,
+      statsModule,
+      appAtAll,
+    ],
     productionIgnores,
   ),
   // The Docker `country` stage runs this file with nothing else of the source.
@@ -273,6 +376,7 @@ const boundaryConfigs = [
   importRule(
     ['src/server/*.ts'],
     [
+      importerModule,
       testCode,
       operationsModule,
       apiModule,
@@ -287,6 +391,7 @@ const boundaryConfigs = [
   importRule(
     ['src/server/commands/**/*.ts'],
     [
+      importerModule,
       testCode,
       operationsModule,
       apiModule,
@@ -308,37 +413,98 @@ const boundaryConfigs = [
   // Test files may import test code, but still not the inside of another module.
   importRule(
     ['src/server/operations/**/*.test.ts'],
-    [apiModule, accountsModule, linksModule, statsModule, redirectModule],
+    [importerModule, apiModule, accountsModule, linksModule, statsModule, redirectModule],
     [],
     ['country'],
   ),
   importRule(
     ['src/server/api/**/*.test.ts'],
-    [operationsModule, accountsModule, linksModule, statsModule, redirectModule],
+    [importerModule, operationsModule, accountsModule, linksModule, statsModule, redirectModule],
     [],
     ['country'],
   ),
   importRule(
     ['src/server/accounts/**/*.test.ts'],
-    [apiModule, operationsModule, linksModule, statsModule, redirectModule],
+    [importerModule, apiModule, operationsModule, linksModule, statsModule, redirectModule],
     [],
     ['country'],
   ),
   importRule(
     ['src/server/stats/**/*.test.ts'],
-    [apiModule, operationsModule, accountsModule, linksModule, redirectModule],
+    [importerModule, apiModule, operationsModule, accountsModule, linksModule, redirectModule],
     [],
     ['country'],
   ),
   importRule(
     ['src/server/redirect/**/*.test.ts'],
-    [apiModule, operationsModule, accountsModule, linksModule, statsModule],
+    [importerModule, apiModule, operationsModule, accountsModule, linksModule, statsModule],
     [],
     ['country'],
   ),
   importRule(
     ['src/server/*.test.ts', 'src/server/test/**/*.ts'],
-    [operationsModule, apiModule, accountsModule, linksModule, statsModule, redirectModule],
+    [
+      importerModule,
+      operationsModule,
+      apiModule,
+      accountsModule,
+      linksModule,
+      statsModule,
+      redirectModule,
+    ],
+    mysqlTestFiles,
+    ['country'],
+  ),
+  // The YOURLS fixture and the fake server of the importer tests talk to MySQL themselves.
+  importRule(
+    mysqlTestFiles,
+    [
+      importerModule,
+      apiModule,
+      operationsModule,
+      accountsModule,
+      linksModule,
+      statsModule,
+      redirectModule,
+    ],
+    [],
+    ['country', 'mysql'],
+  ),
+  // The importer reaches every other module through its index only; mysql2 only in source.ts.
+  importRule(
+    ['src/server/importer/**/*.ts'],
+    [
+      testCode,
+      apiModule,
+      operationsModule,
+      accountsModule,
+      linksModule,
+      statsModule,
+      redirectAtAll,
+      appAtAll,
+      composeAndCommands,
+    ],
+    [...productionIgnores, 'src/server/importer/source.ts'],
+  ),
+  importRule(
+    ['src/server/importer/source.ts'],
+    [
+      testCode,
+      apiModule,
+      operationsModule,
+      accountsModule,
+      linksModule,
+      statsModule,
+      redirectAtAll,
+      appAtAll,
+      composeAndCommands,
+    ],
+    [],
+    ['mysql'],
+  ),
+  importRule(
+    ['src/server/importer/**/*.test.ts'],
+    [apiModule, operationsModule, accountsModule, linksModule, statsModule, redirectModule],
     [],
     ['country'],
   ),
