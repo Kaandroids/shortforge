@@ -152,8 +152,9 @@ describeEngines(
       expect(report).toMatch(
         /^Links skipped\s+9 {3}url_scheme 2, url_invalid 1, url_too_long 1, short_url_loop 1, keyword_invalid 1, keyword_reserved 1, keyword_taken 1, url_duplicate 1$/m,
       );
-      expect(figure(report, 'Orphan clicks')).toBe(2);
-      expect(figure(report, 'Clicks of skipped links')).toBe(2);
+      expect(figure(report, 'Orphan clicks')).toBe(3);
+      // The YOURLS counters of ftp1 (2) and admin (1).
+      expect(figure(report, 'Clicks of skipped links')).toBe(3);
       expect(report).toContain('Skipped:\n  admin  keyword_reserved\n  bad.kw  keyword_invalid\n');
       expect(report).toContain('  dup2  url_duplicate\n');
       expect(report).toContain('  taken  keyword_taken\n');
@@ -203,13 +204,13 @@ describeEngines(
       // The long URL with leading spaces is stored trimmed.
       expect(byKeyword.get('padded')?.url.length).toBe(2046);
       expect(byKeyword.get('padded')?.url.startsWith('https://')).toBe(true);
-      // The counter minus the logged rows; the importer writes no click yet.
-      expect(byKeyword.get('abc')?.click_count).toBe(3);
-      expect(byKeyword.get('ABC')?.click_count).toBe(0);
+      // The YOURLS counter; raised to the logged rows when they are more.
+      expect(byKeyword.get('abc')?.click_count).toBe(10);
+      expect(byKeyword.get('ABC')?.click_count).toBe(5);
       expect(byKeyword.get('hello-world')?.click_count).toBe(5);
       // Progress on stderr, counts only.
       expect(result.stderr).toBe(
-        'Batch 1: 20 of 20 links read, 11 imported, 9 skipped, 0 clicks.\n',
+        'Batch 1: 20 of 20 links read, 11 imported, 9 skipped, 16 clicks.\n',
       );
     });
 
@@ -241,7 +242,7 @@ describeEngines(
       expect(adminRow?.created_by).toBe(ownerId);
       expect(rows.find((row) => row.keyword === 'taken')?.created_by).toBe(otherId);
       expect(result.stderr).toBe(
-        'Batch 1: 20 of 20 links read, 11 imported, 6 skipped, 0 clicks.\nRenaming: 3 of 3.\n',
+        'Batch 1: 20 of 20 links read, 11 imported, 6 skipped, 16 clicks.\nRenaming: 3 of 3.\n',
       );
     });
 
@@ -537,9 +538,9 @@ describeEngines(
         linksImported: 14,
         linksRenamed: 3,
         linksSkipped: 6,
-        clicksEvents: 0,
-        clicksDaily: 0,
-        clicksOrphan: 2,
+        clicksEvents: 8,
+        clicksDaily: 9,
+        clicksOrphan: 3,
       });
       expect(event['errorCode']).toBeUndefined();
       expect(typeof event['durationMs']).toBe('number');

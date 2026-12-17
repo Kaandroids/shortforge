@@ -118,6 +118,35 @@ describe('mergeTotals', () => {
   });
 });
 
+describe('the click lines of the report', () => {
+  it('print each click count of a run', () => {
+    const totals = emptyTotals();
+    totals.clicksEvents = 48_210;
+    totals.clicksDaily = 121_930;
+    totals.clicksTotalsOnly = 205;
+    totals.clicksSkippedLinks = 340;
+    totals.clicksOrphan = 88;
+    expect(formatReport(totals, options).split('\n').slice(4, 9)).toEqual([
+      'Clicks imported as events        48,210',
+      'Clicks folded into daily counts 121,930',
+      'Clicks only in link totals          205',
+      'Clicks of skipped links             340',
+      'Orphan clicks                        88',
+    ]);
+  });
+
+  it('are counted in the progress line, events and days together', () => {
+    const totals = emptyTotals();
+    totals.linksRead = 3;
+    totals.linksImported = 3;
+    totals.clicksEvents = 1_000;
+    totals.clicksDaily = 500;
+    expect(formatProgress(1, 3, totals)).toBe(
+      'Batch 1: 3 of 3 links read, 3 imported, 0 skipped, 1,500 clicks.',
+    );
+  });
+});
+
 describe('progress lines', () => {
   it('shows counts only', () => {
     const totals = emptyTotals();

@@ -210,7 +210,11 @@ describe('runImportCommand and a signal during a source statement', () => {
       env: {},
       signal: controller.signal,
     };
-    const deps = { db: {}, openSource: () => Promise.resolve(source) } as unknown as ImportDeps;
+    const deps = {
+      db: {},
+      config: { clickRetentionDays: 180 },
+      openSource: () => Promise.resolve(source),
+    } as unknown as ImportDeps;
     const code = await runImportCommand(
       ['--owner', 'alice', '--mysql-url', 'mysql://r@db.example.test/y'],
       io,

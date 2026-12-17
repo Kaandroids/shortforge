@@ -284,10 +284,35 @@ export async function createYourlsFixture(
 
 const longTail = (length: number): string => 'x'.repeat(length);
 
+/** The clock, retention and time zone `STANDARD_FIXTURE` is written for. */
+export const STANDARD_CLOCK = new Date('2026-12-17T12:00:00Z');
+/** With retention 180, clicks at or after this instant are events. */
+export const STANDARD_CUTOFF = '2026-06-20 12:00:00';
+
+/** The user agents, addresses and referrers of the fixture clicks, for the privacy scan. */
+export const FIXTURE_CLICK_VALUES = {
+  firefox: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:133.0) Gecko/20100101 Firefox/133.0',
+  safari:
+    'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1',
+  crawler: 'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)',
+  /** In the fixture country file: GB. */
+  gb: '81.2.69.10',
+  /** In the fixture country file: JP. */
+  jp: '2001:218::1',
+  /** Outside the fixture country file. */
+  unknown: '198.51.100.23',
+  newsReferrer: 'https://news.example.test/a?b=1',
+  privateReferrer: 'http://192.168.1.1/',
+  /** A referrer YOURLS cut at 200 characters, which no longer parses. */
+  cutReferrer: `https://[${'2001:db8:'.repeat(30)}`.slice(0, 200),
+} as const;
+
+const v = FIXTURE_CLICK_VALUES;
+
 /**
- * One row for every case of the link import (the clicks of the click import are added with that
- * issue). Written for `PUBLIC_URL` `https://sho.rt`; the Shortforge link `taken` of another user
- * must exist before the run.
+ * One row for every case of the link and click import. Written for `PUBLIC_URL`
+ * `https://sho.rt`, `CLICK_RETENTION_DAYS` 180 and the clock `STANDARD_CLOCK`; the Shortforge link
+ * `taken` of another user must exist before the run.
  */
 export const STANDARD_FIXTURE: { links: FixtureLink[]; clicks: FixtureClick[] } = {
   links: [
@@ -295,8 +320,14 @@ export const STANDARD_FIXTURE: { links: FixtureLink[]; clicks: FixtureClick[] } 
     { keyword: 'abc', url: 'https://example.test/lower', title: 'Lower', clicks: 10 },
     // The log holds more rows than the counter says: the total is raised.
     { keyword: 'ABC', url: 'https://example.test/upper', title: 'Upper', clicks: 3 },
+    // A counter without any log row: the clicks are in the link total only.
     { keyword: 'hello-world', url: 'https://example.test/hello', clicks: 5 },
-    { keyword: '4f', url: 'https://example.test/sequential', timestamp: '2020-02-29 23:59:59' },
+    {
+      keyword: '4f',
+      url: 'https://example.test/sequential',
+      timestamp: '2020-02-29 23:59:59',
+      clicks: 4,
+    },
     { keyword: 'frag1', url: 'https://example.test/p#a' },
     { keyword: 'frag2', url: 'https://example.test/p#b' },
     { keyword: 'dup1', url: 'https://example.test/same', timestamp: '2024-05-05 05:05:05' },
@@ -310,7 +341,7 @@ export const STANDARD_FIXTURE: { links: FixtureLink[]; clicks: FixtureClick[] } 
       url: `   https://example.test/${longTail(2046 - 'https://example.test/'.length)}`,
     },
     { keyword: 'loop', url: 'https://sho.rt/x' },
-    { keyword: 'admin', url: 'https://example.test/admin' },
+    { keyword: 'admin', url: 'https://example.test/admin', clicks: 1 },
     { keyword: 'bad.kw', url: 'https://example.test/badkw' },
     {
       keyword: 'taken',
@@ -326,18 +357,81 @@ export const STANDARD_FIXTURE: { links: FixtureLink[]; clicks: FixtureClick[] } 
     { keyword: 'zero', url: 'https://example.test/zero', timestamp: '0000-00-00 00:00:00' },
   ],
   clicks: [
-    ...Array.from({ length: 7 }, (_, index) => ({
+    // abc, before the cut-off: around midnight in Europe/Berlin (UTC+1 in winter).
+    { shorturl: 'abc', clickTime: '2026-01-01 10:00:00' },
+    { shorturl: 'abc', clickTime: '2026-01-01 22:59:59' },
+    { shorturl: 'abc', clickTime: '2026-01-01 23:00:00' },
+    // abc, after the cut-off: events.
+    {
       shorturl: 'abc',
-      clickTime: `2026-01-01 10:00:0${index}`,
-    })),
+      clickTime: '2026-12-01 10:00:00',
+      userAgent: v.firefox,
+      ipAddress: v.gb,
+      countryCode: 'DE',
+      referrer: v.newsReferrer,
+    },
+    {
+      shorturl: 'abc',
+      clickTime: '2026-12-01 10:00:01',
+      userAgent: v.safari,
+      ipAddress: v.jp,
+      countryCode: '',
+      referrer: 'direct',
+    },
+    {
+      shorturl: 'abc',
+      clickTime: '2026-12-01 10:00:02',
+      userAgent: v.crawler,
+      ipAddress: v.unknown,
+      countryCode: 'eu',
+      referrer: '',
+    },
+    {
+      shorturl: 'abc',
+      clickTime: '2026-12-01 10:00:03',
+      userAgent: v.firefox,
+      ipAddress: v.gb,
+      countryCode: 'XX',
+      referrer: v.privateReferrer,
+    },
     // A zero click time is no click.
     { shorturl: 'abc', clickTime: '0000-00-00 00:00:00' },
-    ...Array.from({ length: 5 }, (_, index) => ({
+    // ABC: one second before and exactly at the cut-off, and later events.
+    { shorturl: 'ABC', clickTime: '2026-01-02 10:00:00' },
+    { shorturl: 'ABC', clickTime: '2026-06-20 11:59:59' },
+    {
       shorturl: 'ABC',
-      clickTime: `2026-01-02 10:00:0${index}`,
-    })),
+      clickTime: STANDARD_CUTOFF,
+      userAgent: v.safari,
+      ipAddress: v.gb,
+      countryCode: 'ß',
+    },
+    {
+      shorturl: 'ABC',
+      clickTime: '2026-12-02 10:00:00',
+      userAgent: v.firefox,
+      ipAddress: v.unknown,
+      countryCode: 'de',
+      referrer: v.cutReferrer,
+    },
+    { shorturl: 'ABC', clickTime: '2026-12-02 10:00:01', referrer: 'DIRECT' },
+    // 4f, before the cut-off: around midnight in UTC and America/New_York (UTC-5 in winter).
+    { shorturl: '4f', clickTime: '2026-01-05 04:59:59' },
+    { shorturl: '4f', clickTime: '2026-01-05 05:00:00' },
+    { shorturl: '4f', clickTime: '2026-01-05 23:59:59' },
+    { shorturl: '4f', clickTime: '2026-01-06 00:00:00' },
+    // Clicks of links that are skipped (ftp1 always, admin unless renamed).
+    { shorturl: 'ftp1', clickTime: '2026-12-01 11:00:00', ipAddress: v.gb },
+    {
+      shorturl: 'admin',
+      clickTime: '2026-12-03 10:00:00',
+      userAgent: v.firefox,
+      ipAddress: v.gb,
+      countryCode: 'FR',
+    },
     // Orphans: no link has exactly this keyword.
-    { shorturl: 'xyz', clickTime: '2026-01-03 10:00:00' },
+    { shorturl: 'xyz', clickTime: '2026-01-03 10:00:00', ipAddress: v.jp },
     { shorturl: 'Abc', clickTime: '2026-01-03 10:00:01' },
+    { shorturl: 'abc ', clickTime: '2026-01-03 10:00:02' },
   ],
 };
