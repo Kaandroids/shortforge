@@ -76,6 +76,8 @@ Every `GET` that redirects counts one click, recorded after the answer has been 
 
 The address behind a click is the connection's address, or the one in `X-Forwarded-For` when the connection comes from a proxy listed in `TRUST_PROXY` (see [Running behind a proxy](#running-behind-a-proxy)). No header of a CDN is read.
 
+Opening `https://short.example/abc+` shows the public statistics page of the link, with no sign-in. It is sent with `no-store` and `noindex`, counts no click, and answers the same 404 page as an unknown keyword when `PUBLIC_STATS` is `false` or the link does not exist. Typing `https://short.example/https://example.com/page?a=1` in front of a long URL opens the quick-shorten form of the admin app with that URL filled in (after sign-in); nothing is created by the request, and the address is never written to a log. No page of Shortforge may be shown in a frame (`frame-ancestors 'none'`).
+
 ### Abuse
 
 A short link is an open redirect by nature: anyone with an account can create links that carry your domain's reputation, so give accounts only to people you trust. To find every link to a reported target, search the link list by URL. Delete a reported link and it stops redirecting at once; nothing is cached. Rate limits for the public paths need a module of your reverse proxy (for Caddy, a third-party module such as `caddy-ratelimit` and a custom build). For sizing: one redirect costs one indexed lookup of about a millisecond, so the reference machine serves hundreds of redirects a second, far above a few thousand a day.
