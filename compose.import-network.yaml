@@ -1,0 +1,11 @@
+# Joins an import to the Docker network of the YOURLS database (find it with `docker network ls`).
+# Use it only for the import:
+#   YOURLS_NETWORK=yourls_default docker compose -f compose.yaml -f compose.import-network.yaml \
+#     run --rm -T -e YOURLS_MYSQL_URL -e YOURLS_MYSQL_PASSWORD shortforge import-yourls --owner USERNAME
+services:
+  shortforge:
+    networks: [default, yourls]
+networks:
+  yourls:
+    external: true
+    name: ${YOURLS_NETWORK:?Set YOURLS_NETWORK to the Docker network of the YOURLS database}

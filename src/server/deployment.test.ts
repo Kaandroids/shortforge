@@ -270,6 +270,39 @@ describe('the Caddy network', () => {
   });
 });
 
+describe('the import overlays', () => {
+  it('compose.import.yaml only maps host.docker.internal to the host gateway', () => {
+    const overlay = parse(read('compose.import.yaml')) as {
+      services: Record<string, Record<string, unknown>>;
+    };
+    expect(Object.keys(overlay)).toEqual(['services']);
+    expect(overlay.services).toEqual({
+      shortforge: { extra_hosts: ['host.docker.internal:host-gateway'] },
+    });
+  });
+
+  it('compose.import-network.yaml only joins an existing network named by YOURLS_NETWORK', () => {
+    const overlay = parse(read('compose.import-network.yaml')) as {
+      services: Record<string, Record<string, unknown>>;
+      networks: Record<string, { external?: boolean; name?: string }>;
+    };
+    expect(overlay.services).toEqual({ shortforge: { networks: ['default', 'yourls'] } });
+    expect(overlay.networks).toEqual({
+      yourls: {
+        external: true,
+        name: '${YOURLS_NETWORK:?Set YOURLS_NETWORK to the Docker network of the YOURLS database}',
+      },
+    });
+  });
+
+  it('are checked by CI together with compose.yaml, and without YOURLS_NETWORK the network overlay fails', () => {
+    const steps = ci.jobs['build']?.steps ?? [];
+    const overlays = steps.find((step) => step.run?.includes('for overlay in compose.*.yaml'));
+    expect(overlays?.run).toContain('YOURLS_NETWORK=');
+    expect(overlays?.run).toContain('Set YOURLS_NETWORK to the Docker network');
+  });
+});
+
 describe('the pinned images', () => {
   const composeImages = [
     base.services['db']?.image,

@@ -1,0 +1,8 @@
+# Lets an import reach a YOURLS database on this host as host.docker.internal (a MySQL port
+# published on the host, or an SSH tunnel bound to the Docker bridge). Use it only for the import:
+#   docker compose -f compose.yaml -f compose.import.yaml run --rm -T \
+#     -e YOURLS_MYSQL_URL -e YOURLS_MYSQL_PASSWORD shortforge import-yourls --owner USERNAME
+services:
+  shortforge:
+    extra_hosts:
+      - 'host.docker.internal:host-gateway'
