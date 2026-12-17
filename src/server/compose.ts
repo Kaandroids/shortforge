@@ -8,9 +8,11 @@ import {
   type Passwords,
 } from './accounts/index.js';
 import { buildApp } from './app.js';
+import type { ImportDeps } from './importer/index.js';
 import { createLinks, type TitleFetcher } from './links/index.js';
 import {
   createSetupGate,
+  type CommandContext,
   siteFeature,
   type Config,
   type Database,
@@ -76,6 +78,22 @@ export async function createCliApp(deps: {
     redirect,
     webRoot: fileURLToPath(new URL('../web', import.meta.url)),
   });
+}
+
+/**
+ * The dependencies of `import-yourls`: links and statistics are bound once, as `serve` binds
+ * them, over the pool of the prepared command context.
+ */
+export function createImportDeps(context: CommandContext): ImportDeps {
+  const { config, logger } = context;
+  const { db } = context.database;
+  return {
+    db,
+    config,
+    log: logger,
+    links: createLinks({ db, config }),
+    stats: createStats({ db, config, log: logger }),
+  };
 }
 
 const DAY_MS = 86_400_000;

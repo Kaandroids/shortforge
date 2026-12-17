@@ -6,7 +6,7 @@ import { prepareProcess } from './node-version.js';
 prepareProcess(process);
 
 const [
-  { createCliApp, createTasks },
+  { createCliApp, createImportDeps, createTasks },
   { installCrashHandlers, serve, t },
   { runCli },
   { hasUsers },
@@ -49,6 +49,7 @@ const code = await runCli(process.argv.slice(2), {
       stdout: process.stdout,
       stderr: process.stderr,
       signals: process,
+      createDeps: createImportDeps,
     }),
 });
 process.exit(code);

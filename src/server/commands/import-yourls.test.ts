@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { CommandContext } from '../operations/index.js';
 import type { runImportCommand } from '../importer/index.js';
 import { runImportYourls, type SignalProcess } from './import-yourls.js';
-import type { ImportIo } from '../importer/index.js';
+import type { ImportDeps, ImportIo } from '../importer/index.js';
 
 function signals() {
   const handlers = new Map<string, () => void>();
@@ -40,6 +40,12 @@ function setup() {
       stdout: { write: (text: string) => out.push(text) },
       stderr: { write: (text: string) => err.push(text) },
       signals: s.proc,
+      createDeps: (context: CommandContext) =>
+        ({
+          db: context.database.db,
+          config: context.config,
+          log: context.logger,
+        }) as unknown as ImportDeps,
     },
   };
 }
@@ -108,13 +114,6 @@ describe('runImportYourls', () => {
       return Promise.resolve(1 as const);
     };
     await runImportYourls([], { ...x.io, run });
-    expect(x.s.handlers.size).toBe(0);
-  });
-
-  it('with the placeholder importer, exits 2 and says so on stderr', async () => {
-    const x = setup();
-    expect(await runImportYourls([], x.io)).toBe(2);
-    expect(x.err.join('')).toContain('import-yourls');
     expect(x.s.handlers.size).toBe(0);
   });
 });
