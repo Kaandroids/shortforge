@@ -96,6 +96,11 @@ export function errorHandler(
 export interface NotFoundOptions {
   /** Serves the admin app shell, or a plain 404 for a missing admin file. */
   shellFallback?: ((request: FastifyRequest, reply: FastifyReply) => Promise<unknown>) | undefined;
+  /**
+   * Answers every `GET` and `HEAD` that is not under `/admin`, `/api/` or `/healthz`: the short
+   * links. There is no wildcard route, so the API's own 404 and 405 answers stay Problems.
+   */
+  publicPaths?: ((request: FastifyRequest, reply: FastifyReply) => Promise<unknown>) | undefined;
 }
 
 function isAdminPath(url: string): boolean {
@@ -112,6 +117,14 @@ export function createNotFoundHandler(
     if (isRead && isAdminPath(request.url) && options.shellFallback !== undefined) {
       await options.shellFallback(request, reply);
       return reply;
+    }
+    if (isRead && options.publicPaths !== undefined && !wantsProblem(request.url)) {
+      try {
+        await options.publicPaths(request, reply);
+        return reply;
+      } catch (err) {
+        return respondWithError(request, reply, err);
+      }
     }
     // The form follows the path: Problem Details under /api/, the generic page elsewhere.
     return respondWithError(request, reply, problem.notFound());

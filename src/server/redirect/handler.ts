@@ -1,0 +1,102 @@
+import type { FastifyReply, FastifyRequest } from 'fastify';
+import { problem } from '../../shared/problem.js';
+import { t } from '../../shared/strings.js';
+import type { Db, Logger } from '../operations/index.js';
+import { classify } from './classify.js';
+import { notFound } from './pages.js';
+import { createWindowedCount } from './windowed-count.js';
+
+export type FindByKeyword = (
+  db: Db,
+  keyword: string,
+) => Promise<{ id: number; url: string } | undefined>;
+
+/** A click waiting for the response to be sent; the writer takes it from there. */
+export interface PendingClick {
+  linkId: number;
+  keyword: string;
+  occurredAt: Date;
+}
+
+export interface HandlerDeps {
+  db: Db;
+  log: Pick<Logger, 'warn'>;
+  findByKeyword: FindByKeyword;
+  lookupTimeoutMs: number;
+  now: () => number;
+  /** Test seam: the window of the `redirect.lookupSlow` line. Default: one minute. */
+  slowWindowMs?: number;
+}
+
+class LookupTimeout extends Error {}
+
+export interface PublicHandler {
+  handle: (request: FastifyRequest, reply: FastifyReply) => Promise<FastifyReply>;
+  /** The clicks of requests whose response has not been sent yet. */
+  pending: WeakMap<FastifyRequest, PendingClick>;
+}
+
+/**
+ * Answers a `GET` or `HEAD` of a public path. A keyword of an existing link gets the redirect and,
+ * for `GET`, a pending click that the `onResponse` hook queues once the response is sent.
+ */
+export function createPublicHandler(deps: HandlerDeps): PublicHandler {
+  const pending = new WeakMap<FastifyRequest, PendingClick>();
+  const slow = createWindowedCount(
+    (count) => deps.log.warn({ count }, t('redirect.lookupSlow')),
+    deps.slowWindowMs,
+  );
+
+  /** The lookup, raced against the time limit; the query itself ends by the pool's own timeout. */
+  async function lookup(keyword: string): Promise<{ id: number; url: string } | undefined> {
+    let timer: NodeJS.Timeout | undefined;
+    const limit = new Promise<never>((_resolve, reject) => {
+      timer = setTimeout(() => reject(new LookupTimeout()), deps.lookupTimeoutMs);
+    });
+    const query = deps.findByKeyword(deps.db, keyword);
+    // A query that outlives the limit may fail later; nobody waits for it then.
+    query.catch(() => undefined);
+    try {
+      return await Promise.race([query, limit]);
+    } catch (err) {
+      if (err instanceof LookupTimeout) {
+        slow.add();
+        throw problem.unavailable();
+      }
+      throw err;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  return {
+    pending,
+    async handle(request, reply) {
+      const classified = classify(request.url);
+      const link = classified.kind === 'keyword' ? await lookup(classified.keyword) : undefined;
+      if (classified.kind !== 'keyword' || link === undefined) {
+        return reply
+          .code(404)
+          .header('Cache-Control', 'no-store')
+          .type('text/html; charset=utf-8')
+          .send(notFound());
+      }
+      // The stored URL passed the link rules, so the parser accepts it; this is its ASCII form.
+      const location = new URL(link.url).href;
+      if (request.method === 'GET') {
+        pending.set(request, {
+          linkId: link.id,
+          keyword: classified.keyword,
+          occurredAt: new Date(deps.now()),
+        });
+      }
+      return reply
+        .code(302)
+        .header('Location', location)
+        .header('Cache-Control', 'private, no-store')
+        .header('X-Robots-Tag', 'noindex')
+        .header('Content-Length', '0')
+        .send();
+    },
+  };
+}

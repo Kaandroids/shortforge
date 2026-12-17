@@ -131,6 +131,9 @@ export const catalogue = {
   'stats.countryDbMissing': 'country database not found: clicks are recorded without a country',
   'stats.countryDbInvalid':
     'country database could not be read: clicks are recorded without a country',
+  'redirect.clickFailed': 'click could not be recorded',
+  'redirect.clickDropped': 'clicks not recorded',
+  'redirect.lookupSlow': 'keyword lookups were slow or failed to answer in time',
   'setup.tokenInvalid': 'Setup token invalid',
   'setup.tokenInvalidDetail':
     'Use the token from the server log, or restart the container to get a new one.',

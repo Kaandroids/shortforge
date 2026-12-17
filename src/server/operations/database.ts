@@ -28,9 +28,19 @@ export class DatabaseTimeoutError extends Error {
 }
 
 const poolSize = 10;
+/**
+ * Every connection ends a statement after this long (ADR 0028), so a query that hangs gives its
+ * connection back. The migration runner lifts it inside its own transaction.
+ */
+const statementTimeoutMs = 5000;
 
 export function createDatabase(url: string): Database {
-  const pool = new pg.Pool({ connectionString: url, max: poolSize, connectionTimeoutMillis: 2000 });
+  const pool = new pg.Pool({
+    connectionString: url,
+    max: poolSize,
+    connectionTimeoutMillis: 2000,
+    statement_timeout: statementTimeoutMs,
+  });
   // An idle client error must not crash the process; it is logged through the `err` serializer,
   // which keeps its class, code and stack and never its message.
   pool.on('error', (err: Error) => {
