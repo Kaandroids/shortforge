@@ -31,3 +31,4 @@
 | [0025](0025-migration-runner.md) | Migrations run through a small runner of our own over drizzle-kit's files | accepted | operations |
 | [0026](0026-login-limits-and-hashing-gate.md) | Sign-in is limited per address, per IPv6 /48 and per canonical username, and password hashing runs at most two at a time | accepted | accounts, api, operations |
 | [0027](0027-title-fetch-address-policy-and-pinning.md) | Title fetches allow only public addresses on ports 80 and 443 by a default-deny policy, connect to the address they checked, and use no proxy | accepted | links |
+| [0028](0028-bounded-click-writer-and-lookup-time-limit.md) | Clicks are written by a bounded background writer that drains on shutdown, and the redirect lookup has a time limit | accepted | redirect, stats, operations |
