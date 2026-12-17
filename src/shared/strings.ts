@@ -134,6 +134,13 @@ export const catalogue = {
   'links.list.dateOp': 'Choose before, after or between',
   'links.list.dateOrder': 'The end date is before the start date',
   'links.list.choice': 'Use one of: {values}',
+  'stats.dateInvalid': 'Use a date as YYYY-MM-DD',
+  'stats.granularityInvalid': 'Choose day, week or month',
+  'stats.toInFuture': 'The end date cannot be after today',
+  'stats.toBeforeFrom': 'The end date is before the start date',
+  'stats.tooManyPoints':
+    'Choose a later start date or a coarser granularity: at most 366 days, 156 weeks or 120 months',
+  'stats.readTimeout': 'A statistics read took too long and was stopped',
   'stats.clickFieldsInvalid': 'click fields invalid: {fields}',
   'stats.countryDbMissing': 'country database not found: clicks are recorded without a country',
   'stats.countryDbInvalid':

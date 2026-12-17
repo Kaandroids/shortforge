@@ -174,6 +174,24 @@ export function getDb(): Db {
 }
 
 /**
+ * True when the error, or one of its causes, is a PostgreSQL query that ran over its time (the
+ * statement timeout, 57014). Drizzle wraps the driver error,
+ * so the cause chain is walked.
+ */
+export function isStatementTimeout(err: unknown): boolean {
+  const seen = new Set<unknown>();
+  let current: unknown = err;
+  for (let depth = 0; depth < maxCauseDepth; depth++) {
+    if (typeof current !== 'object' || current === null || seen.has(current)) return false;
+    seen.add(current);
+    const code = (current as { code?: unknown }).code;
+    if (code === '57014') return true;
+    current = current instanceof Error ? current.cause : undefined;
+  }
+  return false;
+}
+
+/**
  * True when the error, or one of its causes, is a PostgreSQL unique violation (23505) of the
  * named constraint. Drizzle wraps the driver error, so the cause chain is walked.
  */

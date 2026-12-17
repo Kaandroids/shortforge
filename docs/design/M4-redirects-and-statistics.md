@@ -519,7 +519,7 @@ Every answer also carries the root headers of M1 (`X-Request-Id`, the CSP, `nosn
 | Lookup fails with the database unreachable, or takes over 3 s | the 503 page | 2, 7 |
 | Any other method on a public path (`POST /abc`) | the 404 page | 7 |
 
-- **Lookup cap (amendment after review).** At most 6 keyword lookups run at once (`maxConcurrentLookups`, default 6). A lookup counts until its query ends, not until the visitor's 3 s limit, so a query that outlived its limit still counts. At the cap the visitor gets the 503 page at once, without waiting for a pool connection, and the refusal is counted with the slow lookups in the once-a-minute `redirect.lookupSlow` line. Pool budget: lookups at most 6, click writes at most 4, so the statistics reads (at most 2) cannot be starved by redirects and a flood of lookups cannot take every connection.
+- **Lookup cap (amendment after review).** At most 4 keyword lookups run at once (`maxConcurrentLookups`, default 4). A lookup counts until its query ends, not until the visitor's 3 s limit, so a query that outlived its limit still counts. At the cap the visitor gets the 503 page at once, without waiting for a pool connection, and the refusal is counted with the slow lookups in the once-a-minute `redirect.lookupSlow` line. Pool budget: lookups at most 4, click writes at most 4, statistics reads at most 2: together the 10 connections of the pool, so no group can starve another and a flood of lookups cannot take every connection.
 - **The lookup.** `findByKeyword(db, keyword)` raced against a timer of `lookupTimeoutMs` (3,000 ms), which covers the wait for a pool client (at most 2 s since M1) and the query ([ADR 0028](../adr/0028-bounded-click-writer-and-lookup-time-limit.md)). The timer answers by throwing `problem.unavailable()`; `redirect.lookupSlow` is logged at `warn` at most once per minute with the number of slow lookups in that minute. The query itself goes on, and the pool's server-side `statement_timeout` of 5 s (below) ends it, so its connection always comes back.
 - **Statement timeout** (`operations/database.ts`, issue 2). `createDatabase` passes `statement_timeout: 5000` to `pg.Pool`, so every connection of the application has it. `runMigrations` issues `SET LOCAL statement_timeout = 0` in its transaction, next to its existing `lock_timeout`, because a migration may legitimately run longer. The statistics transactions keep their own `SET LOCAL statement_timeout = '5s'`; retention batches of 10,000 rows take well under a second. The importer of M5 sets its own `SET LOCAL` where a batch needs longer. An error of the lookup propagates to the root error handler, which answers 503 for `isDatabaseUnavailable` errors and 500 otherwise.
 - **`Location`.** `new URL(link.url).href`: punycode host, percent-encoded path, the fragment kept. Every stored URL passed the M3 rules, so the parser accepts it; a throw would be a 500. The scheme is the stored one, whatever the scheme of the request (a request over plain `http` with an `https` `PUBLIC_URL` is still redirected to the stored URL). The query string of the request is not carried over.
@@ -556,7 +556,7 @@ All in the `stats` feature, under `/api/v1`, JSON only, every answer with `Cache
 
 Order of checks on the public route: the public rate limit (429); the query schema, a `z.strictObject` of three optional strings, so an unknown parameter is a 400 (as on every route); `PUBLIC_STATS` false (404); the keyword rule (404); the date and granularity rules of `parseStatsQuery` (400); the cache; the gate (503, below); the lookup (404). No route writes, fetches a title or makes an outbound request.
 
-**Read gate and public cache** (`figures.ts`, issues 8 and 9; [ADR 0028](../adr/0028-bounded-click-writer-and-lookup-time-limit.md)). `createStats` makes one gate of 2 concurrent read transactions, shared by `getLinkStats`, `getOverallStats` and `getPublicLinkStats`. A call that cannot start within 1,000 ms throws `new ProblemError('unavailable', { retryAfter: 5, headers: { 'Retry-After': '5' } })`. With at most 4 click writes and 2 statistics reads, at least 4 of the 10 pool connections stay free for lookups. Public answers are cached in memory for 60 seconds, at most 500 entries (least recently used out), keyed by keyword and the canonical query (`from`, `to`, `granularity` after defaults); a hit runs no query and passes no gate. Admin answers are never cached. A delete or rename can leave a public answer visible for up to 60 seconds; the `+` shell route itself looks the link up every time.
+**Read gate and public cache** (`figures.ts`, issues 8 and 9; [ADR 0028](../adr/0028-bounded-click-writer-and-lookup-time-limit.md)). `createStats` makes one gate of 2 concurrent read transactions, shared by `getLinkStats`, `getOverallStats` and `getPublicLinkStats`. A call that cannot start within 1,000 ms throws `new ProblemError('unavailable', { retryAfter: 5, headers: { 'Retry-After': '5' } })`. With at most 4 click writes, 4 lookups and 2 statistics reads, the 10 pool connections are never exceeded by these three groups. Public answers are cached in memory for 60 seconds, at most 500 entries (least recently used out), keyed by keyword and the canonical query (`from`, `to`, `granularity` after defaults); a hit runs no query and passes no gate. Admin answers are never cached. A delete or rename can leave a public answer visible for up to 60 seconds; the `+` shell route itself looks the link up every time.
 
 **Query** (`statsQuerySchema`, a `z.strictObject` of three optional strings, checked by `parseStatsQuery(raw, { today, timeZone })`, which throws `problem.validation` with `query.` fields and is unit-tested):
 
@@ -633,7 +633,7 @@ The top 20 and the rest are separate members instead of an `Other` pseudo-entry,
 | `countries`, `referrers` | `click_events` from `breakdownFrom` to `to` | Top 20 by count, then by key in byte order; `other` and `unknown`/`direct` as above. Names from `countryName(code)` (`Intl.DisplayNames` in English; the code itself when it has no name) |
 | `breakdownFrom` | | `date` is the later of `from` and the first whole day still inside the retention period (`dayOf(now − retentionDays days) + 1 day`); with retention 0 it is `from`. When it falls after `to`, the breakdowns are empty and no event query runs |
 
-**SQL** (`figures.ts`). Every read of one answer runs in one `REPEATABLE READ READ ONLY` transaction that starts with `SET LOCAL statement_timeout = '5s'`, so the figures agree and nothing runs long (as M3's list). Day bounds are instants from `dayStart` passed as `timestamptz` parameters; PostgreSQL does no time-zone arithmetic (decision 11). For one link (`$L`); the overall forms drop `link_id = $L` and sum over `day`:
+**SQL** (`figures.ts`). Every read of one answer runs in one `REPEATABLE READ READ ONLY` transaction that starts with `SET LOCAL statement_timeout = '5s'`; no statement of it starts after 10 s from the start of the read (checked in TypeScript before each statement), so a read of about seven statements holds its gate place for about 10 s at most (`StatsDeps.readLimitMs` is the test seam), so the figures agree and nothing runs long (as M3's list). Day bounds are instants from `dayStart` passed as `timestamptz` parameters; PostgreSQL does no time-zone arithmetic (decision 11). For one link (`$L`); the overall forms drop `link_id = $L` and sum over `day`:
 
 ```sql
 -- series (rows of the range; buildSeries buckets them)
@@ -685,6 +685,7 @@ The request log line is M1's: method, route pattern (`null` for every public pat
 | `retention.done`, `retention.off` | `info`, `debug` | `deleted`, `retentionDays`, `durationMs` | `runRetention` (issue 4) |
 | `scheduler.taskDone`, `scheduler.taskOverlap`, `scheduler.taskFailed` | `info`, `warn`, `error` | `task`, `durationMs` or `err` | scheduler (issue 5) |
 | `sessions.purged` | `info` | `deleted` | the `session-purge` task (issue 5) |
+| `stats.readTimeout` ("A statistics read took too long and was stopped") | `warn` | `requestId`, `sqlstate` (`57014`) | the figure reads, when a statement or the whole read runs over its time; the request answers 503 with `Retry-After: 5` (issue 8) |
 
 No line holds a path, a query string, a client address, a user agent, a referrer, a long URL or a title ([ADR 0013](../adr/0013-logging-and-health.md)). The keyword is allowed, as the redirect decision asks for it. There are no new audit events: a click is not a user action.
 
@@ -848,7 +849,7 @@ CREATE INDEX "click_daily_day_idx" ON "click_daily" USING btree ("day");
 | Unknown link id on `GET /links/:id/stats` | 404 "This link does not exist." |
 | Public endpoint: `PUBLIC_STATS=false`, invalid or unknown keyword | 404 "This link does not exist." |
 | The 121st public call in a minute from one address | 429 with `Retry-After` |
-| A statistics query over 5 s | 503 `unavailable` |
+| A statistics query over 5 s, or a whole read over 10 s | 503 `unavailable` with `Retry-After: 5` |
 | Country file missing or invalid | warning or error at startup; clicks recorded without a country |
 | Retention task fails | `scheduler.taskFailed`; retried 24 hours later |
 
@@ -973,6 +974,12 @@ At most two issues run at once ([ADR 0023](../adr/0023-delivery-workflow.md)). T
 - In (4, 6), `stats/` against `redirect/` and `links/admin-static.ts`.
 - In (5, 7), both touch `operations/index.ts` (one export line each) and the catalogue. Issue 7 merges after issue 6, because both edit `redirect/feature.ts`.
 - In (8, 10), issue 8 adds one `register` line to `stats/feature.ts`, issue 10 edits `redirect/classify.ts`, `main.tsx` and `security-headers.ts`; issue 9 follows 8 and may overlap the end of 10.
+
+**Small departures recorded in issue 8.**
+- `parseStatsQuery(raw, { today })` takes no `timeZone`: the caller computes today with `dayOf` once per request and passes the same `now` and request id to `getLinkStats` and `getOverallStats` (a third argument `{ now, requestId }`), so the query and the figures agree on today.
+- `StatsDeps.inReadTransaction` and `readLimitMs` are test seams that runs inside every statistics read after its settings are made, as `ListDeps.inTransaction` does for the link list.
+- The best day is the first row of the SQL (`ORDER BY n DESC, day ASC LIMIT 1`), so `series.ts` holds no `bestDay` function; series, 7d/30d and best day use one SQL form for one link and for all links.
+- `isStatementTimeout` (SQLSTATE 57014) lives in operations and serves links and stats.
 
 ## Decisions
 

@@ -70,7 +70,7 @@ export function createRedirect(deps: RedirectDeps): Redirect {
     log: deps.log,
     findByKeyword: deps.findByKeyword ?? findByKeyword,
     lookupTimeoutMs: deps.lookupTimeoutMs ?? 3000,
-    maxConcurrentLookups: deps.maxConcurrentLookups ?? 6,
+    maxConcurrentLookups: deps.maxConcurrentLookups ?? 4,
     now,
   });
 
