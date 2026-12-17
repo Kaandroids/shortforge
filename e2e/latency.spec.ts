@@ -18,7 +18,7 @@ interface RequestLine {
   route?: string | null;
   status?: number;
   durationMs?: number;
-  time?: number;
+  time?: string;
 }
 
 function requestLines(since: number): RequestLine[] {
@@ -81,9 +81,9 @@ test('redirects at 50 a second: client p95 under 50 ms, server p95 under 25 ms, 
       line.method === 'GET' &&
       line.status === 302 &&
       line.route === null &&
-      typeof line.time === 'number' &&
-      line.time >= start &&
-      line.time <= end + 2000,
+      typeof line.time === 'string' &&
+      Date.parse(line.time) >= start &&
+      Date.parse(line.time) <= end + 2000,
   );
   expect(served.length).toBe(result.sent);
   const durations = served.map((line) => line.durationMs ?? Infinity).sort((a, b) => a - b);
