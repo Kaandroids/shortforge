@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { addDays } from '../../shared/days.js';
 import type { PublicLinkStats } from '../../shared/stats.js';
-import { json, mockApi, problem, renderWithProviders } from '../test/render.js';
+import { json, mockApi, problem, renderWithProviders, site } from '../test/render.js';
 import { PublicStatsPage } from './PublicStatsPage.js';
 
 // The chart code is a lazy chunk: load it once, before the tests, so that none of them pays for it.
@@ -71,7 +71,18 @@ function Probe() {
 }
 
 function open(route: string, routes: Record<string, ReturnType<typeof ok> | (() => Response)>) {
-  const calls = mockApi(routes);
+  const all = mockApi({ 'GET /site': json(200, site), ...routes });
+  // The statistics calls only: the site name is read too.
+  const calls = {
+    get length() {
+      return all.filter((c) => c.path.startsWith('/public/stats')).length;
+    },
+    map: <T,>(f: (c: (typeof all)[number]) => T) =>
+      all.filter((c) => c.path.startsWith('/public/stats')).map(f),
+    every: (f: (c: (typeof all)[number]) => boolean) =>
+      all.filter((c) => c.path.startsWith('/public/stats')).every(f),
+    some: (f: (c: (typeof all)[number]) => boolean) => all.some(f),
+  };
   const view = renderWithProviders(
     <>
       <PublicStatsPage keyword="abc" />
@@ -107,7 +118,9 @@ describe('PublicStatsPage', () => {
     await waitFor(() => {
       expect(getByTestId('location').textContent).toContain('?range=24h');
     });
-    expect(document.title).toBe('sho.rt/abc · Public statistics page');
+    await waitFor(() => {
+      expect(document.title).toBe('Statistics of sho.rt/abc · My links');
+    });
   });
 
   it('opens on 7 days when only that has clicks, with one more call', async () => {
@@ -204,7 +217,9 @@ describe('PublicStatsPage', () => {
     expect(
       await screen.findByRole('tab', { name: 'Traffic location', selected: true }),
     ).toBeDefined();
-    expect(document.getElementById('stat_tab_locations')?.getAttribute('role')).toBe('tabpanel');
+    expect(
+      document.getElementById('stat_tab_locations')?.closest('[role="tabpanel"]'),
+    ).not.toBeNull();
     view.unmount();
 
     const second = open('/abc+?range=30d#nope', { [base]: ok(answer()) });
@@ -403,5 +418,45 @@ describe('PublicStatsPage', () => {
     open('/abc+', { [base]: ok(answer()) });
     expect(screen.getByRole('status').getAttribute('aria-busy')).toBe('true');
     await screen.findByRole('heading', { level: 1 });
+  });
+
+  it('shows the failure and Try again on the Locations tab too, not a loader', async () => {
+    let calls = 0;
+    open('/abc+?range=7d#stat_tab_locations', {
+      [base]: ok(answer()),
+      [`${base}?from=2026-12-08&granularity=day`]: () => {
+        calls += 1;
+        return calls === 1 ? problem(500, 'server-error', 'Server error') : ok(answer());
+      },
+    });
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain('The statistics could not be loaded. Try again later.');
+    expect(screen.queryByRole('status')).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('table')).toBeDefined();
+  });
+
+  it('shows the 429 text on the Locations tab', async () => {
+    open('/abc+?range=7d#stat_tab_locations', {
+      [base]: ok(answer()),
+      [`${base}?from=2026-12-08&granularity=day`]: problem(429, 'rate-limited', 'Too many'),
+    });
+    expect((await screen.findByRole('alert')).textContent).toContain(
+      'Too many requests from your address. Try again in a minute.',
+    );
+  });
+
+  it('drops a granularity the preset does not allow from the address', async () => {
+    const old = answer();
+    old.link.createdAt = '2020-01-01T10:00:00.000Z';
+    const view = open('/abc+?range=all&granularity=day', {
+      [base]: ok(old),
+      [`${base}?from=2020-01-01&granularity=month`]: ok(
+        answer({ range: { from: '2020-01-01', to: TODAY, granularity: 'month' } }),
+      ),
+    });
+    await waitFor(() => {
+      expect(view.getByTestId('location').textContent).toBe('/abc+?range=all');
+    });
   });
 });

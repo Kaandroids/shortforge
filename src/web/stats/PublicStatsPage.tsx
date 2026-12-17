@@ -26,7 +26,7 @@ import { formatCount } from '../../shared/format.js';
 import type { Granularity, PublicLinkStats } from '../../shared/stats.js';
 import { t } from '../../shared/strings.js';
 import { asApiError } from '../api/client.js';
-import { usePublicStats } from '../api/queries.js';
+import { usePublicStats, useSiteName } from '../api/queries.js';
 import { asciiHostOf, displayShortUrl } from '../links/display.js';
 import { OutboundLink } from '../links/OutboundLink.js';
 import { ShareBox } from '../links/ShareBox.js';
@@ -567,29 +567,45 @@ export function PublicStatsPage({ keyword }: { keyword: string }) {
   // The address always names the range and the tab: a choice made by the page is written into it.
   useEffect(() => {
     const rangeMissing = params.range === undefined && chosen !== undefined;
-    if (rangeMissing || !known) {
+    // A granularity the preset does not allow is dropped from the address.
+    const granularityRefused =
+      resolved !== undefined &&
+      params.granularity !== undefined &&
+      resolved.granularity !== params.granularity;
+    if (rangeMissing || granularityRefused || !known) {
       void navigate(
         {
-          search: rangeMissing
-            ? formatStatsSearch({ range: chosen, granularity: undefined })
-            : location.search,
+          search:
+            rangeMissing || granularityRefused
+              ? formatStatsSearch({ range: chosen, granularity: undefined })
+              : location.search,
           hash: known ? location.hash : fragmentOfTab(TABS[0]),
         },
         { replace: true },
       );
     }
-  }, [params.range, chosen, known, location.search, location.hash, navigate]);
+  }, [
+    params.range,
+    params.granularity,
+    resolved,
+    chosen,
+    known,
+    location.search,
+    location.hash,
+    navigate,
+  ]);
 
+  const siteName = useSiteName();
   const shown = data ?? base;
   useEffect(() => {
     document.title =
       shown === undefined
         ? t('web.stats.publicPage')
-        : t('web.documentTitle', {
-            screen: displayShortUrl(shown.link.shortUrl),
-            site: t('web.stats.publicPage'),
+        : t('web.stats.documentTitle', {
+            shortUrl: displayShortUrl(shown.link.shortUrl),
+            site: siteName,
           });
-  }, [shown]);
+  }, [shown, siteName]);
 
   let content;
   if (baseline.isError && base === undefined) {
@@ -613,6 +629,23 @@ export function PublicStatsPage({ keyword }: { keyword: string }) {
   } else {
     const failed =
       figures.isError && resolved !== undefined ? asApiError(figures.error) : undefined;
+    const failure =
+      failed === undefined ? undefined : (
+        <Failure
+          error={failed}
+          onRetry={() => {
+            void figures.refetch();
+          }}
+        />
+      );
+    const loading = (
+      <div role="status" aria-busy="true">
+        <VisuallyHidden>{t('web.loading')}</VisuallyHidden>
+        <Group justify="center" py="xl">
+          <Loader size="sm" />
+        </Group>
+      </div>
+    );
     content = (
       <>
         <Header data={base} today={today} />
@@ -630,66 +663,55 @@ export function PublicStatsPage({ keyword }: { keyword: string }) {
         >
           <Tabs.List aria-label={t('web.stats.tabsLabel')} mb="md">
             {TABS.map((id) => (
-              <Tabs.Tab key={id} value={id} aria-controls={panelIdOfTab(id)}>
+              <Tabs.Tab key={id} value={id}>
                 {TAB_LABELS[id]()}
               </Tabs.Tab>
             ))}
           </Tabs.List>
-          <Tabs.Panel value="traffic" id={panelIdOfTab('traffic')}>
-            {failed !== undefined ? (
-              <Failure
-                error={failed}
-                onRetry={() => {
-                  void figures.refetch();
-                }}
-              />
-            ) : data === undefined || resolved === undefined ? (
-              <div role="status" aria-busy="true">
-                <VisuallyHidden>{t('web.loading')}</VisuallyHidden>
-                <Group justify="center" py="xl">
-                  <Loader size="sm" />
-                </Group>
-              </div>
-            ) : (
-              <TrafficPanel
-                data={data}
-                today={today}
-                createdDay={createdDay}
-                preset={resolved.preset}
-                granularity={resolved.granularity}
-                busy={figures.isPlaceholderData}
-                onRange={(preset) => {
-                  void navigate(
-                    {
-                      search: formatStatsSearch({ range: preset, granularity: undefined }),
-                      hash: location.hash,
-                    },
-                    { replace: true },
-                  );
-                }}
-                onGranularity={(granularity) => {
-                  void navigate(
-                    {
-                      search: formatStatsSearch({ range: resolved.preset, granularity }),
-                      hash: location.hash,
-                    },
-                    { replace: true },
-                  );
-                }}
-              />
-            )}
+          <Tabs.Panel value="traffic">
+            <div id={panelIdOfTab('traffic')}>
+              {failure ??
+                (data === undefined || resolved === undefined ? (
+                  loading
+                ) : (
+                  <TrafficPanel
+                    data={data}
+                    today={today}
+                    createdDay={createdDay}
+                    preset={resolved.preset}
+                    granularity={resolved.granularity}
+                    busy={figures.isPlaceholderData}
+                    onRange={(preset) => {
+                      void navigate(
+                        {
+                          search: formatStatsSearch({ range: preset, granularity: undefined }),
+                          hash: location.hash,
+                        },
+                        { replace: true },
+                      );
+                    }}
+                    onGranularity={(granularity) => {
+                      void navigate(
+                        {
+                          search: formatStatsSearch({ range: resolved.preset, granularity }),
+                          hash: location.hash,
+                        },
+                        { replace: true },
+                      );
+                    }}
+                  />
+                ))}
+            </div>
           </Tabs.Panel>
-          <Tabs.Panel value="locations" id={panelIdOfTab('locations')}>
-            {data === undefined ? (
-              <Group justify="center" py="xl">
-                <Loader size="sm" aria-label={t('web.loading')} />
-              </Group>
-            ) : (
-              <LocationsPanel data={data} />
-            )}
+          <Tabs.Panel value="locations">
+            <div id={panelIdOfTab('locations')}>
+              {failure ?? (data === undefined ? loading : <LocationsPanel data={data} />)}
+            </div>
           </Tabs.Panel>
-          <Tabs.Panel value="share" id={panelIdOfTab('share')}>
-            <SharePanel data={base} />
+          <Tabs.Panel value="share">
+            <div id={panelIdOfTab('share')}>
+              <SharePanel data={base} />
+            </div>
           </Tabs.Panel>
         </Tabs>
       </>

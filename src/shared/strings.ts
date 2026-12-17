@@ -471,6 +471,7 @@ export const catalogue = {
   'web.setup.retry': 'Too many attempts. Try again in {minutes} minutes.',
   'web.setup.retry1': 'Too many attempts. Try again in 1 minute.',
   'web.stats.publicPage': 'Public statistics page',
+  'web.stats.documentTitle': 'Statistics of {shortUrl} · {site}',
   'web.stats.tabsLabel': 'Statistics sections',
   'web.stats.tabTraffic': 'Traffic statistics',
   'web.stats.tabLocations': 'Traffic location',

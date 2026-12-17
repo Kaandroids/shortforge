@@ -341,7 +341,13 @@ test('unknown keywords and the paths the route does not own show the 404 page', 
 }) => {
   const { context, page } = await publicPage(browser);
   try {
-    for (const path of [`/${id}-missing+`, `/${main.keyword}+all`, '/admin+', '/setup+']) {
+    for (const path of [
+      `/${id}-missing+`,
+      `/${main.keyword}+all`,
+      '/admin+',
+      '/setup+',
+      '/page+',
+    ]) {
       const response = await page.goto(path);
       expect(response?.status(), path).toBe(404);
       await expect(page.getByRole('heading', { level: 1, name: 'Link not found' })).toBeVisible();
