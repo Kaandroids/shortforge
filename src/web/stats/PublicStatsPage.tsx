@@ -18,10 +18,9 @@ import {
   VisuallyHidden,
   Anchor,
 } from '@mantine/core';
-import { lazy, Suspense, useEffect } from 'react';
+import { Suspense, useEffect } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import { dayOf } from '../../shared/days.js';
-import { countryName, flagEmoji } from '../../shared/countries.js';
 import { formatCount } from '../../shared/format.js';
 import type { Granularity, PublicLinkStats } from '../../shared/stats.js';
 import { t } from '../../shared/strings.js';
@@ -30,7 +29,11 @@ import { usePublicStats, useSiteName } from '../api/queries.js';
 import { asciiHostOf, displayShortUrl } from '../links/display.js';
 import { OutboundLink } from '../links/OutboundLink.js';
 import { ShareBox } from '../links/ShareBox.js';
-import { bucketLabel, dayLabel, formatAverage, hourLabel, wholeDaysBetween } from './format.js';
+import { ClicksChart } from './charts/lazy.js';
+import { trafficView } from './figures.js';
+import { dayLabel, formatAverage, hourLabel, wholeDaysBetween } from './format.js';
+import { LocationsPanel } from './LocationsTab.js';
+import { ChartFallback, Kpi, SummaryRow } from './parts.js';
 import {
   allowedGranularities,
   autoPreset,
@@ -46,10 +49,6 @@ import {
   parseStatsSearch,
   tabOfFragment,
 } from './statsState.js';
-
-// The chart code is one chunk, loaded when the first chart is drawn.
-const ClicksChart = lazy(() => import('./charts/ClicksChart.js'));
-const BreakdownChart = lazy(() => import('./charts/BreakdownChart.js'));
 
 const TABS = ['traffic', 'locations', 'share'] as const;
 type TabId = (typeof TABS)[number];
@@ -75,37 +74,6 @@ const GRANULARITY_LABELS: Record<Granularity, () => string> = {
 
 const PRESET_ORDER: Preset[] = ['24h', '7d', '30d', '12m', 'all'];
 const GRANULARITY_ORDER: Granularity[] = ['day', 'week', 'month'];
-
-function ChartFallback() {
-  return <Skeleton height={220} mb="sm" />;
-}
-
-function Kpi({ value, label }: { value: string; label: string }) {
-  return (
-    <Paper withBorder p="sm" style={{ flex: '1 1 160px' }}>
-      <Text fz={24} fw={700} lh={1.2}>
-        {value}
-      </Text>
-      <Text size="sm" c="dimmed">
-        {label}
-      </Text>
-    </Paper>
-  );
-}
-
-function SummaryRow({ label, value }: { label: string; value: string }) {
-  return (
-    <Group
-      component="li"
-      justify="space-between"
-      py={6}
-      style={{ borderBottom: '1px solid var(--mantine-color-default-border)' }}
-    >
-      <span>{label}</span>
-      <span>{value}</span>
-    </Group>
-  );
-}
 
 /** The Traffic tab: key figures, range controls, the chart and the summary. */
 function TrafficPanel({
@@ -134,34 +102,9 @@ function TrafficPanel({
   const allowed = base === undefined ? [] : allowedGranularities(base.from, today);
 
   const hours = preset === '24h';
-  const points = hours
-    ? data.last24Hours.map((hour) => ({
-        label: hourLabel(hour.hour, data.timezone),
-        count: hour.count,
-      }))
-    : data.series.map((point) => ({
-        label: bucketLabel(point.date, data.range.granularity),
-        count: point.count,
-      }));
+  const { points, name: chartName, columnLabel } = trafficView(data, hours);
   const first = data.last24Hours[0];
   const last = data.last24Hours[data.last24Hours.length - 1];
-  const chartName = hours
-    ? t('web.stats.chartHour')
-    : t(
-        data.range.granularity === 'month'
-          ? 'web.stats.chartMonth'
-          : data.range.granularity === 'week'
-            ? 'web.stats.chartWeek'
-            : 'web.stats.chartDay',
-        { from: dayLabel(data.range.from), to: dayLabel(data.range.to) },
-      );
-  const columnLabel = hours
-    ? t('web.stats.colHour')
-    : data.range.granularity === 'month'
-      ? t('web.stats.colMonth')
-      : data.range.granularity === 'week'
-        ? t('web.stats.colWeek')
-        : t('web.stats.colDay');
 
   return (
     <Stack gap="md">
@@ -286,86 +229,6 @@ function TrafficPanel({
           />
         </Box>
       </section>
-    </Stack>
-  );
-}
-
-/** The Locations tab: the donut of the top 20 and the rest, and the full list. */
-function LocationsPanel({ data }: { data: PublicLinkStats }) {
-  const { countries, breakdownFrom } = data;
-  if (countries.items.length === 0 && countries.other === 0 && countries.unknown === 0) {
-    return <Text c="dimmed">{t('web.stats.noCountries')}</Text>;
-  }
-  const from = dayLabel(breakdownFrom.date);
-  const to = dayLabel(data.range.to);
-  const rows = [
-    ...countries.items.map((item) => ({
-      key: item.code,
-      cells: [
-        <span key="flag" aria-hidden="true">
-          {flagEmoji(item.code)}
-        </span>,
-        item.code,
-        countryName(item.code),
-        formatCount(item.count),
-      ],
-    })),
-    ...(countries.other > 0
-      ? [
-          {
-            key: 'other',
-            cells: ['', '', t('web.stats.other'), formatCount(countries.other)],
-          },
-        ]
-      : []),
-    ...(countries.unknown > 0
-      ? [
-          {
-            key: 'unknown',
-            cells: [
-              '',
-              '',
-              <span key="unknown">
-                {t('web.stats.unknown')}{' '}
-                <Text component="span" size="xs" c="dimmed">
-                  {t('web.stats.unknownNote')}
-                </Text>
-              </span>,
-              formatCount(countries.unknown),
-            ],
-          },
-        ]
-      : []),
-  ];
-  return (
-    <Stack gap="sm">
-      <Text size="sm" c="dimmed">
-        {breakdownFrom.retentionDays === 0
-          ? t('web.stats.breakdownFromForever', { from, to })
-          : t('web.stats.breakdownFrom', {
-              from,
-              to,
-              days: formatCount(breakdownFrom.retentionDays),
-            })}
-      </Text>
-      <Suspense fallback={<ChartFallback />}>
-        <BreakdownChart
-          slices={countries.items.map((item) => ({
-            name: countryName(item.code),
-            count: item.count,
-          }))}
-          other={countries.other}
-          otherLabel={t('web.stats.other')}
-          name={t('web.stats.chartCountries', { from, to })}
-          columns={[
-            { label: t('web.stats.colFlag'), hidden: true },
-            { label: t('web.stats.colCode') },
-            { label: t('web.stats.colCountry') },
-            { label: t('web.stats.colClicks'), numeric: true },
-          ]}
-          rows={rows}
-        />
-      </Suspense>
     </Stack>
   );
 }
