@@ -1,6 +1,6 @@
 import { fileURLToPath } from 'node:url';
 import type { FastifyInstance } from 'fastify';
-import { createAccounts, createUser, hasUsers } from './accounts/index.js';
+import { createAccounts, createUser, hasUsers, purgeExpiredSessions } from './accounts/index.js';
 import { buildApp } from './app.js';
 import { createLinks } from './links/index.js';
 import {
@@ -8,10 +8,12 @@ import {
   siteFeature,
   type Config,
   type Database,
+  t,
   type Logger,
+  type ScheduledTask,
 } from './operations/index.js';
 import { createRedirect } from './redirect/index.js';
-import { createStats } from './stats/index.js';
+import { createStats, runRetention } from './stats/index.js';
 
 /** The production composition: the accounts and links features and the site routes in the app. */
 export async function createCliApp(deps: {
@@ -44,4 +46,38 @@ export async function createCliApp(deps: {
     redirect,
     webRoot: fileURLToPath(new URL('../web', import.meta.url)),
   });
+}
+
+const DAY_MS = 86_400_000;
+
+/** The periodic tasks of `serve`: click retention after 60 seconds, the session purge after 120. */
+export function createTasks(deps: {
+  config: Config;
+  database: Database;
+  logger: Logger;
+}): ScheduledTask[] {
+  const { config, database, logger } = deps;
+  return [
+    {
+      name: 'click-retention',
+      everyMs: DAY_MS,
+      firstDelayMs: 60_000,
+      run: (signal) =>
+        runRetention(database.db, {
+          retentionDays: config.clickRetentionDays,
+          signal,
+          log: logger,
+        }),
+    },
+    {
+      name: 'session-purge',
+      everyMs: DAY_MS,
+      firstDelayMs: 120_000,
+      // Ignores the abort signal: each batch of the purge is one atomic statement.
+      run: async () => {
+        const deleted = await purgeExpiredSessions(database.db);
+        logger.info({ deleted }, t('sessions.purged'));
+      },
+    },
+  ];
 }

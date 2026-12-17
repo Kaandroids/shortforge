@@ -5,7 +5,7 @@ import { prepareProcess } from './node-version.js';
 
 prepareProcess(process);
 
-const [{ createCliApp }, { serve, t }, { runCli }, { hasUsers }] = await Promise.all([
+const [{ createCliApp, createTasks }, { serve, t }, { runCli }, { hasUsers }] = await Promise.all([
   import('./compose.js'),
   import('./operations/index.js'),
   import('./run-cli.js'),
@@ -19,6 +19,7 @@ const code = await runCli(process.argv.slice(2), {
     serve({
       hasUsers,
       createApp: createCliApp,
+      tasks: createTasks,
     }),
 });
 process.exit(code);

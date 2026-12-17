@@ -34,6 +34,13 @@ export { getSiteName } from './site.js';
 export { siteFeature, type CreateUser, type SiteFeatureDeps } from './routes.js';
 export { createSetupGate, prepareSetupToken, tokenMatches, type SetupGate } from './setup.js';
 export { registerSetupRedirect, type SetupRedirectOptions } from './http/setup-redirect.js';
+export {
+  createScheduler,
+  type ScheduledTask,
+  type Scheduler,
+  type SchedulerDeps,
+  type TaskRun,
+} from './scheduler.js';
 export { serve, type ServeOptions } from './startup.js';
 export { t } from '../../shared/strings.js';
 export { readVersion } from './version.js';
