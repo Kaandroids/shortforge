@@ -104,7 +104,18 @@ describe.skipIf(skipWithoutDatabase)('the authentication matrix', () => {
       createUser: () => Promise.reject(new Error('not used')),
     });
     const linksFeature = createLinks({ db, config, fetchTitle: () => Promise.resolve(null) });
-    app = await buildMatrixApp(config, [matrixFeature, site, linksFeature.feature]);
+    const statsFeature = createStats({
+      db,
+      config,
+      log: captureLogger().logger,
+      countries: { country: () => null },
+    });
+    app = await buildMatrixApp(config, [
+      matrixFeature,
+      site,
+      linksFeature.feature,
+      statsFeature.feature,
+    ]);
     // All users are equal: the session rows run for a first and a second user.
     for (let n = 0; n < 2; n++) {
       const created = await createTestUser(db, { passwords });
@@ -340,6 +351,85 @@ describe.skipIf(skipWithoutDatabase)('the authentication matrix', () => {
       expect((await call('GET', '/links?page=0', own())).statusCode).toBe(400);
     });
   });
+
+  describe.each([[0], [1]])(
+    'GET /links/{id}/stats and GET /stats (session or key), signed in as user %i',
+    (index) => {
+      const own = () => ({ cookie: cookies[index] ?? '' });
+      let id = 0;
+      beforeAll(async () => {
+        const made = await call(
+          'POST',
+          '/links',
+          { ...own(), origin: ORIGIN },
+          { url: `https://example.test/stats-matrix-${index}`, keyword: `statsmatrix${index}` },
+        );
+        id = made.json<{ id: number }>().id;
+      });
+      const urls = () => [`/links/${id}/stats`, '/stats'];
+
+      it('answers 401 without a credential, before it looks at the query', async () => {
+        for (const url of urls()) {
+          const response = await call('GET', url, { origin: 'https://evil.example' });
+          expect(response.statusCode).toBe(401);
+          expect(response.headers['www-authenticate']).toBe('Bearer');
+          expect((await call('GET', `${url}?from=nope`)).statusCode).toBe(401);
+          expect((await call('GET', `${url}?from=nope`, own())).statusCode).toBe(400);
+        }
+      });
+
+      it('lets a session through, with or without an Origin', async () => {
+        for (const url of urls()) {
+          expect((await call('GET', url, { ...own(), origin: ORIGIN })).statusCode).toBe(200);
+          expect((await call('GET', url, own())).statusCode).toBe(200);
+          expect(
+            (await call('GET', url, { ...own(), origin: 'https://evil.example' })).statusCode,
+          ).toBe(200);
+        }
+      });
+
+      it('lets a valid key through without Origin, and with a foreign one', async () => {
+        const bearer = await bearerFor(db, users[index]?.id ?? '');
+        for (const url of urls()) {
+          expect((await call('GET', url, bearer)).statusCode).toBe(200);
+          expect(
+            (await call('GET', url, { ...bearer, origin: 'https://evil.example' })).statusCode,
+          ).toBe(200);
+        }
+      });
+
+      it('answers 401 for a revoked, unknown or malformed key, even with a valid cookie', async () => {
+        for (const url of urls()) {
+          for (const bad of [revokedKey, unknownKey, { authorization: 'Bearer test-key' }]) {
+            expect((await call('GET', url, bad)).statusCode).toBe(401);
+            expect((await call('GET', url, { ...own(), ...bad })).statusCode).toBe(401);
+          }
+        }
+      });
+
+      it('lets the cookie decide when Authorization has another scheme', async () => {
+        for (const url of urls()) {
+          const headers = { ...own(), authorization: 'Basic dXNlcjpwdw==' };
+          expect((await call('GET', url, headers)).statusCode).toBe(200);
+          expect((await call('GET', url, { authorization: 'Basic dXNlcjpwdw==' })).statusCode).toBe(
+            401,
+          );
+        }
+      });
+
+      it('lets each user read the statistics of the link of the other', async () => {
+        const other = cookies[index === 0 ? 1 : 0] ?? '';
+        const theirs = await call(
+          'POST',
+          '/links',
+          { cookie: other, origin: ORIGIN },
+          { url: `https://example.test/stats-theirs-${index}` },
+        );
+        const theirId = theirs.json<{ id: number }>().id;
+        expect((await call('GET', `/links/${theirId}/stats`, own())).statusCode).toBe(200);
+      });
+    },
+  );
 
   describe.each([[0], [1]])('the link routes (session or key), signed in as user %i', (index) => {
     const own = () => ({ cookie: cookies[index] ?? '' });
