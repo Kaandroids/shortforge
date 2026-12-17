@@ -115,6 +115,8 @@ export const catalogue = {
   'links.titleTooLong': 'Use at most 1,000 characters',
   'links.noFreeKeyword': 'No free keyword was found. Try again, or choose a keyword.',
   'links.notFound': 'This link does not exist.',
+  'links.expandOne': 'Give either shortUrl or keyword, not both',
+  'links.expandShortUrl': 'Give a short URL of this site',
   'links.list.searchLength': 'Use at most 200 characters',
   'links.list.timeout': 'The link list took too long and was stopped',
   'links.list.wildcards': 'Use at most 10 wildcards',

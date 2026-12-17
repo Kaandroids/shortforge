@@ -12,6 +12,8 @@ export type {
   CreateLinkResult,
   TitleFetcher,
 } from './create.js';
+export type { EditContext, LinkPatch } from './edit.js';
+export { LINK_CREATE_LIMIT } from './limits.js';
 export { getLinkTotals, getLinksWithSameUrl, parseListQuery } from './list.js';
 export type { LinkList, ListQuery } from './list.js';
 export { createLinks, type Links, type LinksDeps } from './feature.js';
