@@ -32,4 +32,16 @@ describe('runCli', () => {
       expect(d.written).toEqual(['Usage: shortforge serve\n']);
     },
   );
+
+  // `serve` is the only path to the scheduler step: the commands of M5 run startup steps 1 to 3.
+  it.each([
+    [['migrate']],
+    [['user:reset-password', 'alice']],
+    [['import-yourls', '--help']],
+    [['--version']],
+  ])('does not reach the serve entry, and so no scheduler, for %j', async (args) => {
+    const d = deps();
+    expect(await runCli(args, d.deps)).toBe(2);
+    expect(d.serve).not.toHaveBeenCalled();
+  });
 });
