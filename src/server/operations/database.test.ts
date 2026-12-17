@@ -1,3 +1,4 @@
+import pg from 'pg';
 import { describe, expect, it, vi } from 'vitest';
 import {
   connectWithRetry,
@@ -7,6 +8,7 @@ import {
   isDatabaseUnavailable,
   isUniqueViolation,
   setDb,
+  sqlStateOf,
 } from './database.js';
 import { StartupAborted, StartupError } from './errors.js';
 import { captureLogger } from '../test/capture-logger.js';
@@ -210,5 +212,23 @@ describe('isUniqueViolation', () => {
     let error: Error = violation('c');
     for (let i = 0; i < 10; i++) error = new Error('wrap', { cause: error });
     expect(isUniqueViolation(error, 'c')).toBe(false);
+  });
+});
+
+describe('sqlStateOf', () => {
+  const serverError = (code: string): pg.DatabaseError =>
+    Object.assign(new pg.DatabaseError('server error', 0, 'error'), { code });
+
+  it('answers the code of a pg DatabaseError, also in a cause as drizzle wraps it', () => {
+    expect(sqlStateOf(serverError('23514'))).toBe('23514');
+    expect(sqlStateOf(new Error('Failed query', { cause: serverError('40P01') }))).toBe('40P01');
+  });
+
+  it('answers undefined for a Node or driver code on any other error', () => {
+    expect(sqlStateOf(withCode('EPIPE'))).toBeUndefined();
+    expect(sqlStateOf(withCode('23505'))).toBeUndefined();
+    expect(sqlStateOf(new Error('wrap', { cause: withCode('ECONNRESET') }))).toBeUndefined();
+    expect(sqlStateOf('23505')).toBeUndefined();
+    expect(sqlStateOf(undefined)).toBeUndefined();
   });
 });

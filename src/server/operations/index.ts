@@ -8,6 +8,7 @@ export {
   isStatementTimeout,
   isUniqueViolation,
   setDb,
+  sqlStateOf,
   type Database,
   type DatabaseCheck,
   type Db,
