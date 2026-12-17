@@ -184,7 +184,7 @@ describe('the operator commands of the README', () => {
       'ssl=verify',
       'ssl=required',
       'public key',
-      'only for the local hosts',
+      'every address the host resolves to is a loopback or private address',
       'uses up link ids',
       'Back up Shortforge before the real run',
       'import.completed',
@@ -194,7 +194,7 @@ describe('the operator commands of the README', () => {
       'hold the YOURLS password',
       'compose.import.yaml',
       'compose.import-network.yaml',
-      'must be a Docker service on the network the import joins',
+      'search domains',
     ]) {
       expect(importer, fact).toContain(fact);
     }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseSourceUrl } from './source-url.js';
+import { isLocalAddress, mayBeLocalHost, parseSourceUrl } from './source-url.js';
 
 function ok(raw: string) {
   const result = parseSourceUrl(raw);
@@ -136,5 +136,50 @@ describe('parseSourceUrl', () => {
         expect(text).not.toContain(secret);
       }
     }
+  });
+});
+
+describe('isLocalAddress', () => {
+  it.each([
+    '127.0.0.1',
+    '10.1.2.3',
+    '172.16.0.1',
+    '172.31.255.255',
+    '192.168.1.1',
+    '169.254.1.1',
+    '::1',
+    'fd5f:213::2',
+    'fc00::1',
+    'fe80::1',
+    '::ffff:10.0.0.5',
+  ])('answers true for the loopback or private address %s', (address) => {
+    expect(isLocalAddress(address)).toBe(true);
+  });
+
+  it.each([
+    '203.0.113.5',
+    '0.0.0.0',
+    '172.32.0.1',
+    '100.64.0.1',
+    '2001:db8::1',
+    '::ffff:203.0.113.5',
+    // Not an address at all.
+    'yourls-db',
+    'localhost',
+    'host.docker.internal',
+    '',
+  ])('answers false for %j', (address) => {
+    expect(isLocalAddress(address)).toBe(false);
+  });
+});
+
+describe('mayBeLocalHost', () => {
+  it('takes an address by its range and a name without a dot only as a candidate', () => {
+    expect(mayBeLocalHost('10.0.0.1')).toBe(true);
+    expect(mayBeLocalHost('203.0.113.5')).toBe(false);
+    expect(mayBeLocalHost('yourls-db')).toBe(true);
+    expect(mayBeLocalHost('localhost')).toBe(true);
+    expect(mayBeLocalHost('host.docker.internal')).toBe(true);
+    expect(mayBeLocalHost('db.example.com')).toBe(false);
   });
 });

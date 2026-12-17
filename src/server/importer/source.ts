@@ -1,11 +1,13 @@
 // The only file that talks to MySQL or MariaDB. It opens one read-only connection inside one
 // consistent snapshot and issues SELECT statements only. Nothing the driver says reaches a caller:
 // every failure becomes a `SourceError` that carries a sanitised code and nothing else.
+import { lookup } from 'node:dns/promises';
 import { readFileSync } from 'node:fs';
+import { connect, isIP, type LookupFunction } from 'node:net';
 import { createConnection, type Connection } from 'mysql2/promise';
 import { t } from '../../shared/strings.js';
 import { safeCode } from './mapping.js';
-import { isLocalHost, type SourceTarget } from './source-url.js';
+import { isLocalAddress, type SourceTarget } from './source-url.js';
 
 export class SourceError extends Error {
   readonly code: string;
@@ -59,11 +61,60 @@ export interface YourlsSource {
   close(): Promise<void>;
 }
 
+/** Resolves a host name to its addresses (an address answers itself). */
+export type ResolveHost = (host: string) => Promise<string[]>;
+
 export interface SourceOptions {
   target: SourceTarget;
   password: string | undefined;
   /** Already checked: `[A-Za-z0-9_]{0,64}`. */
   prefix: string;
+  /** Test seam. Default: the system resolver (`dns.lookup`, every address). */
+  resolveHost?: ResolveHost;
+}
+
+const systemResolve: ResolveHost = async (host) =>
+  (await lookup(host, { all: true, verbatim: true })).map((entry) => entry.address);
+
+/**
+ * The addresses to connect to, and whether the host is local. Without `ssl=verify` the host is
+ * resolved before connecting, and the connection may go only to the addresses that were checked,
+ * so a second lookup cannot lead elsewhere; the host is local only when every address it resolves
+ * to is loopback or private. `ssl=verify` keeps the driver's own connection by name, which the
+ * certificate check needs, and is never local.
+ */
+async function resolveTarget(
+  target: SourceTarget,
+  resolveHost: ResolveHost,
+): Promise<{ addresses: string[]; local: boolean } | undefined> {
+  if (target.ssl?.mode === 'verify') return undefined;
+  let addresses: string[];
+  try {
+    addresses = await resolveHost(target.host);
+  } catch (error) {
+    throw wrap(error);
+  }
+  if (addresses.length === 0 || addresses.some((address) => isIP(address) === 0)) {
+    throw new SourceError('ENOTFOUND');
+  }
+  const local = addresses.every(isLocalAddress);
+  // ssl=required checks no certificate, so it is accepted for local hosts only (the URL check
+  // refused other addresses and dotted names; a name without a dot is confirmed here).
+  if (target.ssl?.mode === 'required' && !local) throw new SourceError('SSL_REQUIRED_PUBLIC');
+  return { addresses, local };
+}
+
+/** A lookup for `net.connect` that answers only the addresses already checked. */
+function pinnedLookup(addresses: readonly string[]): LookupFunction {
+  const entries = addresses.map((address) => ({ address, family: isIP(address) }));
+  return (_hostname, options, callback) => {
+    if (options.all === true) {
+      callback(null, entries);
+      return;
+    }
+    const [first] = entries;
+    callback(null, first?.address ?? '', first?.family);
+  };
 }
 
 export const CLICK_PAGE_SIZE = 1000;
@@ -162,6 +213,8 @@ async function openWithRaw(
     }
   }
 
+  const resolved = await resolveTarget(target, options.resolveHost ?? systemResolve);
+
   let connection: Connection;
   try {
     connection = await createConnection({
@@ -179,10 +232,22 @@ async function openWithRaw(
       disableEval: true,
       supportBigNumbers: true,
       ...(ssl === undefined ? {} : { ssl }),
+      ...(resolved === undefined
+        ? {}
+        : {
+            stream: () =>
+              connect({
+                host: target.host,
+                port: target.port,
+                noDelay: true,
+                lookup: pinnedLookup(resolved.addresses),
+              }),
+          }),
       // Without TLS, caching_sha2_password fetches the server's key over the plain connection,
-      // which the driver refuses unless asked. It is asked only for a local or private host
-      // (the same machine, a Docker network or a tunnel); a remote host needs ssl=verify.
-      allowPublicKeyRetrieval: ssl === undefined && isLocalHost(target.host),
+      // which the driver refuses unless asked. It is asked only when every address of the host
+      // is loopback or private (the same machine, a Docker network or a tunnel); a remote host
+      // needs ssl=verify.
+      allowPublicKeyRetrieval: ssl === undefined && resolved?.local === true,
       authPlugins: {
         // A server, or a machine in the middle, that asks for the password in clear text gets
         // nothing.

@@ -129,6 +129,20 @@ describe('runImportCommand with a fake source', () => {
     expect(s.err.join('')).toContain('use ssl=verify');
     expect(s.err.join('')).not.toContain('db.example.test');
   });
+
+  it('refuses ssl=required for a host that resolves to a public address, without naming it', async () => {
+    const s = setup();
+    const code = await runImportCommand(
+      ['--owner', 'alice', '--mysql-url', 'mysql://r@yourls-db/y?ssl=required'],
+      s.io,
+      () => Promise.resolve(deps(() => Promise.reject(new SourceError('SSL_REQUIRED_PUBLIC')))),
+    );
+    expect(code).toBe(1);
+    expect(s.err.join('')).toContain(
+      "ssl=required does not check the server's certificate: use ssl=verify for a host that resolves to a public address.\n",
+    );
+    expect(s.err.join('')).not.toContain('yourls-db');
+  });
 });
 
 describe('describeFailure', () => {
