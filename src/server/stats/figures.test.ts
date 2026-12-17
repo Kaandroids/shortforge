@@ -97,6 +97,57 @@ describe('the read gate', () => {
   });
 });
 
+describe('the read gate shares', () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  it('lets public reads hold one place only, so an admin read always finds one', async () => {
+    const gate = createReadGate(2, 1000, 1, 50);
+    const hold = pending();
+    const started: string[] = [];
+    const run = (name: string, isPublic: boolean) =>
+      gate.run(
+        async () => {
+          started.push(name);
+          await hold.done;
+        },
+        { public: isPublic },
+      );
+    const jobs = [run('p1', true), run('p2', true), run('a1', false)];
+    await vi.advanceTimersByTimeAsync(10);
+    // The second public read waits although a place is free; the admin read behind it does not.
+    expect(started).toEqual(['p1', 'a1']);
+    hold.finish();
+    await vi.advanceTimersByTimeAsync(10);
+    await Promise.all(jobs);
+    expect(started).toEqual(['p1', 'a1', 'p2']);
+  });
+
+  it('refuses a public read that waits too long for its share, with a free place left', async () => {
+    const gate = createReadGate(2, 1000, 1, 50);
+    const hold = pending();
+    const first = gate.run(() => hold.done, { public: true });
+    const refused = gate.run(() => Promise.resolve(), { public: true }).catch((e: unknown) => e);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(await refused).toBeInstanceOf(ProblemError);
+    hold.finish();
+    await first;
+  });
+
+  it('refuses at once when the waiting list is full', async () => {
+    const gate = createReadGate(1, 1000, 1, 3);
+    const hold = pending();
+    const running = gate.run(() => hold.done);
+    const waiting = [1, 2, 3].map(() => gate.run(() => Promise.resolve('done')));
+    const refused = await gate.run(() => Promise.resolve('never')).catch((e: unknown) => e);
+    expect(refused).toBeInstanceOf(ProblemError);
+    expect((refused as ProblemError).headers).toEqual({ 'Retry-After': '5' });
+    hold.finish();
+    await running;
+    expect(await Promise.all(waiting)).toEqual(['done', 'done', 'done']);
+  });
+});
+
 describe('the public answer cache', () => {
   it('keeps a value for its lifetime and no longer', () => {
     const cache = createPublicCache<string>(500, 60_000);

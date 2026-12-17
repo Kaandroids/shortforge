@@ -21,6 +21,7 @@ import {
   type DbTransaction,
   type Logger,
 } from '../operations/index.js';
+import type { LinkRecord } from '../links/index.js';
 import { buildSeries, figure, splitTop, type DayCount } from './series.js';
 
 const HOUR_MS = 3_600_000;
@@ -31,34 +32,54 @@ const READ_LIMIT_MS = 10_000;
 
 /** At most this many statistics reads run at once, public and admin together. */
 export const READ_GATE_MAX = 2;
+/** Of those places, public reads may hold at most this many, so admin reads always find one. */
+export const READ_GATE_PUBLIC_MAX = 1;
 /** A read that cannot start within this many milliseconds is refused. */
 export const READ_GATE_WAIT_MS = 1000;
+/** At most this many reads wait for a place; one more is refused at once. */
+export const READ_GATE_QUEUE_MAX = 50;
 
 export interface ReadGate {
-  /** Runs `work` once a place is free; throws a 503 Problem after the wait limit. */
-  run<T>(work: () => Promise<T>): Promise<T>;
+  /**
+   * Runs `work` once a place is free (a public read needs a public place as well); throws a 503
+   * Problem after the wait limit, or at once when the waiting list is full.
+   */
+  run<T>(work: () => Promise<T>, options?: { public?: boolean }): Promise<T>;
 }
 
-/** The gate of ADR 0028: `max` concurrent reads, a refused request after `waitMs`. */
-export function createReadGate(max = READ_GATE_MAX, waitMs = READ_GATE_WAIT_MS): ReadGate {
+const refusal = () =>
+  new ProblemError('unavailable', { retryAfter: 5, headers: { 'Retry-After': '5' } });
+
+/** The gate of ADR 0028: places for concurrent reads, a bounded waiting list, a wait limit. */
+export function createReadGate(
+  max = READ_GATE_MAX,
+  waitMs = READ_GATE_WAIT_MS,
+  publicMax = READ_GATE_PUBLIC_MAX,
+  queueMax = READ_GATE_QUEUE_MAX,
+): ReadGate {
   let active = 0;
-  const waiting: { start: () => void; refuse: () => void }[] = [];
-  const acquire = (): Promise<void> => {
-    if (active < max) {
-      active += 1;
+  let activePublic = 0;
+  const waiting: { isPublic: boolean; start: () => void; refuse: () => void }[] = [];
+  const fits = (isPublic: boolean) => active < max && (!isPublic || activePublic < publicMax);
+  const take = (isPublic: boolean) => {
+    active += 1;
+    if (isPublic) activePublic += 1;
+  };
+  const acquire = (isPublic: boolean): Promise<void> => {
+    if (fits(isPublic)) {
+      take(isPublic);
       return Promise.resolve();
     }
+    if (waiting.length >= queueMax) return Promise.reject(refusal());
     return new Promise<void>((resolve, reject) => {
       const waiter = {
+        isPublic,
         start: () => {
           clearTimeout(timer);
+          take(isPublic);
           resolve();
         },
-        refuse: () => {
-          reject(
-            new ProblemError('unavailable', { retryAfter: 5, headers: { 'Retry-After': '5' } }),
-          );
-        },
+        refuse: () => reject(refusal()),
       };
       const timer = setTimeout(() => {
         waiting.splice(waiting.indexOf(waiter), 1);
@@ -67,19 +88,22 @@ export function createReadGate(max = READ_GATE_MAX, waitMs = READ_GATE_WAIT_MS):
       waiting.push(waiter);
     });
   };
-  const release = () => {
-    const next = waiting.shift();
-    // The place passes to the next waiter without being freed.
-    if (next === undefined) active -= 1;
-    else next.start();
+  const release = (isPublic: boolean) => {
+    active -= 1;
+    if (isPublic) activePublic -= 1;
+    // The first waiter that fits goes next; a public read held back by its share does not
+    // block an admin read behind it.
+    const index = waiting.findIndex((waiter) => fits(waiter.isPublic));
+    if (index >= 0) waiting.splice(index, 1)[0]?.start();
   };
   return {
-    async run(work) {
-      await acquire();
+    async run(work, options = {}) {
+      const isPublic = options.public === true;
+      await acquire(isPublic);
       try {
         return await work();
       } finally {
-        release();
+        release(isPublic);
       }
     },
   };
@@ -349,42 +373,84 @@ export function createFigures(deps: FiguresDeps): Figures {
   function read<T>(
     context: ReadContext,
     work: (tx: DbTransaction, now: Date, limited: Pick<DbTransaction, 'execute'>) => Promise<T>,
+    isPublic = false,
   ): Promise<T> {
     const now = context.now ?? deps.now();
     const limit = deps.readLimitMs ?? READ_LIMIT_MS;
-    return deps.gate.run(async () => {
-      try {
-        return await deps.db.transaction(
-          async (tx) => {
-            await tx.execute(
-              sql`SET LOCAL statement_timeout = ${sql.raw(`'${STATEMENT_TIMEOUT}'`)}`,
-            );
-            const deadline = Date.now() + limit;
-            await deps.inTransaction?.(tx);
-            // The whole read, about seven statements, is bounded as well: no statement starts
-            // after the limit, so a slow read cannot hold its place for seven timeouts.
-            const limited = {
-              execute: (query: SQL) => {
-                if (Date.now() > deadline) throw readTooLong();
-                return tx.execute(query);
-              },
-            } as Pick<DbTransaction, 'execute'>;
-            return work(tx, now, limited);
-          },
-          { accessMode: 'read only', isolationLevel: 'repeatable read' },
-        );
-      } catch (error) {
-        if (isStatementTimeout(error)) {
-          // The SQLSTATE only: never the query text or its parameters.
-          deps.log.warn(
-            { requestId: context.requestId, sqlstate: '57014' },
-            t('stats.readTimeout'),
+    return deps.gate.run(
+      async () => {
+        try {
+          return await deps.db.transaction(
+            async (tx) => {
+              await tx.execute(
+                sql`SET LOCAL statement_timeout = ${sql.raw(`'${STATEMENT_TIMEOUT}'`)}`,
+              );
+              const deadline = Date.now() + limit;
+              await deps.inTransaction?.(tx);
+              // The whole read, about seven statements, is bounded as well: no statement starts
+              // after the limit, so a slow read cannot hold its place for seven timeouts.
+              const limited = {
+                execute: (query: SQL) => {
+                  if (Date.now() > deadline) throw readTooLong();
+                  return tx.execute(query);
+                },
+              } as Pick<DbTransaction, 'execute'>;
+              return work(tx, now, limited);
+            },
+            { accessMode: 'read only', isolationLevel: 'repeatable read' },
           );
-          throw new ProblemError('unavailable', { retryAfter: 5, headers: { 'Retry-After': '5' } });
+        } catch (error) {
+          if (isStatementTimeout(error)) {
+            // The SQLSTATE only: never the query text or its parameters.
+            deps.log.warn(
+              { requestId: context.requestId, sqlstate: '57014' },
+              t('stats.readTimeout'),
+            );
+            throw new ProblemError('unavailable', {
+              retryAfter: 5,
+              headers: { 'Retry-After': '5' },
+            });
+          }
+          throw error;
         }
-        throw error;
-      }
-    });
+      },
+      { public: isPublic },
+    );
+  }
+
+  /** The part of both answers that comes from one link and the shared figures. */
+  function build(
+    link: LinkRecord,
+    shared: Shared,
+    query: StatsQuery,
+    withReferrers: boolean,
+  ): LinkStats | PublicLinkStats {
+    const createdAt = link.createdAt.toISOString();
+    const age = Math.max(0, dayNumber(shared.today) - dayNumber(dayOf(link.createdAt, zone)));
+    const common = {
+      timezone: zone,
+      range: query,
+      total: link.clickCount,
+      series: shared.series,
+      last24Hours: shared.last24Hours,
+      summary: {
+        ranges: { ...shared.ranges, all: figure(link.clickCount, age) },
+        createdAt,
+        bestDay: shared.bestDay,
+      },
+      countries: shared.countries,
+      breakdownFrom: shared.breakdownFrom,
+    };
+    const linkPart = {
+      keyword: link.keyword,
+      shortUrl: shortUrlFor(deps.config.publicUrl, link.keyword),
+      url: link.url,
+      title: link.title,
+      createdAt,
+    };
+    return withReferrers
+      ? { link: { id: link.id, ...linkPart }, ...common, referrers: shared.referrers }
+      : { link: linkPart, ...common };
   }
 
   return {
@@ -393,68 +459,25 @@ export function createFigures(deps: FiguresDeps): Figures {
         const link = await getLinkById(tx, linkId);
         if (link === undefined) return undefined;
         const shared = await readShared(deps, limited, linkId, query, now);
-        const createdAt = link.createdAt.toISOString();
-        const age = Math.max(0, dayNumber(shared.today) - dayNumber(dayOf(link.createdAt, zone)));
-        return {
-          link: {
-            id: link.id,
-            keyword: link.keyword,
-            shortUrl: shortUrlFor(deps.config.publicUrl, link.keyword),
-            url: link.url,
-            title: link.title,
-            createdAt,
-          },
-          timezone: zone,
-          range: query,
-          total: link.clickCount,
-          series: shared.series,
-          last24Hours: shared.last24Hours,
-          summary: {
-            ranges: { ...shared.ranges, all: figure(link.clickCount, age) },
-            createdAt,
-            bestDay: shared.bestDay,
-          },
-          countries: shared.countries,
-          referrers: shared.referrers,
-          breakdownFrom: shared.breakdownFrom,
-        };
+        return build(link, shared, query, true) as LinkStats;
       }),
     getPublicLinkStats: async (keyword, query, context = {}) => {
       const now = context.now ?? deps.now();
       const key = JSON.stringify([keyword, query.from, query.to, query.granularity]);
       const kept = cache.get(key, now.getTime());
       if (kept !== undefined) return kept;
-      const answer = await read({ ...context, now }, async (tx, at, limited) => {
-        const found = await findByKeyword(tx, keyword);
-        if (found === undefined) return undefined;
-        const link = await getLinkById(tx, found.id);
-        if (link === undefined) return undefined;
-        const shared = await readShared(deps, limited, link.id, query, at, false);
-        const createdAt = link.createdAt.toISOString();
-        const age = Math.max(0, dayNumber(shared.today) - dayNumber(dayOf(link.createdAt, zone)));
-        const result: PublicLinkStats = {
-          link: {
-            keyword: link.keyword,
-            shortUrl: shortUrlFor(deps.config.publicUrl, link.keyword),
-            url: link.url,
-            title: link.title,
-            createdAt,
-          },
-          timezone: zone,
-          range: query,
-          total: link.clickCount,
-          series: shared.series,
-          last24Hours: shared.last24Hours,
-          summary: {
-            ranges: { ...shared.ranges, all: figure(link.clickCount, age) },
-            createdAt,
-            bestDay: shared.bestDay,
-          },
-          countries: shared.countries,
-          breakdownFrom: shared.breakdownFrom,
-        };
-        return result;
-      });
+      const answer = await read(
+        { ...context, now },
+        async (tx, at, limited) => {
+          const found = await findByKeyword(tx, keyword);
+          if (found === undefined) return undefined;
+          const link = await getLinkById(tx, found.id);
+          if (link === undefined) return undefined;
+          const shared = await readShared(deps, limited, link.id, query, at, false);
+          return build(link, shared, query, false);
+        },
+        true,
+      );
       if (answer !== undefined) cache.set(key, answer, now.getTime());
       return answer;
     },

@@ -349,7 +349,7 @@ describe.skipIf(skipWithoutDatabase)('the public statistics endpoint against Pos
       ).toBe(4);
     });
 
-    it('does not keep an unknown keyword and does not pass the gate for a kept answer', async () => {
+    it('does not keep an unknown keyword and runs no read for a kept answer', async () => {
       const created = await seeded();
       await get('/later-link');
       expect(reads).toBe(1);

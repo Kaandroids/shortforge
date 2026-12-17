@@ -573,6 +573,53 @@ describe.skipIf(skipWithoutDatabase)('the statistics endpoints against PostgreSQ
       expect((await get('/stats')).statusCode).toBe(200);
     });
 
+    const publicGet = (keyword: string) =>
+      main.app.inject({ method: 'GET', url: `/api/v1/public/stats/${keyword}` });
+
+    it('keeps one place for admin reads while a public read is slow', async () => {
+      const a = await link();
+      const b = await link();
+      let entered = 0;
+      hooks.push(async (tx) => {
+        entered += 1;
+        if (entered === 1) await tx.execute(sql`SELECT pg_sleep(2)`);
+      });
+      const slow = publicGet(a.keyword);
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      expect(entered).toBe(1);
+
+      // The admin read takes the second place at once.
+      const adminStart = Date.now();
+      expect((await get('/stats')).statusCode).toBe(200);
+      expect(Date.now() - adminStart).toBeLessThan(500);
+
+      // A second public read has no place of its own: it waits, then is refused.
+      const waitStart = Date.now();
+      const refused = await publicGet(b.keyword);
+      expect(Date.now() - waitStart).toBeGreaterThanOrEqual(900);
+      expectProblem(refused, 503);
+      expect(refused.headers['retry-after']).toBe('5');
+      expect((await slow).statusCode).toBe(200);
+    });
+
+    it('answers a kept public answer at once while both places are taken', async () => {
+      const created = await link();
+      expect((await publicGet(created.keyword)).statusCode).toBe(200);
+      let entered = 0;
+      hooks.push(async (tx) => {
+        entered += 1;
+        await tx.execute(sql`SELECT pg_sleep(1.5)`);
+      });
+      const slow = [get('/stats'), get(`/links/${created.id}/stats`)];
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      expect(entered).toBe(2);
+      const started = Date.now();
+      expect((await publicGet(created.keyword)).statusCode).toBe(200);
+      expect(Date.now() - started).toBeLessThan(300);
+      expect(entered).toBe(2);
+      for (const response of await Promise.all(slow)) expect(response.statusCode).toBe(200);
+    });
+
     it('answers a redirect in time with two slow statistics reads in flight', async () => {
       const created = await link();
       let entered = 0;
