@@ -26,6 +26,8 @@ export interface RouteLimit {
   max: number;
   timeWindowMs: number;
   key?: 'caller' | 'address' | 'network' | ((request: FastifyRequest) => string | undefined);
+  /** Routes whose entries name the same bucket share one counter. */
+  bucket?: string;
 }
 
 export interface ApiRouteConfig {

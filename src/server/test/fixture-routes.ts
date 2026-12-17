@@ -131,6 +131,17 @@ export function fixtureFeature(db?: Db): ApiFeature {
         },
         () => ({ ok: true }),
       );
+      const shared = { max: 2, timeWindowMs: 60000, bucket: 'fixture' } as const;
+      for (const name of ['one', 'two']) {
+        scope.get(
+          `/shared-${name}`,
+          {
+            config: { limit: shared },
+            schema: { summary: `Shares a counter (${name})`, response: { 200: z.object({}) } },
+          },
+          () => ({}),
+        );
+      }
       scope.get(
         '/boom',
         { schema: { summary: 'Always fails', response: { 200: z.object({}) } } },

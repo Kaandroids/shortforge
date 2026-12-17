@@ -113,7 +113,7 @@ export async function createLimiters(scope: FastifyInstance): Promise<Limiters> 
   const asHook = (limiter: Limiter): preValidationAsyncHookHandler => limiter;
 
   // A `HEAD` route copies its `GET`, and shares its counters.
-  const byPrefix = new Map<string, Limiter>();
+  const byPrefix = new Map<string, { limiter: Limiter; entry: RouteLimit }>();
   return {
     address,
     caller: asHook(caller),
@@ -121,13 +121,42 @@ export async function createLimiters(scope: FastifyInstance): Promise<Limiters> 
     forRoute(methods, path, limit) {
       const entries: readonly RouteLimit[] = isList(limit) ? limit : [limit];
       const label = [...new Set(methods.map((method) => (method === 'HEAD' ? 'GET' : method)))];
-      return entries.map((entry, index) => {
-        const prefix = `route:${label.join('|')} ${path}#${index}:`;
-        let limiter = byPrefix.get(prefix);
-        if (limiter === undefined) {
-          limiter = create(entry, (request) => `${prefix}${routeLimitValue(request, entry.key)}`);
-          byPrefix.set(prefix, limiter);
+      const names = new Set<string>();
+      for (const entry of entries) {
+        if (entry.bucket === undefined) continue;
+        const where = `${label.join('|')} ${path}`;
+        if (!/^[a-z0-9-]+$/.test(entry.bucket)) {
+          throw new Error(`${where}: a rate-limit bucket name uses only a-z, 0-9 and "-"`);
         }
+        if (names.has(entry.bucket)) {
+          throw new Error(`${where}: the rate-limit bucket "${entry.bucket}" is used twice`);
+        }
+        names.add(entry.bucket);
+      }
+      return entries.map((entry, index) => {
+        const prefix =
+          entry.bucket === undefined
+            ? `route:${label.join('|')} ${path}#${index}:`
+            : `bucket:${entry.bucket}:`;
+        const known = byPrefix.get(prefix);
+        if (known !== undefined) {
+          if (
+            entry.bucket !== undefined &&
+            (known.entry.max !== entry.max ||
+              known.entry.timeWindowMs !== entry.timeWindowMs ||
+              known.entry.key !== entry.key)
+          ) {
+            throw new Error(
+              `${label.join('|')} ${path}: the entries of the rate-limit bucket "${entry.bucket}" must agree in max, timeWindowMs and key`,
+            );
+          }
+          return asHook(known.limiter);
+        }
+        const limiter = create(
+          entry,
+          (request) => `${prefix}${routeLimitValue(request, entry.key)}`,
+        );
+        byPrefix.set(prefix, { limiter, entry });
         return asHook(limiter);
       });
     },

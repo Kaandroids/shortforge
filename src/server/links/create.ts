@@ -92,7 +92,10 @@ function canonicalAddress(address: string): string {
   return `${high >> 8}.${high & 255}.${low >> 8}.${low & 255}`;
 }
 
-async function refuseOwnAddress(host: string, own: CreateDeps['ownAddresses']): Promise<void> {
+export async function refuseOwnAddress(
+  host: string,
+  own: CreateDeps['ownAddresses'],
+): Promise<void> {
   const literal = host.startsWith('[') ? host.slice(1, -1) : host;
   if (isIP(literal) === 0) return;
   const addresses = await own();

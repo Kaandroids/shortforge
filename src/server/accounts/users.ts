@@ -13,8 +13,8 @@ import {
   type AuditContext,
   type Db,
   type DbTransaction,
+  isUniqueViolation,
 } from '../operations/index.js';
-import { isUniqueViolation } from './db-errors.js';
 import { argon2Passwords, type Passwords } from './passwords.js';
 import { holdCaller, type VerifiedCaller } from './reauth.js';
 import { revokeAllApiKeys, type Guard } from './api-keys.js';

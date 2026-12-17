@@ -211,6 +211,44 @@ export const linkSchema = z
 
 export type LinkBody = z.infer<typeof linkSchema>;
 
+/** Request body of `POST /links`. The domain's rules check the values, so these are plain strings. */
+export const createLinkBodySchema = z.strictObject({
+  url: z.string().describe('The long URL, http or https.'),
+  keyword: z
+    .string()
+    .nullable()
+    .optional()
+    .describe('The short keyword. Absent or null: one is generated.'),
+  title: z
+    .string()
+    .nullable()
+    .optional()
+    .describe('The title. Absent, null or empty: it is fetched from the page.'),
+});
+
+/** Request body of `PATCH /links/{id}`: any subset of the fields. */
+export const updateLinkBodySchema = z.strictObject({
+  url: z.string().optional(),
+  keyword: z.string().optional(),
+  title: z.string().nullable().optional().describe('Null or empty clears the title.'),
+});
+
+/** Path parameter of the routes of one link: digits to a whole number of 1 or more. */
+export const linkParamsSchema = z.strictObject({
+  id: z
+    .string()
+    .regex(/^[1-9][0-9]{0,14}$/)
+    .transform(Number)
+    .describe('The link id.')
+    .meta({ type: 'integer', pattern: undefined, minimum: 1 }),
+});
+
+/** Query of `GET /links/expand`: exactly one of the two. */
+export const expandQuerySchema = z.strictObject({
+  shortUrl: z.string().optional().describe('A short URL of this site.'),
+  keyword: z.string().optional().describe('A keyword.'),
+});
+
 export const LIST_FIELDS = ['all', 'keyword', 'url', 'title'] as const;
 export const LIST_SORTS = ['createdAt', 'keyword', 'url', 'title', 'clicks'] as const;
 export const LIST_ORDERS = ['asc', 'desc'] as const;

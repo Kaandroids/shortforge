@@ -81,6 +81,21 @@ describe('audit', () => {
     for (const name of importer) expect(AUDIT_FIELDS).toContain(name);
   });
 
+  it('keeps the link edit flags and drops the long URL and the title', () => {
+    audit('link.updated', null, {
+      linkId: 4,
+      keyword: 'k',
+      previousKeyword: 'j',
+      urlChanged: true,
+      titleChanged: false,
+      url: 'https://example.test/x',
+      title: 'T',
+    });
+    expect(lines[0]).toMatchObject({ urlChanged: true, titleChanged: false, previousKeyword: 'j' });
+    expect(lines[0]).not.toHaveProperty('url');
+    expect(lines[0]).not.toHaveProperty('title');
+  });
+
   it('does not let a field overwrite the event', () => {
     audit('real.event', null, { event: 'forged', constructor: 'x' });
     expect(lines[0]?.['event']).toBe('real.event');

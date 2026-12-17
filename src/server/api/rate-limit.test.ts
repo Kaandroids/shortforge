@@ -4,7 +4,8 @@ import { buildTestApp, type TestApp } from '../test/app.js';
 import { stubAuthenticate } from '../test/auth.js';
 import { testConfig } from '../test/config.js';
 import { fixtureFeature, fixturePublicFeature } from '../test/fixture-routes.js';
-import type { Authenticate } from './index.js';
+import { z } from 'zod';
+import type { ApiFeature, Authenticate, RouteLimit } from './index.js';
 import { createAttemptLimit, routeLimitValue } from './rate-limit.js';
 
 let current: TestApp | undefined;
@@ -242,6 +243,98 @@ describe('the limit option of a route', () => {
       expect(response.headers['x-ratelimit-remaining']).toBeUndefined();
       expect(response.headers['x-ratelimit-reset']).toBeUndefined();
     }
+  });
+});
+
+describe('a shared bucket', () => {
+  it('counts the routes of one bucket together, per caller', async () => {
+    const { app } = await start();
+    const call = (url: string, headers: Record<string, string>) =>
+      app.inject({ method: 'GET', url: `/api/v1/${url}`, headers });
+    expect((await call('shared-one', key1)).statusCode).toBe(200);
+    expect((await call('shared-two', key1)).statusCode).toBe(200);
+    const blocked = await call('shared-one', key1);
+    expect(blocked.statusCode).toBe(429);
+    expect(blocked.headers['retry-after']).toMatch(/^\d+$/);
+    expect((await call('shared-two', key1)).statusCode).toBe(429);
+    expect((await call('shared-two', key2)).statusCode).toBe(200);
+  });
+
+  it('refuses at registration an entry of the bucket that differs', async () => {
+    const entry = { max: 2, timeWindowMs: 60000, bucket: 'same' } as const;
+    const build = async (first: RouteLimit, second: RouteLimit): Promise<void> => {
+      const feature: ApiFeature = {
+        name: 'clash',
+        // Inside a promise, so that a refusal at registration rejects `ready()`.
+        routes: (scope) =>
+          Promise.resolve().then(() => {
+            for (const [path, limit] of [
+              ['/a', first],
+              ['/b', second],
+            ] as const) {
+              scope.get(
+                path,
+                {
+                  config: { limit },
+                  schema: { summary: path, response: { 200: z.object({}) } },
+                },
+                () => ({}),
+              );
+            }
+          }),
+      };
+      const { app } = await buildTestApp({ features: [feature] });
+      try {
+        await app.ready();
+      } finally {
+        await app.close();
+      }
+    };
+    for (const name of ['Upper', 'with space', 'under_score', '']) {
+      await expect(build({ ...entry, bucket: name }, { ...entry, bucket: name })).rejects.toThrow(
+        /bucket name/,
+      );
+    }
+    await expect(
+      build({ ...entry, bucket: 'ok-1' }, { ...entry, bucket: 'ok-2' }),
+    ).resolves.toBeUndefined();
+    const twice: ApiFeature = {
+      name: 'twice',
+      routes: (scope) =>
+        Promise.resolve().then(() => {
+          scope.get(
+            '/t',
+            {
+              config: { limit: [entry, { ...entry, key: 'address' }] },
+              schema: { summary: 't', response: { 200: z.object({}) } },
+            },
+            () => ({}),
+          );
+        }),
+    };
+    await expect(
+      (async () => {
+        const { app: twiceApp } = await buildTestApp({ features: [twice] });
+        try {
+          await twiceApp.ready();
+        } finally {
+          await twiceApp.close();
+        }
+      })(),
+    ).rejects.toThrow(/used twice/);
+    const fn = (): string => 'x';
+    for (const other of [
+      { ...entry, max: 3 },
+      { ...entry, timeWindowMs: 1000 },
+      { ...entry, key: 'address' as const },
+    ]) {
+      await expect(build(entry, other)).rejects.toThrow(/bucket "same"/);
+    }
+    await expect(build({ ...entry, key: fn }, { ...entry, key: () => 'x' })).rejects.toThrow(
+      /bucket "same"/,
+    );
+    await build(entry, { ...entry });
+    await build({ ...entry, key: fn }, { ...entry, key: fn });
   });
 });
 
