@@ -159,7 +159,7 @@ test('the Tools page sets the bookmarklet from code, cancels a click and copies 
   const opened: string[] = [];
   context.on('page', (opened_) => opened.push(opened_.url()));
   await button.click();
-  await expect(page.getByText('Drag this button to your bookmarks bar')).toBeVisible();
+  await expect(page.getByRole('status')).toHaveText('Drag this button to your bookmarks bar');
   await page.waitForTimeout(300);
   expect(opened).toEqual([]);
   expect(new URL(page.url()).pathname).toBe('/admin/tools');
