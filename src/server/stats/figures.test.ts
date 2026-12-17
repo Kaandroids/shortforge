@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ProblemError } from '../../shared/problem.js';
-import { createReadGate } from './figures.js';
+import { createPublicCache, createReadGate } from './figures.js';
 
 /** A piece of work that ends when `finish` is called. */
 function pending() {
@@ -94,5 +94,35 @@ describe('the read gate', () => {
       await run;
     }
     expect(order).toEqual([0, 1, 2]);
+  });
+});
+
+describe('the public answer cache', () => {
+  it('keeps a value for its lifetime and no longer', () => {
+    const cache = createPublicCache<string>(500, 60_000);
+    cache.set('a', 'one', 1000);
+    expect(cache.get('a', 60_999)).toBe('one');
+    expect(cache.get('a', 61_000)).toBeUndefined();
+    expect(cache.size).toBe(0);
+  });
+
+  it('keeps at most `max` values and drops the least recently used first', () => {
+    const cache = createPublicCache<number>(3, 60_000);
+    cache.set('a', 1, 0);
+    cache.set('b', 2, 0);
+    cache.set('c', 3, 0);
+    expect(cache.get('a', 1)).toBe(1);
+    cache.set('d', 4, 1);
+    expect(cache.size).toBe(3);
+    expect(cache.get('b', 2)).toBeUndefined();
+    expect([cache.get('a', 2), cache.get('c', 2), cache.get('d', 2)]).toEqual([1, 3, 4]);
+  });
+
+  it('holds 500 entries by default', () => {
+    const cache = createPublicCache<number>();
+    for (let i = 0; i < 600; i++) cache.set(`k${i}`, i, 0);
+    expect(cache.size).toBe(500);
+    expect(cache.get('k99', 1)).toBeUndefined();
+    expect(cache.get('k100', 1)).toBe(100);
   });
 });

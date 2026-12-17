@@ -8,9 +8,16 @@ import {
   type HistoricalDay,
   type RecordClickOptions,
 } from './record.js';
-import type { ClickFields, LinkStats, OverallStats, StatsQuery } from '../../shared/stats.js';
+import type {
+  ClickFields,
+  LinkStats,
+  OverallStats,
+  PublicLinkStats,
+  StatsQuery,
+} from '../../shared/stats.js';
 import { createFigures, createReadGate, type ReadContext } from './figures.js';
 import { adminRoutes } from './routes/admin.js';
+import { publicRoutes } from './routes/public.js';
 
 export interface StatsDeps {
   db: Db;
@@ -45,6 +52,12 @@ export interface Stats {
     query: StatsQuery,
     context?: ReadContext,
   ): Promise<LinkStats | undefined>;
+  /** The public subset of the figures of the link with this keyword; undefined when unknown. */
+  getPublicLinkStats(
+    keyword: string,
+    query: StatsQuery,
+    context?: ReadContext,
+  ): Promise<PublicLinkStats | undefined>;
   /** The figures of all links together. */
   getOverallStats(query: StatsQuery, context?: ReadContext): Promise<OverallStats>;
 }
@@ -71,6 +84,15 @@ export function createStats(deps: StatsDeps): Stats {
       routes: async (scope) => {
         await scope.register(
           adminRoutes({ siteTimezone: deps.config.siteTimezone, now, ...figures }),
+        );
+        await scope.register(
+          publicRoutes({
+            siteTimezone: deps.config.siteTimezone,
+            publicStats: deps.config.publicStats,
+            now,
+            getPublicLinkStats: (keyword, query, context) =>
+              figures.getPublicLinkStats(keyword, query, context),
+          }),
         );
       },
     },

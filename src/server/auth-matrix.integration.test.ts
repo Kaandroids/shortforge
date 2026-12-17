@@ -431,6 +431,69 @@ describe.skipIf(skipWithoutDatabase)('the authentication matrix', () => {
     },
   );
 
+  describe('GET /public/stats/{keyword} (public)', () => {
+    // Each call comes from its own address: the public limit counts per address.
+    let next = 0;
+    const read = (headers: Record<string, string>, url = '/public/stats/matrixpublic') => {
+      next += 1;
+      return app.inject({
+        method: 'GET',
+        url: `/api/v1${url}`,
+        headers,
+        remoteAddress: `198.51.101.${next}`,
+      });
+    };
+    beforeAll(async () => {
+      await call(
+        'POST',
+        '/links',
+        { cookie: cookies[0] ?? '', origin: ORIGIN },
+        { url: 'https://example.test/matrix-public', keyword: 'matrixpublic' },
+      );
+    });
+
+    it('answers the same 200 with no credential, a session, a key, a revoked key and a bad key', async () => {
+      const credentials: Record<string, string>[] = [
+        {},
+        { cookie: cookies[0] ?? '' },
+        { ...key },
+        { ...revokedKey },
+        { ...unknownKey },
+        { ...unknownKey, cookie: cookies[0] ?? '' },
+        { authorization: 'Basic dXNlcjpwdw==' },
+        { origin: 'https://evil.example' },
+      ];
+      const bodies = new Set<string>();
+      for (const headers of credentials) {
+        const response = await read(headers);
+        expect(response.statusCode, JSON.stringify(Object.keys(headers))).toBe(200);
+        expect(response.headers['set-cookie']).toBeUndefined();
+        bodies.add(response.body);
+      }
+      expect(bodies.size).toBe(1);
+    });
+
+    it('counts against the public limit of its address', async () => {
+      const headers = { cookie: cookies[0] ?? '' };
+      const send = () =>
+        app.inject({
+          method: 'GET',
+          url: '/api/v1/public/stats/matrixpublic',
+          headers,
+          remoteAddress: '198.51.102.9',
+        });
+      for (let i = 0; i < 120; i++) expect((await send()).statusCode).toBe(200);
+      expect((await send()).statusCode).toBe(429);
+    });
+
+    it('is in the OpenAPI document without security', async () => {
+      const document = (await call('GET', '/openapi.json')).json<{
+        paths: Record<string, Record<string, { security?: unknown }>>;
+      }>();
+      expect(document.paths['/public/stats/{keyword}']?.['get']?.security).toEqual([]);
+    });
+  });
+
   describe.each([[0], [1]])('the link routes (session or key), signed in as user %i', (index) => {
     const own = () => ({ cookie: cookies[index] ?? '' });
     const withOrigin = () => ({ ...own(), origin: ORIGIN });

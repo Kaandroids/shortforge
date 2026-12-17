@@ -7,12 +7,13 @@ import {
   type CountryBreakdown,
   type LinkStats,
   type OverallStats,
+  type PublicLinkStats,
   type ReferrerBreakdown,
   type StatsQuery,
   type StatsSummary,
 } from '../../shared/stats.js';
 import { t } from '../../shared/strings.js';
-import { getLinkById, getLinkTotals, shortUrlFor } from '../links/index.js';
+import { findByKeyword, getLinkById, getLinkTotals, shortUrlFor } from '../links/index.js';
 import {
   isStatementTimeout,
   type Config,
@@ -178,6 +179,7 @@ async function readShared(
   linkId: number | undefined,
   query: StatsQuery,
   now: Date,
+  withReferrers = true,
 ): Promise<Shared> {
   const zone = deps.config.siteTimezone;
   const today = dayOf(now, zone);
@@ -229,10 +231,13 @@ async function readShared(
       key: string;
       n: string;
     }>(topCountriesSql(linkId, b0, t1));
-    const topHosts = await tx.execute<{
-      key: string;
-      n: string;
-    }>(topReferrersSql(linkId, b0, t1));
+    // The public answer has no referrers: its read does not ask for them.
+    const topHosts = withReferrers
+      ? await tx.execute<{
+          key: string;
+          n: string;
+        }>(topReferrersSql(linkId, b0, t1))
+      : { rows: [] };
     const byCountry = splitTop(
       topCountries.rows.map((row) => ({ key: row.key, count: Number(row.n) })),
       total - unknown,
@@ -284,6 +289,46 @@ export interface Figures {
     context?: ReadContext,
   ): Promise<LinkStats | undefined>;
   getOverallStats(query: StatsQuery, context?: ReadContext): Promise<OverallStats>;
+  /**
+   * The public subset of one link's figures, or undefined for an unknown keyword. Answers are
+   * kept for 60 seconds; a kept answer runs no query and passes no gate.
+   */
+  getPublicLinkStats(
+    keyword: string,
+    query: StatsQuery,
+    context?: ReadContext,
+  ): Promise<PublicLinkStats | undefined>;
+}
+
+/** How long a public answer is kept, and how many are kept at most. */
+export const PUBLIC_CACHE_MS = 60_000;
+export const PUBLIC_CACHE_MAX = 500;
+
+/** A bounded cache with a lifetime; the least recently used entry goes out first. */
+export function createPublicCache<T>(max = PUBLIC_CACHE_MAX, lifetimeMs = PUBLIC_CACHE_MS) {
+  const entries = new Map<string, { value: T; expires: number }>();
+  return {
+    get(key: string, now: number): T | undefined {
+      const entry = entries.get(key);
+      if (entry === undefined) return undefined;
+      entries.delete(key);
+      if (entry.expires <= now) return undefined;
+      entries.set(key, entry);
+      return entry.value;
+    },
+    set(key: string, value: T, now: number): void {
+      entries.delete(key);
+      entries.set(key, { value, expires: now + lifetimeMs });
+      while (entries.size > max) {
+        const oldest = entries.keys().next();
+        if (oldest.done === true) break;
+        entries.delete(oldest.value);
+      }
+    },
+    get size(): number {
+      return entries.size;
+    },
+  };
 }
 
 export interface ReadContext {
@@ -299,6 +344,7 @@ export interface ReadContext {
  */
 export function createFigures(deps: FiguresDeps): Figures {
   const zone = deps.config.siteTimezone;
+  const cache = createPublicCache<PublicLinkStats>();
 
   function read<T>(
     context: ReadContext,
@@ -373,6 +419,45 @@ export function createFigures(deps: FiguresDeps): Figures {
           breakdownFrom: shared.breakdownFrom,
         };
       }),
+    getPublicLinkStats: async (keyword, query, context = {}) => {
+      const now = context.now ?? deps.now();
+      const key = JSON.stringify([keyword, query.from, query.to, query.granularity]);
+      const kept = cache.get(key, now.getTime());
+      if (kept !== undefined) return kept;
+      const answer = await read({ ...context, now }, async (tx, at, limited) => {
+        const found = await findByKeyword(tx, keyword);
+        if (found === undefined) return undefined;
+        const link = await getLinkById(tx, found.id);
+        if (link === undefined) return undefined;
+        const shared = await readShared(deps, limited, link.id, query, at, false);
+        const createdAt = link.createdAt.toISOString();
+        const age = Math.max(0, dayNumber(shared.today) - dayNumber(dayOf(link.createdAt, zone)));
+        const result: PublicLinkStats = {
+          link: {
+            keyword: link.keyword,
+            shortUrl: shortUrlFor(deps.config.publicUrl, link.keyword),
+            url: link.url,
+            title: link.title,
+            createdAt,
+          },
+          timezone: zone,
+          range: query,
+          total: link.clickCount,
+          series: shared.series,
+          last24Hours: shared.last24Hours,
+          summary: {
+            ranges: { ...shared.ranges, all: figure(link.clickCount, age) },
+            createdAt,
+            bestDay: shared.bestDay,
+          },
+          countries: shared.countries,
+          breakdownFrom: shared.breakdownFrom,
+        };
+        return result;
+      });
+      if (answer !== undefined) cache.set(key, answer, now.getTime());
+      return answer;
+    },
     getOverallStats: (query, context = {}) =>
       read(context, async (tx, now, limited) => {
         const totals = await getLinkTotals(tx);
