@@ -38,7 +38,7 @@ test('an unknown public path shows the 404 page, with the request id in the head
 }) => {
   const response = await page.goto('/no-such-page');
   expect(response?.status()).toBe(404);
-  await expect(page.getByRole('heading', { name: 'Page not found' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Link not found' })).toBeVisible();
   // The page is the same for every miss, so it holds nothing of the request, not even its id.
   expect(response?.headers()['x-request-id']).toBeTruthy();
   await expect(page.locator('code')).toHaveCount(0);
