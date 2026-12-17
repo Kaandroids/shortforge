@@ -65,6 +65,7 @@ Simpler, but one script could make any link's count meaningless. Ten clicks a mi
 ## Consequences
 
 - Redirects keep at least 4 pool connections even with 4 click writes and 2 statistics reads running.
+- Amendment after review: at most 6 keyword lookups run at once, counted until their query ends. Beyond that a visitor gets the 503 page at once instead of queueing for a pool connection, and the refusal is counted in the `redirect.lookupSlow` line. The pool budget is lookups at most 6, click writes at most 4.
 - Besides a process crash and a database outage, a click can now be lost when 1,000 clicks are already waiting, when one address clicks one link more than 10 times a minute, or when the process stops and the writes do not finish within 2 seconds. All are logged with counts.
 - Visitors behind one shared address (an office, a carrier NAT) share the cap of 10 clicks a minute per link.
 - A statement over 5 seconds fails everywhere in the application; statistics reads were already limited to 5 seconds.

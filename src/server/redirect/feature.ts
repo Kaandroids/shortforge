@@ -14,6 +14,7 @@ export interface RedirectDeps {
   /** Test seams. Defaults: `findByKeyword` of links, 3000 ms, 4, 1000, 10 per minute. */
   findByKeyword?: FindByKeyword;
   lookupTimeoutMs?: number;
+  maxConcurrentLookups?: number;
   maxConcurrentWrites?: number;
   maxQueuedClicks?: number;
   clicksPerAddressPerMinute?: number;
@@ -54,6 +55,7 @@ export function createRedirect(deps: RedirectDeps): Redirect {
     log: deps.log,
     findByKeyword: deps.findByKeyword ?? findByKeyword,
     lookupTimeoutMs: deps.lookupTimeoutMs ?? 3000,
+    maxConcurrentLookups: deps.maxConcurrentLookups ?? 6,
     now,
   });
 

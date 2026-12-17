@@ -72,7 +72,7 @@ The answer is `201` with the new link, or `200` with the existing link when the 
 
 A visitor who opens `https://short.example/abc` is sent on with a `302` redirect to the long URL. The answer is never cached (`Cache-Control: private, no-store`), carries `X-Robots-Tag: noindex` and has no body, so editing or deleting a link takes effect at once. Keywords are case-sensitive: `Abc` and `abc` are two links. A trailing slash and a query string are ignored, and the query string is not passed on to the long URL. An unknown or malformed address gets a small 404 page, and while the database is unreachable a redirect answers `503`.
 
-Every `GET` that redirects counts one click, recorded after the answer has been sent. `HEAD` requests are not counted. Crawlers and other bots are counted like anyone else, and nothing switches recording off. At most 10 clicks a minute are counted for one address on one link, so a script cannot inflate a count; the visitor is still redirected. Under a very heavy load (more than 1,000 clicks waiting to be written) further clicks are dropped and counted in one log line a minute (`click.dropped`); a click that fails to be written is logged with its keyword and link id and not retried. The server waits up to 2 seconds for waiting clicks when it stops.
+Every `GET` that redirects counts one click, recorded after the answer has been sent. `HEAD` requests are not counted. Crawlers and other bots are counted like anyone else, and nothing switches recording off. At most 10 clicks a minute are counted for one address on one link, so a single address cannot inflate a count quickly; the visitor is still redirected. Under a very heavy load (more than 1,000 clicks waiting to be written) further clicks are dropped and counted in one log line a minute (`click.dropped`); a click that fails to be written is logged as `click.failed` with its keyword and link id and not retried. The server waits up to 2 seconds for waiting clicks when it stops.
 
 The address behind a click is the connection's address, or the one in `X-Forwarded-For` when the connection comes from a proxy listed in `TRUST_PROXY` (see [Running behind a proxy](#running-behind-a-proxy)). No header of a CDN is read.
 
@@ -80,11 +80,11 @@ The address behind a click is the connection's address, or the one in `X-Forward
 
 A short link is an open redirect by nature: anyone with an account can create links that carry your domain's reputation, so give accounts only to people you trust. To find every link to a reported target, search the link list by URL. Delete a reported link and it stops redirecting at once; nothing is cached. Rate limits for the public paths need a module of your reverse proxy (for Caddy, a third-party module such as `caddy-ratelimit` and a custom build). For sizing: one redirect costs one indexed lookup of about a millisecond, so the reference machine serves hundreds of redirects a second, far above a few thousand a day.
 
-Every database statement of the application ends after 5 seconds, and a redirect waits at most 3 seconds for its lookup before it answers `503`.
+The cap of 10 clicks a minute is per address, so someone with many addresses can still inflate a count; the counts are not proof of reach. At most 6 keyword lookups run at once; beyond that a visitor gets the `503` page at once. Every database statement of the application ends after 5 seconds, and a redirect waits at most 3 seconds for its lookup before it answers `503`.
 
 ### Checking the redirect time
 
-`pnpm exec tsx scripts/latency.ts https://short.example some-keyword` sends 50 requests a second for 20 seconds, each from its own address, and fails when the 95th percentile of the answer time is 50 ms or more. The end-to-end suite runs the same measurement against the built image, and also checks the server's own timings and that every click was recorded.
+`pnpm exec tsx scripts/latency.ts https://short.example some-keyword` sends 50 requests a second for 20 seconds, each from its own address, and fails when the 95th percentile of the answer time is 50 ms or more. Run it on the server's host or close to it: from far away it measures the network too, not only the server. The end-to-end suite runs the same measurement against the built image, and also checks the server's own timings and that every click was recorded.
 
 ### Short links can be guessed
 

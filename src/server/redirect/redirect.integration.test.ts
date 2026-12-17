@@ -191,6 +191,8 @@ describe.skipIf(skipWithoutDatabase)('the redirect route against PostgreSQL', ()
         '/assets/x',
         '/healthz/x',
         '/mailto:a@b.c',
+        '/yourls-go.php?id=abc',
+        '/yourls-infos.php',
         `/${'a'.repeat(101)}`,
         '/abc//',
       ]) {
@@ -340,7 +342,7 @@ describe.skipIf(skipWithoutDatabase)('the redirect route against PostgreSQL', ()
       expect(await events()).toEqual([]);
       const days = await db.execute(sql`SELECT * FROM click_daily`);
       expect(days.rows).toEqual([]);
-      const failed = built.lines.filter((line) => line['msg'] === 'click could not be recorded');
+      const failed = built.lines.filter((line) => line['msg'] === 'click.failed');
       expect(failed).toHaveLength(1);
       expect(failed[0]).toMatchObject({ level: 50, keyword: 'abc', linkId: link.id });
       // The long URL is the link's own data; the log and the click tables hold none of the request.
@@ -369,9 +371,7 @@ describe.skipIf(skipWithoutDatabase)('the redirect route against PostgreSQL', ()
       await addLink(built, 'abc', 'https://example.test/page');
       expectRedirect(await clickFrom(built.app, '/abc'), 'https://example.test/page');
       await built.redirect.clicksIdle();
-      expect(
-        built.lines.filter((line) => line['msg'] === 'click could not be recorded'),
-      ).toHaveLength(1);
+      expect(built.lines.filter((line) => line['msg'] === 'click.failed')).toHaveLength(1);
     });
 
     it('records at most 10 clicks a minute for one address and link, still redirecting', async () => {
@@ -471,6 +471,32 @@ describe.skipIf(skipWithoutDatabase)('the redirect route against PostgreSQL', ()
       expect(response.headers['content-type']).toMatch(/^text\/html/);
       await built.redirect.clicksIdle();
       expect(await events()).toEqual([]);
+    });
+
+    it('answers the 503 page at once when the lookups in flight are at the cap', async () => {
+      const built = await build(
+        {},
+        {
+          redirect: {
+            findByKeyword: () => new Promise(() => undefined),
+            lookupTimeoutMs: 400,
+            maxConcurrentLookups: 2,
+          },
+        },
+      );
+      const started = performance.now();
+      const timed = ['/abc', '/abd', '/abe'].map(async (path) => {
+        const response = await clickFrom(built.app, path);
+        return { response, tookMs: performance.now() - started };
+      });
+      const answers = await Promise.all(timed);
+      for (const { response } of answers) {
+        expect(response.statusCode).toBe(503);
+        expect(response.headers['content-type']).toMatch(/^text\/html/);
+      }
+      // Two lookups waited for their limit; the third was refused at once.
+      const fast = answers.filter(({ tookMs }) => tookMs < 300);
+      expect(fast).toHaveLength(1);
     });
 
     it('answers 503 when the database cannot be reached', async () => {

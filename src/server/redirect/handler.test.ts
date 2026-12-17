@@ -22,6 +22,7 @@ describe('the lookup time limit', () => {
       log,
       findByKeyword: () => new Promise(() => undefined),
       lookupTimeoutMs: 3000,
+      maxConcurrentLookups: 6,
       now: () => Date.now(),
     });
     return { handler, log };
@@ -51,10 +52,34 @@ describe('the lookup time limit', () => {
     expect(log.warn).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(60_000);
     expect(log.warn).toHaveBeenCalledTimes(1);
-    expect(log.warn).toHaveBeenCalledWith(
-      { count: 3 },
-      'keyword lookups were slow or failed to answer in time',
-    );
+    expect(log.warn).toHaveBeenCalledWith({ count: 3 }, 'redirect.lookupSlow');
+  });
+
+  it('answers "unavailable" at once when 6 lookups are already waiting, and counts it', async () => {
+    const { handler, log } = slowHandler();
+    const waiting = Array.from({ length: 6 }, () => handler.handle(request, reply).catch(() => 0));
+    // The seventh does not queue for a connection: it fails without any time passing.
+    const error = await handler.handle(request, reply).catch((err: unknown) => err);
+    expect(error).toBeInstanceOf(ProblemError);
+    expect((error as ProblemError).status).toBe(503);
+    await vi.advanceTimersByTimeAsync(3000);
+    await Promise.all(waiting);
+    await vi.advanceTimersByTimeAsync(60_000);
+    // Six slow lookups did not count as such until they timed out; all seven are in the one line.
+    expect(log.warn).toHaveBeenCalledTimes(1);
+    expect(log.warn).toHaveBeenCalledWith({ count: 7 }, 'redirect.lookupSlow');
+  });
+
+  it('keeps counting a lookup until its query ends, even after the visitor got the 503', async () => {
+    const { handler } = slowHandler();
+    for (let n = 0; n < 6; n += 1) {
+      const answer = handler.handle(request, reply).catch(() => undefined);
+      await vi.advanceTimersByTimeAsync(3000);
+      await answer;
+    }
+    // The six queries never ended, so their connections may still be held.
+    const error = await handler.handle(request, reply).catch((err: unknown) => err);
+    expect((error as ProblemError).status).toBe(503);
   });
 
   it('passes a failure of the query on unchanged', async () => {
@@ -64,6 +89,7 @@ describe('the lookup time limit', () => {
       log: { warn: vi.fn() },
       findByKeyword: () => Promise.reject(failure),
       lookupTimeoutMs: 3000,
+      maxConcurrentLookups: 6,
       now: () => Date.now(),
     });
     await expect(handler.handle(request, reply)).rejects.toBe(failure);

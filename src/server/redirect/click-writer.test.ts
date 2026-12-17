@@ -85,17 +85,14 @@ describe('the click writer', () => {
     expect(log.warn).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(1000);
     expect(log.warn).toHaveBeenCalledTimes(2);
-    expect(log.warn).toHaveBeenCalledWith({ dropped: 5, reason: 'full' }, 'clicks not recorded');
-    expect(log.warn).toHaveBeenCalledWith({ dropped: 2, reason: 'limit' }, 'clicks not recorded');
+    expect(log.warn).toHaveBeenCalledWith({ dropped: 5, reason: 'full' }, 'click.dropped');
+    expect(log.warn).toHaveBeenCalledWith({ dropped: 2, reason: 'limit' }, 'click.dropped');
     // A quiet minute logs nothing, and a new drop starts a new window.
     await vi.advanceTimersByTimeAsync(60_000);
     expect(log.warn).toHaveBeenCalledTimes(2);
     writer.drop('full');
     await vi.advanceTimersByTimeAsync(60_000);
-    expect(log.warn).toHaveBeenLastCalledWith(
-      { dropped: 1, reason: 'full' },
-      'clicks not recorded',
-    );
+    expect(log.warn).toHaveBeenLastCalledWith({ dropped: 1, reason: 'full' }, 'click.dropped');
   });
 
   it('logs a failed write with the keyword and link id only, does not retry and goes on', async () => {
@@ -110,7 +107,7 @@ describe('the click writer', () => {
     const [fieldsLogged, message] = log.error.mock.calls[0] as [Record<string, unknown>, string];
     expect(Object.keys(fieldsLogged).sort()).toEqual(['err', 'keyword', 'linkId']);
     expect(fieldsLogged).toMatchObject({ keyword: 'k1', linkId: 1 });
-    expect(message).toBe('click could not be recorded');
+    expect(message).toBe('click.failed');
     expect(held.map((h) => h.job.linkId)).toEqual([1, 2]);
   });
 
@@ -140,10 +137,23 @@ describe('the click writer', () => {
     await drained;
     expect(held.map((h) => h.job.linkId)).toEqual([1, 2]);
     expect(log.warn).toHaveBeenCalledTimes(1);
-    expect(log.warn).toHaveBeenCalledWith(
-      { dropped: 1, reason: 'shutdown' },
-      'clicks not recorded',
-    );
+    expect(log.warn).toHaveBeenCalledWith({ dropped: 1, reason: 'shutdown' }, 'click.dropped');
+  });
+
+  it('counts a click dropped after the drain began as shutdown and logs it at once', async () => {
+    const { held, record } = holdingRecord();
+    const log = logger();
+    const writer = createClickWriter({ record, log, maxConcurrent: 1, maxQueued: 10 });
+    writer.enqueue(job(1));
+    const drained = writer.drain(2000);
+    writer.enqueue(job(2));
+    expect(log.warn).toHaveBeenCalledWith({ dropped: 1, reason: 'shutdown' }, 'click.dropped');
+    // The hook's own drop (no room, or over the cap) is a shutdown drop too.
+    writer.drop('full');
+    expect(log.warn).toHaveBeenCalledTimes(2);
+    held[0]?.finish();
+    await drained;
+    expect(held).toHaveLength(1);
   });
 
   it('drain drops the rest after its timeout and logs their number at once', async () => {
@@ -157,10 +167,7 @@ describe('the click writer', () => {
     await vi.advanceTimersByTimeAsync(1);
     await drained;
     // One write is still running and three were waiting.
-    expect(log.warn).toHaveBeenCalledWith(
-      { dropped: 4, reason: 'shutdown' },
-      'clicks not recorded',
-    );
+    expect(log.warn).toHaveBeenCalledWith({ dropped: 4, reason: 'shutdown' }, 'click.dropped');
     held[0]?.finish();
     await vi.advanceTimersByTimeAsync(0);
     expect(held).toHaveLength(1);

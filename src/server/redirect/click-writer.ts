@@ -99,7 +99,7 @@ export function createClickWriter(deps: ClickWriterDeps): ClickWriter {
     hasRoom,
     enqueue(job) {
       if (closed) {
-        counter('shutdown').add();
+        this.drop('shutdown');
       } else if (running < deps.maxConcurrent) {
         start(job);
       } else if (queue.length < deps.maxQueued) {
@@ -109,6 +109,11 @@ export function createClickWriter(deps: ClickWriterDeps): ClickWriter {
       }
     },
     drop(reason) {
+      if (closed) {
+        // The process is about to stop: a timer might never fire, so say it now.
+        deps.log.warn({ dropped: 1, reason: 'shutdown' }, t('redirect.clickDropped'));
+        return;
+      }
       counter(reason).add();
     },
     async drain(timeoutMs) {

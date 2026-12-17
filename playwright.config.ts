@@ -65,7 +65,7 @@ export default defineConfig({
     {
       name: 'about',
       testMatch: 'about.spec.ts',
-      dependencies: ['chromium'],
+      dependencies: ['chromium', 'latency'],
       use: { ...devices['Desktop Chrome'], trace: 'off' },
     },
   ],

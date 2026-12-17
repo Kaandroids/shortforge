@@ -23,6 +23,8 @@ export interface HandlerDeps {
   log: Pick<Logger, 'warn'>;
   findByKeyword: FindByKeyword;
   lookupTimeoutMs: number;
+  /** At most this many keyword lookups hold or wait for a pool connection at once. */
+  maxConcurrentLookups: number;
   now: () => number;
   /** Test seam: the window of the `redirect.lookupSlow` line. Default: one minute. */
   slowWindowMs?: number;
@@ -47,15 +49,28 @@ export function createPublicHandler(deps: HandlerDeps): PublicHandler {
     deps.slowWindowMs,
   );
 
+  let inFlight = 0;
+
   /** The lookup, raced against the time limit; the query itself ends by the pool's own timeout. */
   async function lookup(keyword: string): Promise<{ id: number; url: string } | undefined> {
+    // At the cap the visitor gets the 503 at once instead of waiting for a pool connection. A
+    // lookup counts until its query ends, so one that outlived its limit still counts.
+    if (inFlight >= deps.maxConcurrentLookups) {
+      slow.add();
+      throw problem.unavailable();
+    }
     let timer: NodeJS.Timeout | undefined;
     const limit = new Promise<never>((_resolve, reject) => {
       timer = setTimeout(() => reject(new LookupTimeout()), deps.lookupTimeoutMs);
     });
+    inFlight += 1;
     const query = deps.findByKeyword(deps.db, keyword);
     // A query that outlives the limit may fail later; nobody waits for it then.
-    query.catch(() => undefined);
+    query
+      .catch(() => undefined)
+      .finally(() => {
+        inFlight -= 1;
+      });
     try {
       return await Promise.race([query, limit]);
     } catch (err) {
