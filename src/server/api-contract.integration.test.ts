@@ -110,9 +110,8 @@ describe.skipIf(skipWithoutDatabase)('the API contract sweep', () => {
     for (const operation of operations) {
       const expected = isPublic(operation) ? 'none' : isSessionOnly(operation) ? 'session' : 'key';
       const actual = CASES[operation.key]?.as;
-      // A key and a session may both call an operation that is neither public nor session-only.
-      const same = actual === expected || (expected === 'key' && actual === 'session');
-      expect(same, operation.key).toBe(true);
+      // 'key' stands for an operation that a key and a session may both call.
+      expect(actual, operation.key).toBe(expected);
     }
   });
 

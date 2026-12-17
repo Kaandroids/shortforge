@@ -12,21 +12,19 @@ import {
 } from '../../shared/accounts.js';
 import { setupDoneSchema, setupStatusSchema, siteSchema, aboutSchema } from '../../shared/site.js';
 import { linkStatsSchema, overallStatsSchema, publicLinkStatsSchema } from '../../shared/stats.js';
-import { createAccounts, createUser, hasUsers } from '../accounts/index.js';
+import { hasUsers } from '../accounts/index.js';
 import { buildApp } from '../app.js';
-import { createLinks } from '../links/index.js';
 import {
   createLogger,
-  createSetupGate,
+  getLogger,
   prepareSetupToken,
   runMigrations,
   setLogger,
-  siteFeature,
   type Config,
+  type Logger,
   type Db,
 } from '../operations/index.js';
-import { createRedirect } from '../redirect/index.js';
-import { createStats } from '../stats/index.js';
+import { createFeatures } from '../compose.js';
 import { bearerFor, createTestUser, fakePasswords, signIn } from './accounts.js';
 import { captureLogger } from './capture-logger.js';
 import { testConfig } from './config.js';
@@ -222,7 +220,7 @@ export const CASES: Readonly<Record<string, SweepCase>> = {
     error: { status: 401, as: 'none', request: () => Promise.resolve(json('/session', 'DELETE')) },
   },
   'GET /me': {
-    as: 'session',
+    as: 'key',
     success: { status: 200, schema: meSchema, request: () => Promise.resolve(json('/me')) },
     error: { status: 401, as: 'none', request: () => Promise.resolve(json('/me')) },
   },
@@ -480,6 +478,7 @@ export class SweepWorld {
   private cookie = '';
   private key = '';
   private changerCookie?: string;
+  private previousLogger?: Logger;
 
   /** Every answer that `send` has given, for the scans of the absence tests. */
   answers: LightMyRequestResponse[] = [];
@@ -498,17 +497,25 @@ export class SweepWorld {
     this.db = this.testDb.database.db;
     const captured = captureLogger();
     this.lines = captured.lines;
+    try {
+      this.previousLogger = getLogger();
+    } catch {
+      // No logger was set yet: there is nothing to restore.
+    }
     setLogger(captured.logger);
     await runMigrations(this.testDb.database.pool, { log: captureLogger().logger });
     // The injector's address is trusted, so the forwarded address is the client's.
     this.config = testConfig({ TRUST_PROXY: `${SWEEP_ADDRESS}/32`, ...env });
     const passwords = fakePasswords();
     const { db, config } = this;
-    const accounts = createAccounts({ db, config, passwords });
-    const links = createLinks({ db, config, fetchTitle: () => Promise.resolve(null) });
-    const stats = createStats({ db, config, log: captured.logger, countries: fixtureCountries() });
-    const redirect = createRedirect({ db, config, clicks: stats, log: captured.logger });
-    const setup = createSetupGate({ db, hasUsers });
+    const { accounts, links, stats, redirect, setup, site } = createFeatures({
+      config,
+      logger: captured.logger,
+      database: this.testDb.database,
+      passwords,
+      fetchTitle: () => Promise.resolve(null),
+      countries: fixtureCountries(),
+    });
     if (mode === 'setup') {
       const written: string[] = [];
       const logger = createLogger('fatal', { write: (chunk: string) => written.push(chunk) });
@@ -521,18 +528,7 @@ export class SweepWorld {
       database: this.testDb.database,
       version: '1.2.3',
       authenticate: accounts.authenticate,
-      features: [
-        accounts.feature,
-        links.feature,
-        stats.feature,
-        siteFeature({
-          db,
-          config,
-          setup,
-          createUser: (database, input, ctx) => createUser(database, input, ctx, passwords),
-          version: '1.2.3',
-        }),
-      ],
+      features: [accounts.feature, links.feature, stats.feature, site('1.2.3')],
       setupRequired: setup.required,
       redirect,
     });
@@ -575,6 +571,8 @@ export class SweepWorld {
   }
 
   async close(): Promise<void> {
+    // The global logger was replaced by `build`; put the previous one back when there was one.
+    if (this.previousLogger !== undefined) setLogger(this.previousLogger);
     await this.app.close();
     await this.testDb.drop();
   }

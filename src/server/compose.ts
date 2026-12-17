@@ -1,8 +1,14 @@
 import { fileURLToPath } from 'node:url';
 import type { FastifyInstance } from 'fastify';
-import { createAccounts, createUser, hasUsers, purgeExpiredSessions } from './accounts/index.js';
+import {
+  createAccounts,
+  createUser,
+  hasUsers,
+  purgeExpiredSessions,
+  type Passwords,
+} from './accounts/index.js';
 import { buildApp } from './app.js';
-import { createLinks } from './links/index.js';
+import { createLinks, type TitleFetcher } from './links/index.js';
 import {
   createSetupGate,
   siteFeature,
@@ -13,7 +19,40 @@ import {
   type ScheduledTask,
 } from './operations/index.js';
 import { createRedirect } from './redirect/index.js';
-import { createStats, runRetention } from './stats/index.js';
+import { createStats, runRetention, type CountryLookup } from './stats/index.js';
+
+/** The test seams of `createFeatures`; production passes none of them. */
+export interface FeatureSeams {
+  passwords?: Passwords;
+  fetchTitle?: TitleFetcher;
+  countries?: CountryLookup;
+}
+
+/**
+ * The assembly of the features: accounts, links, statistics, redirect and the site routes, in the
+ * order the API registers them. `createCliApp` and the contract sweep both build the application
+ * from this, so the sweep checks what runs.
+ */
+export function createFeatures(
+  deps: { config: Config; logger: Logger; database: Pick<Database, 'db'> } & FeatureSeams,
+) {
+  const { config, logger } = deps;
+  const { db } = deps.database;
+  const accounts = createAccounts({ db, config, passwords: deps.passwords });
+  const links = createLinks({ db, config, fetchTitle: deps.fetchTitle });
+  const stats = createStats({ db, config, log: logger, countries: deps.countries });
+  const redirect = createRedirect({ db, config, clicks: stats, log: logger });
+  const setup = createSetupGate({ db, hasUsers });
+  const site = (version: string) =>
+    siteFeature({
+      db,
+      config,
+      setup,
+      createUser: (database, input, ctx) => createUser(database, input, ctx, deps.passwords),
+      version,
+    });
+  return { accounts, links, stats, redirect, setup, site };
+}
 
 /** The production composition: the accounts and links features and the site routes in the app. */
 export async function createCliApp(deps: {
@@ -23,25 +62,16 @@ export async function createCliApp(deps: {
   version: string;
 }): Promise<FastifyInstance> {
   const { config, logger, database, version } = deps;
-  const accounts = createAccounts({ db: database.db, config });
+  const { accounts, links, stats, redirect, setup, site } = createFeatures(deps);
   // The first unknown-user sign-in must cost the same as any other: wait for the dummy hash.
   await accounts.ready;
-  const links = createLinks({ db: database.db, config });
-  const stats = createStats({ db: database.db, config, log: logger });
-  const redirect = createRedirect({ db: database.db, config, clicks: stats, log: logger });
-  const setup = createSetupGate({ db: database.db, hasUsers });
   return buildApp({
     config,
     version,
     logger,
     database,
     authenticate: accounts.authenticate,
-    features: [
-      accounts.feature,
-      links.feature,
-      stats.feature,
-      siteFeature({ db: database.db, config, setup, createUser, version }),
-    ],
+    features: [accounts.feature, links.feature, stats.feature, site(version)],
     setupRequired: setup.required,
     redirect,
     webRoot: fileURLToPath(new URL('../web', import.meta.url)),

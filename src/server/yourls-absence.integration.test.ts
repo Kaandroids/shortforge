@@ -55,7 +55,10 @@ function namesIn(value: unknown, names: Set<string> = new Set()): Set<string> {
   return names;
 }
 
-const ADDRESS_NAME = /^(ip|ipAddress|ip_address|remoteAddress|clientIp|clientAddress|address)$/i;
+/** A name that could hold a client address: starts or ends with `ip`, or says address or forwarded. */
+const ADDRESS_NAME = /^ip|ip$|address|forwarded/i;
+/** Names that match by spelling and hold no client address. */
+const NOT_AN_ADDRESS: readonly string[] = [];
 
 describe.skipIf(skipWithoutDatabase)('the absence of the YOURLS formats and calls', () => {
   let main: SweepWorld;
@@ -118,6 +121,42 @@ describe.skipIf(skipWithoutDatabase)('the absence of the YOURLS formats and call
           }
         }
       }
+    });
+
+    it('refuses a credential in the URL of an operation that changes something', async () => {
+      for (const query of ['api_key=x', 'token=x', 'password=b']) {
+        const answer = await main.send('key', {
+          method: 'POST',
+          path: `/links?${query}`,
+          payload: { url: 'https://example.test/never' },
+        });
+        const problem = expectContract(answer, 400);
+        expect(problem.detail, query).toBe(CREDENTIAL_DETAIL);
+      }
+    });
+
+    it('refuses a key-shaped value in an innocent parameter and never sends it back', async () => {
+      const value = `sf_${'A1b2C3d4E5'.repeat(5).slice(0, 43)}`;
+      expect(value).toHaveLength(46);
+      const requests: SweepRequest[] = [
+        ...reads().map((operation) => ({
+          method: 'GET' as const,
+          path: `${concretePath(operation.path)}?note=${value}`,
+        })),
+        {
+          method: 'POST',
+          path: `/links?note=${value}`,
+          payload: { url: 'https://example.test/n' },
+        },
+      ];
+      for (const request of requests) {
+        const answer = await main.send('key', request);
+        const problem = expectContract(answer, 400);
+        expect(problem.detail, request.path).toBe(CREDENTIAL_DETAIL);
+        expect(answer.body, request.path).not.toContain(value);
+        expect(JSON.stringify(answer.headers), request.path).not.toContain(value);
+      }
+      expect(JSON.stringify(main.lines)).not.toContain(value);
     });
 
     it('refuses format, action and signature in the body of every operation that changes something', async () => {
@@ -187,7 +226,9 @@ describe.skipIf(skipWithoutDatabase)('the absence of the YOURLS formats and call
     it('names no address in any schema, parameter or response of the document', () => {
       const names = [...namesIn(document)];
       expect(names.length).toBeGreaterThan(50);
-      expect(names.filter((name) => ADDRESS_NAME.test(name))).toEqual([]);
+      expect(
+        names.filter((name) => ADDRESS_NAME.test(name) && !NOT_AN_ADDRESS.includes(name)),
+      ).toEqual([]);
     });
 
     it('returns neither the connection address nor the forwarded address in any answer or log line', async () => {
@@ -196,6 +237,8 @@ describe.skipIf(skipWithoutDatabase)('the absence of the YOURLS formats and call
       }
       expect(main.answers.length).toBeGreaterThan(100);
       expect(setup.answers.length).toBeGreaterThanOrEqual(4);
+      // `GET /healthz` is not scanned: it is outside the API and shows the client address on
+      // purpose, as the operator's check of the proxy settings (it does not go through `send`).
       for (const world of [main, setup]) {
         for (const answer of world.answers) {
           const seen = JSON.stringify({ body: answer.body, headers: answer.headers });
