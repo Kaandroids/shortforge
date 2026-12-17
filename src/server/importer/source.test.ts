@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it } from 'vitest';
 import { startFakeMysql, type FakeMysql } from '../test/fake-mysql.js';
 import { openYourlsSource, SourceError } from './source.js';
@@ -83,5 +84,19 @@ describe('openYourlsSource without a server', () => {
         prefix: 'a`b',
       }),
     ).rejects.toBeInstanceOf(SourceError);
+  });
+});
+
+describe('the mysql2 dependency', () => {
+  it('is pinned to an exact version above the fixes of the 2024 advisories, which has disableEval', () => {
+    const manifest = JSON.parse(readFileSync('package.json', 'utf8')) as {
+      dependencies: Record<string, string>;
+    };
+    const version = manifest.dependencies['mysql2'] ?? '';
+    expect(version).toMatch(/^\d+\.\d+\.\d+$/);
+    const [major = 0, minor = 0, patch = 0] = version.split('.').map(Number);
+    expect(major > 3 || (major === 3 && (minor > 9 || (minor === 9 && patch >= 8)))).toBe(true);
+    const typings = readFileSync('node_modules/mysql2/typings/mysql/lib/Connection.d.ts', 'utf8');
+    expect(typings).toContain('disableEval');
   });
 });

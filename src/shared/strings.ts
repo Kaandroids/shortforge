@@ -93,7 +93,6 @@ Reads the links and clicks of a YOURLS database. The database is read only.
   'importer.shorturlUnsupported':
     'The shorturl column of {table} has a character set the importer cannot match exactly.',
   'importer.stopped': 'The import stopped on an error ({code}).',
-  'importer.sourceError': 'The YOURLS database could not be read ({code}).',
   'importer.sourceErrorMessage': 'YOURLS source error',
   'importer.foundTitle': 'YOURLS database read. Nothing was written.',
   'importer.foundLinks': 'Links found',
