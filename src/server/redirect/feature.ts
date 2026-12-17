@@ -42,6 +42,10 @@ export interface Redirect {
 
 const DRAIN_MS = 2000;
 const MINUTE_MS = 60_000;
+/** Clicks counted per address and link in a minute; further visits are redirected, not counted. */
+export const CLICKS_PER_ADDRESS_PER_MINUTE = 10;
+/** Keyword lookups running at once; beyond that a visitor gets the 503 page at once. */
+export const MAX_CONCURRENT_LOOKUPS = 4;
 
 /** Builds the redirect part of the application: the handler of public paths and the click writer. */
 export function createRedirect(deps: RedirectDeps): Redirect {
@@ -55,7 +59,7 @@ export function createRedirect(deps: RedirectDeps): Redirect {
   });
   // The same in-memory fixed-window store as the sign-in limits: one count per address and link.
   const cap = createAttemptLimit({
-    max: deps.clicksPerAddressPerMinute ?? 10,
+    max: deps.clicksPerAddressPerMinute ?? CLICKS_PER_ADDRESS_PER_MINUTE,
     timeWindowMs: MINUTE_MS,
     size: 10_000,
     now,
@@ -70,7 +74,7 @@ export function createRedirect(deps: RedirectDeps): Redirect {
     log: deps.log,
     findByKeyword: deps.findByKeyword ?? findByKeyword,
     lookupTimeoutMs: deps.lookupTimeoutMs ?? 3000,
-    maxConcurrentLookups: deps.maxConcurrentLookups ?? 4,
+    maxConcurrentLookups: deps.maxConcurrentLookups ?? MAX_CONCURRENT_LOOKUPS,
     now,
   });
 

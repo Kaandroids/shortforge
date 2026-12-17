@@ -12,7 +12,7 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
-import { variableNames } from './operations/index.js';
+import { VARIABLE_NAMES } from './operations/index.js';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const read = (file: string) => readFileSync(resolve(root, file), 'utf8');
@@ -111,7 +111,7 @@ describe('the application service', () => {
   });
 
   it('receives the eleven variables, DATABASE_URL and NODE_OPTIONS and nothing else', () => {
-    const names = variableNames;
+    const names = VARIABLE_NAMES;
     expect(names).toHaveLength(11);
     expect(Object.keys(app.environment ?? {}).sort()).toEqual([...names, 'NODE_OPTIONS'].sort());
   });

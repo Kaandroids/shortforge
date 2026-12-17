@@ -6,110 +6,110 @@ Shortforge is an unofficial rewrite of [YOURLS](https://yourls.org) in TypeScrip
 
 ## Status
 
-Under construction. Only the foundation exists: configuration, migrations, logging, security headers, a health endpoint and an empty admin start page. There are no releases yet.
+Shortforge shortens links, redirects them, records privacy-friendly statistics, has an admin app and a REST API, and imports links and clicks from YOURLS. Each release is listed on the [releases page](https://github.com/kaandroids/shortforge/releases) with its notes, the image digest and an SBOM; this README describes the release whose tag it belongs to.
 
-## Quick start with Compose
+## Requirements
 
-You need Docker with Compose. This runs the published image; nothing is built. The image appears with the first release (a `v*` tag); until then, build it from a clone instead:
+- A Linux machine with 2 GB of memory.
+- Docker Engine 27 or later, with IPv6 in the kernel (see [Running behind a proxy](#running-behind-a-proxy) if it has none).
+- Docker Compose 2.24 or later.
+- A domain name pointing at the machine, for TLS.
 
-```sh
-(umask 077 && cp .env.example .env) # then fill in the empty values (PUBLIC_URL, POSTGRES_PASSWORD, SHORTFORGE_DB_PASSWORD and the password in DATABASE_URL)
-docker compose -f compose.yaml -f compose.dev.yaml up -d --build
-```
+Nothing else: no PHP, no PHP extensions and no database server of your own. PostgreSQL runs in its own container.
 
-With a release available:
+## Quick start
 
-```sh
-(umask 077 && cp .env.example .env) # then fill in the empty values (PUBLIC_URL, POSTGRES_PASSWORD, SHORTFORGE_DB_PASSWORD and the password in DATABASE_URL)
-docker compose pull
-docker compose up -d
-```
-
-**First-run setup.** While no user exists, the application writes a one-time setup token to its log. Read it with:
+These steps run the published image behind Caddy, which gets a TLS certificate for your domain. Set `v` to the release you want (see the releases page), download its deployment files from the release into a new folder and check them against the release's `SHA256SUMS`:
 
 ```sh
-docker compose logs shortforge | grep setup.token
+v=1.0.0
+mkdir shortforge && cd shortforge
+base="https://github.com/kaandroids/shortforge/releases/download/v$v"
+for f in SHA256SUMS compose.yaml compose.caddy.yaml Caddyfile env.example 10-shortforge-role.sh; do
+  curl --proto '=https' -fsSLO "$base/$f"
+done
+sha256sum -c --ignore-missing SHA256SUMS
+mkdir initdb && mv 10-shortforge-role.sh initdb/
+(umask 077 && cp env.example .env)
+chmod 600 .env
 ```
 
-The line is JSON with `"event":"setup.token"` and the token in its `token` field. Open <http://127.0.0.1:3000/admin>, which leads to the setup screen, enter the token, the site name and the first username and password, then sign in. The token works once. If you missed it, restart the container (`docker compose restart shortforge`): each start without a user makes a new token.
+`sha256sum` must print `OK` for each of the five files; stop if it does not. The release names the example file `env.example`, because GitHub renames release files whose name starts with a dot. Download the files with your usual permissions, as above, and create only `.env` under `umask 077`: the database and Caddy containers must be able to read the init script and the `Caddyfile`.
 
-`SHORTFORGE_VERSION` in `.env` names the release to run and has no default: `docker compose pull` never moves an installation to a new release, and changing the version does (see [Security of the deployment](#security-of-the-deployment)). Generate both passwords with `openssl rand -hex 32`. The application listens on <http://127.0.0.1:3000>, on this machine only; PostgreSQL is not published. `/admin` is the admin app and `GET /healthz` reports the version, the database state and the client address as the application sees it.
+Fill in `.env`:
 
-To serve a domain with automatic TLS, set `SHORTFORGE_DOMAIN` in `.env`, point the domain at your machine and add the Caddy override. Only Caddy listens publicly, on ports 80 and 443:
+- `PUBLIC_URL`: the address of your site, such as `https://links.example.com`;
+- `SHORTFORGE_DOMAIN`: the same domain without the scheme, such as `links.example.com`;
+- `POSTGRES_PASSWORD` and `SHORTFORGE_DB_PASSWORD`: run `openssl rand -hex 32` once for each;
+- `SHORTFORGE_VERSION`: the release, the same as `v` above. To pin the exact image, add its digest from the release notes: `SHORTFORGE_VERSION=1.0.0@sha256:...`.
+
+The other values can stay as they are; `DATABASE_URL` in `.env` is used only for development (see [Configuration](#configuration)). Then start the stack:
 
 ```sh
 docker compose -f compose.yaml -f compose.caddy.yaml up -d
 ```
 
-Set `TRUST_PROXY` in `.env` to the address of your reverse proxy, or to `none` when nothing sits in front of the application (the Caddy override sets it). Left unset, the application believes `X-Forwarded-For` from every private address, the sign-in limits can be bypassed with forged headers, and startup logs a warning. See [Running behind a proxy](#running-behind-a-proxy).
+Only Caddy listens publicly, on ports 80 and 443; the override leaves the application's own port unpublished, and PostgreSQL is never published. Without the override, the application listens on `127.0.0.1:3000`, on this machine only. `/admin` is the admin app and `GET /healthz` reports the version, the database state and the client address as the application sees it.
 
-Back up the database with `docker compose exec db pg_dump -U postgres shortforge > backup.sql` (use your `POSTGRES_USER` and `POSTGRES_DB`): backups and restores use the maintenance superuser, not the application's role.
+Every later `docker compose up` and `docker compose pull` takes the same two `-f` options, or the application loses its proxy settings; `logs`, `exec`, `run`, `stop` and `start` work without them, as in the examples below. Without Caddy (for example behind a proxy you already run), leave out both `-f` options and `compose.caddy.yaml`, and set `TRUST_PROXY` (see [Running behind a proxy](#running-behind-a-proxy)).
 
-## Security of the deployment
+To build the image from a clone instead, for example before a release exists, use `docker compose -f compose.yaml -f compose.dev.yaml up -d --build` in the clone (see [Development](#development)).
 
-The Compose files run with least privilege ([ADR 0029](docs/adr/0029-least-privilege-compose-deployment.md)). They need Docker Engine 27 or later and Compose 2.24 or later.
+## First-run setup
 
-- **Two database roles.** `POSTGRES_USER` (`postgres` in `.env.example`) is the maintenance superuser, for backups, restores and the first initialisation. The application connects as `SHORTFORGE_DB_USER`, its own role: owner of `POSTGRES_DB`, not a superuser, with no right to create roles or databases and no access to other databases. `initdb/10-shortforge-role.sh` creates it once, on an empty database volume. The script is mounted read-only, reads the password through the environment (never through a command line), and refuses a role named like the superuser and a password that is not at least 32 hexadecimal characters (`openssl rand -hex 32`). When it refuses, the database container stops and restarts but never becomes healthy (its healthcheck needs the application's role); read the reason with `docker compose logs db`, then remove the half-initialised volume with `docker compose down -v` and start again. A database volume made before this role existed has none: see _Upgrading from an earlier installation_ below.
-
-**Upgrading from an earlier installation** (one that connected as `POSTGRES_USER`). The existing volume has no application role, so it is recreated:
-
-1. Back up with the old superuser: `docker compose exec db pg_dump --no-owner -U <old POSTGRES_USER> <POSTGRES_DB> > backup.sql`.
-2. `docker compose down -v` (this removes the database volume).
-3. In `.env`, set `POSTGRES_USER=postgres`, add `SHORTFORGE_DB_USER` and `SHORTFORGE_DB_PASSWORD` (`openssl rand -hex 32`) and set `SHORTFORGE_VERSION`. Do not reuse the old `POSTGRES_USER` as `SHORTFORGE_DB_USER`: the script refuses equal names, and a role that already owns objects in a restored dump is not the clean application role.
-4. `docker compose up -d db`, wait until it is healthy, restore with the new superuser (`docker compose exec -T db psql -U postgres -d <POSTGRES_DB> < backup.sql`), then give the tables to the application's role: `docker compose exec db psql -U postgres -d <POSTGRES_DB> -c "REASSIGN OWNED BY postgres TO <SHORTFORGE_DB_USER>"`.
-5. `docker compose up -d`.
-
-- **Only the variables each service needs.** The application receives its own settings, never the superuser password. The database receives only its own variables.
-- **Hardened containers.** Every service runs with a read-only file system (and small, size-limited temporary file systems where it needs them), with all Linux capabilities dropped, `no-new-privileges` and a limit on processes. PostgreSQL gets back the five capabilities its entrypoint needs to prepare its directories and switch to its own user; Caddy gets back `NET_BIND_SERVICE`. Memory is limited to 512 MB for the application and the database and 128 MB for Caddy. A program that needs a writable path outside its volumes fails; report it.
-- **A pinned version.** `SHORTFORGE_VERSION` is required. Add `@sha256:...` from the release notes (`1.0.0@sha256:...`) to pin the exact image. The image holds no npm, npx, yarn or corepack, and CI scans it for known vulnerabilities on every pull request.
-- **Keep `.env` private.** Create it with `umask 077` and keep it at `chmod 600`; it holds passwords.
-
-## Using Shortforge
-
-Signed-in users create, edit and delete short links, and every user may edit and delete every link. Without a keyword, one is generated; `KEYWORD_LENGTH` sets its length. A long URL that already has a short link answers with that link, unless `ALLOW_DUPLICATE_URLS` is on. The words `admin`, `api`, `assets`, `healthz`, `livez`, `readyz`, `metrics`, `static`, `setup`, `robots.txt` and `favicon.ico`, and anything that starts with a dot, are never keywords. Each user, with sessions and API keys together, may create 60 links a minute.
-
-Titles are fetched only from public addresses, on ports 80 and 443 ([ADR 0027](docs/adr/0027-title-fetch-address-policy-and-pinning.md)). Do not run Shortforge behind a NAT64 gateway that uses its own prefix, or block that prefix at the firewall: such addresses map private IPv4 addresses to IPv6 addresses that look public, and the check cannot recognise them.
-
-### Bookmarklet and shortening by typing
-
-The Tools page in the admin area has one bookmarklet. Drag its button to your bookmarks bar; on any page, select it to open the quick-shorten form in a new tab, filled with that page's address and title. The form creates a link only when you select Shorten, and the page you came from never sees it (the tab opens with `noopener`). The bookmarklet holds no password, key or session: it only carries the site address from `PUBLIC_URL` and, when run, the address and title of the current page. If you cannot drag it, copy the code from the page and paste it as the address of a new bookmark. Selecting the button on the Tools page itself does nothing.
-
-You can also type the short domain in front of any address, for example `https://short.example/https://example.com/page`. That opens the same form with the address filled in, query string included, and it also creates nothing until you confirm. You must be signed in; otherwise you are sent to the sign-in page and back.
-
-### API
-
-Create an API key on the Account screen, then call the link endpoints under `/api/v1`. A key needs no `Origin` header; a browser session does.
+While no user exists, the application writes a one-time setup token to its log. Read it with:
 
 ```sh
-curl -H "Authorization: Bearer $SHORTFORGE_KEY" -H "Content-Type: application/json" \
-  -d '{"url":"https://example.com"}' https://short.example/api/v1/links
+docker compose logs shortforge | grep setup.token
 ```
 
-The answer is `201` with the new link, or `200` with the existing link when the URL already has one. Read, edit and delete a link by its id with `GET`, `PATCH` and `DELETE` on `/api/v1/links/{id}`; `GET /api/v1/links/expand?shortUrl=...` (or `?keyword=...`) finds a link from its short URL. The OpenAPI document is at `/api/v1/openapi.json`. If you call YOURLS today, [the mapping from the YOURLS API](docs/yourls-api-mapping.md) names the Shortforge call for each of its calls.
+The line is JSON with `"event":"setup.token"` and the token in its `token` field. Open `https://<your domain>/admin`, which leads to the setup screen, enter the token, the site name and the first username and password, then sign in. The token works once. If you missed it, restart the container (`docker compose restart shortforge`): each start without a user makes a new token.
 
-### Short links and statistics
+## Configuration
 
-A visitor who opens `https://short.example/abc` is sent on with a `302` redirect to the long URL. The answer is never cached (`Cache-Control: private, no-store`), carries `X-Robots-Tag: noindex` and has no body, so editing or deleting a link takes effect at once. Keywords are case-sensitive: `Abc` and `abc` are two links. A trailing slash and a query string are ignored, and the query string is not passed on to the long URL. An unknown or malformed address gets a small 404 page, and while the database is unreachable a redirect answers `503`.
+The application reads these eleven variables from its environment, and nothing else: there is no configuration file. Unset and empty both mean the default. A missing or invalid value stops the start with one message that names every faulty variable and never shows a value. In Compose, set them in `.env`; `compose.yaml` passes each one to the application, except `DATABASE_URL`, which it builds itself.
 
-Every `GET` that redirects counts one click, recorded after the answer has been sent. `HEAD` requests are not counted. Crawlers and other bots are counted like anyone else, and nothing switches recording off. At most 10 clicks a minute are counted for one address on one link, so a single address cannot inflate a count quickly; the visitor is still redirected. Under a very heavy load (more than 1,000 clicks waiting to be written) further clicks are dropped and counted in one log line a minute (`click.dropped`); a click that fails to be written is logged as `click.failed` with its keyword and link id and not retried. The server waits up to 2 seconds for waiting clicks when it stops.
+<!-- configuration:start -->
 
-The address behind a click is the connection's address, or the one in `X-Forwarded-For` when the connection comes from a proxy listed in `TRUST_PROXY` (see [Running behind a proxy](#running-behind-a-proxy)). No header of a CDN is read.
+| Variable               | Default                                            | Meaning                                                                                                                                                                                                                                          |
+| ---------------------- | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `PUBLIC_URL`           | required                                           | The public address of the site: an `http` or `https` origin without a path, query or fragment (a trailing slash is removed). Short URLs are built from it. With `http` on a host other than localhost, startup warns that cookies are not secure |
+| `DATABASE_URL`         | required                                           | The PostgreSQL connection string (`postgres://` or `postgresql://`). Compose builds it from `SHORTFORGE_DB_USER`, `SHORTFORGE_DB_PASSWORD` and `POSTGRES_DB`; the value in `.env` is for `pnpm dev` and the tests                                |
+| `SITE_TIMEZONE`        | `UTC`                                              | The IANA time zone of the statistics' days and of the dates in the admin app, such as `Europe/Berlin`                                                                                                                                            |
+| `CLICK_RETENTION_DAYS` | `180`                                              | Days a click event is kept, 0 to 3650; older events are deleted once a day. `0` keeps them for ever. Daily counts are kept as long as the link                                                                                                   |
+| `PUBLIC_STATS`         | `true`                                             | `true` shows each link's statistics at its short URL followed by `+`; `false` answers 404 there                                                                                                                                                  |
+| `ALLOW_DUPLICATE_URLS` | `false`                                            | `true` gives a long URL a new short link each time; `false` answers with its existing link                                                                                                                                                       |
+| `KEYWORD_LENGTH`       | `6`                                                | The length of generated keywords, 1 to 100                                                                                                                                                                                                       |
+| `TRUST_PROXY`          | `10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fc00::/7` | Comma-separated addresses or CIDR ranges of the proxies whose `X-Forwarded-For` is believed, or `none`. `*` and `true` are refused. See [Running behind a proxy](#running-behind-a-proxy)                                                        |
+| `CORS_ORIGINS`         | empty                                              | Comma-separated origins (such as `https://app.example.com`) whose pages may call the API from a browser; `*` is refused                                                                                                                          |
+| `HOME_URL`             | empty                                              | Where a visit to the bare domain (`/`) is redirected; empty sends it to the admin app                                                                                                                                                            |
+| `LOG_LEVEL`            | `info`                                             | `fatal`, `error`, `warn`, `info`, `debug` or `trace`                                                                                                                                                                                             |
 
-Opening `https://short.example/abc+` shows the public statistics page of the link, with no sign-in. It is sent with `no-store` and `noindex`, counts no click, and answers the same 404 page as an unknown keyword when `PUBLIC_STATS` is `false` or the link does not exist. Typing `https://short.example/https://example.com/page?a=1` in front of a long URL opens the quick-shorten form of the admin app with that URL filled in (after sign-in); nothing is created by the request, and the address is never written to a log. No page of Shortforge may be shown in a frame (`frame-ancestors 'none'`).
+<!-- configuration:end -->
 
-### Abuse
+Compose itself reads these, from `.env` (`YOURLS_NETWORK` from the command line of an import); the application never sees them:
 
-A short link is an open redirect by nature: anyone with an account can create links that carry your domain's reputation, so give accounts only to people you trust. To find every link to a reported target, search the link list by URL. Delete a reported link and it stops redirecting at once; nothing is cached. Rate limits for the public paths need a module of your reverse proxy (for Caddy, a third-party module such as `caddy-ratelimit` and a custom build). For sizing: one redirect costs one indexed lookup of about a millisecond, so the reference machine serves hundreds of redirects a second, far above a few thousand a day.
+<!-- compose-variables:start -->
 
-The cap of 10 clicks a minute is per address, so someone with many addresses can still inflate a count; the counts are not proof of reach. At most 6 keyword lookups run at once; beyond that a visitor gets the `503` page at once. Every database statement of the application ends after 5 seconds, and a redirect waits at most 3 seconds for its lookup before it answers `503`.
+| Variable                 | Meaning                                                                                                                                                       |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POSTGRES_USER`          | The maintenance superuser of PostgreSQL (`postgres`), for backups, restores and the first initialisation; never used by the application                       |
+| `POSTGRES_PASSWORD`      | Its password: `openssl rand -hex 32`                                                                                                                          |
+| `POSTGRES_DB`            | The database name (`shortforge`)                                                                                                                              |
+| `SHORTFORGE_DB_USER`     | The application's own database role (`shortforge`); its name must differ from `POSTGRES_USER` (see [Security of the deployment](#security-of-the-deployment)) |
+| `SHORTFORGE_DB_PASSWORD` | Its password: `openssl rand -hex 32`, at least 32 hexadecimal characters                                                                                      |
+| `SHORTFORGE_VERSION`     | The release to run, such as `1.0.0`, optionally with the image digest (`1.0.0@sha256:...`). Required; changing it is how you upgrade                          |
+| `SHORTFORGE_DOMAIN`      | The domain Caddy serves and gets a certificate for (only with `compose.caddy.yaml`)                                                                           |
+| `YOURLS_NETWORK`         | The Docker network of a YOURLS database to import from (only with `compose.import-network.yaml`, see [Moving from YOURLS](#moving-from-yourls))               |
 
-### Checking the redirect time
+<!-- compose-variables:end -->
 
-`pnpm exec tsx scripts/latency.ts https://short.example some-keyword` sends 50 requests a second for 20 seconds, each from its own address, and fails when the 95th percentile of the answer time is 50 ms or more. Run it on the server's host or close to it: from far away it measures the network too, not only the server. The end-to-end suite runs the same measurement against the built image, and also checks the server's own timings and that every click was recorded.
+The importer reads two more, from the environment of the one-off container, never from `.env` (see [Importing from YOURLS](#importing-from-yourls)):
 
-### Short links can be guessed
-
-A short link is not a secret. Random keywords make guessing harder but not impossible, more so when they are short: keep `KEYWORD_LENGTH` at 6 or more, and do not shorten links to documents that must stay private.
+| Variable                | Meaning                                                                                                           |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `YOURLS_MYSQL_URL`      | The YOURLS database, `mysql://USER@HOST[:PORT]/DATABASE[?ssl=required\|verify[&ssl-ca=PATH]]`, without a password |
+| `YOURLS_MYSQL_PASSWORD` | The password of that database user                                                                                |
 
 ## Running behind a proxy
 
@@ -118,6 +118,9 @@ The application learns a visitor's address from the `X-Forwarded-For` header, bu
 - **With the Caddy override** (`compose.caddy.yaml`), Caddy has the fixed addresses `10.213.0.2` and `fd5f:213::2` on its own `proxy` network, which has IPv6 so that a visitor keeps their own address, and the override sets `TRUST_PROXY=10.213.0.2,fd5f:213::2`. Caddy is the only proxy the application trusts. Host processes reach the application from the bridge gateway `10.213.0.1`, which is not trusted, so they cannot pretend to be someone else. If `10.213.0.0/29` or `fd5f:213::/64` collides with a network of yours, change the subnets, the addresses and `TRUST_PROXY` together. On a host with IPv6 turned off in the kernel, remove the IPv6 lines of the override and the IPv6 entry of `TRUST_PROXY`.
 - **Logs.** Caddy's access log is off. The `Caddyfile` filters Caddy's own lines (errors, TLS): client addresses are masked to IPv4 /16 and IPv6 /32, and the query string and the request headers are removed, so the proxy keeps no raw address either. Do not turn on `debug` logging, which writes raw addresses into the message text. It also gives a client 30 seconds to send a request body and keeps idle connections to the application for 60 seconds.
 - **With another proxy**, keep its idle timeout towards the application shorter than the application's keep-alive timeout of 75 seconds, or it will reuse connections the application has closed and answer 502 to some POST requests (nginx `keepalive_timeout` and the 60 s default of an AWS load balancer fit). Set `TRUST_PROXY` to that proxy's address or range, as narrow as you can. The default (`10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fc00::/7`) trusts every private network, which suits a setup where only your proxy can reach the application and nothing else does. `none` trusts no proxy, and the wildcards `*` and `true` are refused.
+- **With Caddy installed on the host** instead of the override, run `compose.yaml` alone and point Caddy at `127.0.0.1:3000`. The application then sees Caddy's connections coming from the gateway address of the Compose network: run `curl -s http://127.0.0.1:3000/healthz` on the host and read `clientAddress`. Set `TRUST_PROXY` to that one address and nothing wider.
+- **With a CDN in front of Caddy**, list the CDN's published address ranges in Caddy's `trusted_proxies` server option, so that Caddy passes on the visitor's address. Otherwise every visitor gets the CDN's address, shares its rate limit counters and gets its country in the statistics. Country headers of a CDN are never read.
+- **After any change** to the proxy, `TRUST_PROXY` or the networks, check `/healthz` as below.
 - **Check it.** `GET /healthz` shows the address the application resolved for your request, and whether it came through a trusted proxy:
 
   ```sh
@@ -129,16 +132,35 @@ The application learns a visitor's address from the `X-Forwarded-For` header, bu
 
 - **Do not trust more than you need.** A wide `TRUST_PROXY` lets anyone who can reach the application through a trusted range send a made-up `X-Forwarded-For` and choose the address that is counted: they can dodge the rate limits or use up someone else's. Never publish the application's own port on a public interface while a wide range is trusted; the Compose files publish it on `127.0.0.1` only.
 
+## Security of the deployment
+
+The Compose files run with least privilege ([ADR 0029](docs/adr/0029-least-privilege-compose-deployment.md)). They need Docker Engine 27 or later and Compose 2.24 or later.
+
+- **Two database roles.** `POSTGRES_USER` (`postgres` in `.env.example`) is the maintenance superuser, for backups, restores and the first initialisation. The application connects as `SHORTFORGE_DB_USER`, its own role: owner of `POSTGRES_DB`, not a superuser, with no right to create roles or databases and no access to other databases. `initdb/10-shortforge-role.sh` creates it once, on an empty database volume. The script is mounted read-only, reads the password through the environment (never through a command line), and refuses a role named like the superuser and a password that is not at least 32 hexadecimal characters (`openssl rand -hex 32`). When it refuses, the database container stops and restarts but never becomes healthy (its healthcheck needs the application's role); read the reason with `docker compose logs db`, then remove the half-initialised volume with `docker compose down -v` and start again. A database volume made before this role existed has none: see _Upgrading from an earlier installation_ below.
+
+**Upgrading from an earlier installation** (one that connected as `POSTGRES_USER`). The existing volume has no application role, so it is recreated:
+
+1. Back up with the old superuser, leaving out owners and privileges: `umask 077 && docker compose exec -T db pg_dump --no-owner --no-privileges -U <old POSTGRES_USER> <POSTGRES_DB> > backup.sql`.
+2. `docker compose down -v` (this removes the database volume).
+3. In `.env`, set `POSTGRES_USER=postgres`, add `SHORTFORGE_DB_USER` and `SHORTFORGE_DB_PASSWORD` (`openssl rand -hex 32`) and set `SHORTFORGE_VERSION`. Do not reuse the old `POSTGRES_USER` as `SHORTFORGE_DB_USER`: the script refuses equal names, and a role that already owns objects in a restored dump is not the clean application role.
+4. `docker compose up -d db` and wait until it is healthy. Restore as the application's role, so that it owns every schema, table and sequence the dump creates: `docker compose exec -T db sh -c 'psql -v ON_ERROR_STOP=1 -q -U "$SHORTFORGE_DB_USER" -d "$POSTGRES_DB"' < backup.sql`. `docker compose exec db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "\dt public.*"'` then shows `SHORTFORGE_DB_USER` as the owner of every table.
+5. `docker compose up -d`, and check that `GET /healthz` answers `"database":"ok"` and your links are there. Then delete `backup.sql` (`rm backup.sql`), or keep it as you keep your other backups.
+
+- **Only the variables each service needs.** The application receives its own settings, never the superuser password. The database receives only its own variables.
+- **Hardened containers.** Every service runs with a read-only file system (and small, size-limited temporary file systems where it needs them), with all Linux capabilities dropped, `no-new-privileges` and a limit on processes. PostgreSQL gets back the five capabilities its entrypoint needs to prepare its directories and switch to its own user; Caddy gets back `NET_BIND_SERVICE`. Memory is limited to 512 MB for the application and the database and 128 MB for Caddy. A program that needs a writable path outside its volumes fails; report it.
+- **A pinned version.** `SHORTFORGE_VERSION` is required. Add `@sha256:...` from the release notes (`1.0.0@sha256:...`) to pin the exact image. The image holds no npm, npx, yarn or corepack, and CI scans it for known vulnerabilities on every pull request.
+- **Keep `.env` private.** Create it with `umask 077` and keep it at `chmod 600`; it holds passwords.
+
 ## Operator commands
 
 The image runs `shortforge` with a command. `serve` is the default; the others run once and stop. Run them in a one-off container of the Compose stack, with `-T` when you pipe input:
 
-| Command                                           | What it does                                                                                                                                 | Exit codes                                                                          |
-| ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
-| `migrate`                                         | Applies the pending database migrations (the server does this at start too) and prints the name of each one on stdout, or `Nothing to apply` | 0 done, 1 failed                                                                    |
-| `user:reset-password USERNAME [--password-stdin]` | Sets a new password, ends every session of the user and keeps their API keys                                                                 | 0 done, 1 failed (unknown user, password refused), 2 wrong arguments or no terminal |
-| `import-yourls ARGS`                              | Imports links and clicks from a YOURLS database; everything after the name goes to the importer                                              | 0 done, 1 failed, 2 wrong arguments                                                 |
-| `help`                                            | Prints the usage on stdout                                                                                                                   | 0                                                                                   |
+| Command                                           | What it does                                                                                                                                          | Exit codes                                                                          |
+| ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| `migrate`                                         | Applies the pending database migrations (the server does this at start too) and prints the name of each one on stdout, or `Nothing to apply`          | 0 done, 1 failed                                                                    |
+| `user:reset-password USERNAME [--password-stdin]` | Sets a new password, ends every session of the user and keeps their API keys                                                                          | 0 done, 1 failed (unknown user, password refused), 2 wrong arguments or no terminal |
+| `import-yourls ARGS`                              | Imports links and clicks from a YOURLS database; everything after the name goes to the importer (see [Importing from YOURLS](#importing-from-yourls)) | 0 done, 1 failed, 2 wrong arguments                                                 |
+| `help`                                            | Prints the usage on stdout                                                                                                                            | 0                                                                                   |
 
 An unknown command, or extra arguments to `serve`, `migrate` or `help`, print the usage on stderr and exit with 2.
 
@@ -159,11 +181,144 @@ docker compose run --rm shortforge user:reset-password alice 2> >(tee -a operato
 With a terminal (no `-T`), Docker gives the container a pseudo-terminal that merges stderr into stdout, so the `2>` redirect does not capture the audit line `user.password_reset`. When the audit log matters, use `-T` with `--password-stdin`. To read the password from a script, or to keep the audit line, pass one line of at most 4 KiB on stdin and leave the terminal out with `-T` (`--password-stdin` refuses a terminal):
 
 ```sh
-docker compose run --rm -T shortforge user:reset-password alice --password-stdin \
-  < new-password.txt 2> >(tee -a operator-audit.log >&2)
+read -rs P
+printf '%s\n' "$P" | docker compose run --rm -T shortforge user:reset-password alice --password-stdin \
+  2> >(tee -a operator-audit.log >&2)
+unset P
 ```
 
+`read -rs` takes the password without echo and `printf` is a shell builtin, so the password is in no file, no process list and no shell history.
+
 The password follows the rule of the sign-in screen (12 to 128 characters). An unknown user is refused before the password is read.
+
+### Importing from YOURLS
+
+`import-yourls` copies the links and clicks of a YOURLS 1.8 or later database (MySQL or MariaDB) into Shortforge. It reads YOURLS in one read-only transaction and never changes it. [Moving from YOURLS](#moving-from-yourls) walks through a whole move; this is the command itself.
+
+| Argument                     | Meaning                                                                                                                                                      |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `--owner USERNAME`           | Required. The Shortforge user every imported link belongs to; the user must exist                                                                            |
+| `--mysql-url URL`            | The YOURLS database, `mysql://USER@HOST[:PORT]/DATABASE[?ssl=required\|verify[&ssl-ca=PATH]]`; else `YOURLS_MYSQL_URL`. Never with a password: it is refused |
+| `--prefix P`                 | The YOURLS table prefix, `yourls_` by default; may be empty                                                                                                  |
+| `--dry-run`                  | Run every rule and print the report, write nothing                                                                                                           |
+| `--on-conflict skip\|rename` | A link whose keyword cannot be used here (taken, reserved or invalid) is skipped (default) or gets a new random keyword                                      |
+| `--batch-size N`             | Links per database transaction, 1 to 1,000 (default 100)                                                                                                     |
+
+The password comes only from the environment variable `YOURLS_MYSQL_PASSWORD`. Type it without echo into your shell and pass both variables by name with `-e`, so that no value appears on a command line, in the process list or in the shell history, and unset them afterwards. For a YOURLS database on another machine:
+
+```sh
+umask 077
+read -rs YOURLS_MYSQL_PASSWORD && export YOURLS_MYSQL_PASSWORD
+export YOURLS_MYSQL_URL='mysql://yourls_reader@db.example.com/yourls?ssl=verify'
+docker compose run --rm -T -e YOURLS_MYSQL_URL -e YOURLS_MYSQL_PASSWORD \
+  shortforge import-yourls --owner alice --dry-run 2> >(tee -a operator-audit.log >&2)
+unset YOURLS_MYSQL_PASSWORD YOURLS_MYSQL_URL
+```
+
+Give the importer a database user with `SELECT` on the two tables `yourls_url` and `yourls_log` and nothing else; the options table and the YOURLS users are never read.
+
+To reach a YOURLS database on this host or on a Docker network of this host, download `compose.import.yaml` or `compose.import-network.yaml` of your release the same way as the files of the quick start (they are listed in its `SHA256SUMS`), and add it with `-f` (see [Moving from YOURLS](#moving-from-yourls)).
+
+`docker compose run --rm` removes its container when the run ends. If a run was killed or the terminal closed, check `docker ps -a` for a leftover `shortforge-run-...` container and remove it with `docker rm -f`: its settings hold the YOURLS password.
+
+- **Encryption.** A remote database needs `ssl=verify`: the connection is encrypted and the server's certificate and host name are checked against the trusted authorities, or against your own authority with `ssl-ca=/run/yourls-ca.pem` and `-v /path/to/ca.pem:/run/yourls-ca.pem:ro` on the `run` command. `ssl=required` encrypts without checking the certificate, so it is accepted only for local hosts: loopback and private addresses, a host name without a dot, and `host.docker.internal`. A host name without a dot counts as local because it must be a Docker service on the network the import joins; do not use one for anything else. Without `ssl` the connection is not encrypted; use that only on the same machine, on a Docker network or through an SSH tunnel.
+- **The server's public key.** A MySQL account using `caching_sha2_password`, reached without TLS, may need the server's public key to send the password. The importer asks the server for it only for the local hosts above. A remote host without `ssl` that needs it stops the run with `The server asks for the password over an unencrypted connection to a remote host: use ssl=verify.`. A server that asks for the password in clear text gets nothing, and the run stops.
+- **Dry run first.** `--dry-run` runs every batch exactly as a real run and rolls it back, so its report shows the numbers the real run will give, but it takes about as long. It still uses up link ids: rolled-back rows consume their sequence values, so the ids of later links have a gap. The random keywords it shows for renamed links are not the ones the real run draws.
+- **Back up first.** Back up Shortforge before the real run (see [Backup and restore](#backup-and-restore)); restoring that backup is how you undo an import. Batches already committed stay when a run stops on an error or on Ctrl-C; run the same command again to continue, and links already imported are skipped.
+- **Report and audit.** The report is printed on stdout and lists skipped and renamed links by keyword. Each run that gets past its arguments and the start-up checks writes one audit event `import.completed` on stderr, with the counts, whether it was a dry run and how it ended, and never a keyword, URL, host or database name; the command above appends it to `operator-audit.log`. Exit codes: 0 when the run finished (skipped links are reported, not an error), 1 when it stopped, 2 for wrong arguments, before anything is connected.
+- **Privacy.** The address, user agent and referrer of each YOURLS click are held in memory only while the click is converted into the same coarse fields a live click gets (see [Privacy and GDPR](#privacy-and-gdpr)); they are never stored, logged or printed. The YOURLS database and its backups still hold them: delete both once the move is done.
+
+## Upgrade and rollback
+
+`docker compose pull` alone never moves an installation to a new release: the version is pinned in `.env`.
+
+1. Read the release notes of every release between yours and the new one.
+2. Take a backup (see [Backup and restore](#backup-and-restore)) and keep it until the new version has run for a while.
+3. Set `SHORTFORGE_VERSION` in `.env` to the new release, optionally with the image digest from the release notes (`1.0.0@sha256:...`) to pin the exact image.
+4. Pull and restart; the application applies its database migrations when it starts:
+
+   ```sh
+   docker compose -f compose.yaml -f compose.caddy.yaml pull && docker compose -f compose.yaml -f compose.caddy.yaml up -d
+   ```
+
+5. Check `GET /healthz`: it shows the new version and `"database":"ok"`.
+
+To roll back, set `SHORTFORGE_VERSION` back to the previous release, stop the application and restore the backup taken in step 2 with the first two restore commands below, then run step 4 instead of starting the stopped container: an older version refuses to start on a database holding a migration it does not know, and the newer container would migrate the restored database again.
+
+## Backup and restore
+
+Backups and restores use the maintenance superuser `POSTGRES_USER` inside the database container, not the application's role. A backup holds personal data (see [Privacy and GDPR](#privacy-and-gdpr)), so create it readable only by you:
+
+```sh
+umask 077
+docker compose exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" -Fc "$POSTGRES_DB"' > shortforge.dump
+```
+
+Copy the file off the machine, encrypted (for example with `age -r <recipient> shortforge.dump > shortforge.dump.age` or `gpg --encrypt`), and keep it no longer than you need. To restore it, stop the application, load the dump in one transaction (it replaces every table it holds), and start the application again:
+
+```sh
+docker compose stop shortforge
+docker compose exec -T db sh -c 'pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --clean --if-exists --single-transaction' < shortforge.dump
+docker compose start shortforge
+```
+
+Whatever was created after the backup is gone after the restore, and the sessions, API keys and passwords are as they were in the backup. End every session at once, before starting the application again or right after:
+
+```sh
+docker compose exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "DELETE FROM sessions"'
+```
+
+Then repeat every revocation of an API key, deletion of a user and password reset made since the backup was taken: the restore brought those keys, users and passwords back. A restore into a fresh installation works the same way: start the stack once, with the same `SHORTFORGE_DB_USER` as the old one, so that the database and its roles exist, then run the three commands.
+
+## Using Shortforge
+
+Signed-in users create, edit and delete short links, and every user may edit and delete every link. Without a keyword, one is generated; `KEYWORD_LENGTH` sets its length. A long URL that already has a short link answers with that link, unless `ALLOW_DUPLICATE_URLS` is on. The words `admin`, `api`, `assets`, `healthz`, `livez`, `readyz`, `metrics`, `static`, `setup`, `robots.txt` and `favicon.ico`, and anything that starts with a dot, are never keywords. Each user, with sessions and API keys together, may create 60 links a minute.
+
+Titles are fetched only from public addresses, on ports 80 and 443 ([ADR 0027](docs/adr/0027-title-fetch-address-policy-and-pinning.md)). Do not run Shortforge behind a NAT64 gateway that uses its own prefix, or block that prefix at the firewall: such addresses map private IPv4 addresses to IPv6 addresses that look public, and the check cannot recognise them.
+
+### Bookmarklet and shortening by typing
+
+The Tools page in the admin area has one bookmarklet. Drag its button to your bookmarks bar; on any page, select it to open the quick-shorten form in a new tab, filled with that page's address and title. The form creates a link only when you select Shorten, and the page you came from never sees it (the tab opens with `noopener`). The bookmarklet holds no password, key or session: it only carries the site address from `PUBLIC_URL` and, when run, the address and title of the current page. If you cannot drag it, copy the code from the page and paste it as the address of a new bookmark. Selecting the button on the Tools page itself does nothing.
+
+You can also type the short domain in front of any address, for example `https://short.example/https://example.com/page`. That opens the same form with the address filled in, query string included, and it also creates nothing until you confirm. You must be signed in; otherwise you are sent to the sign-in page and back.
+
+### API
+
+Create an API key on the Account screen, then call the link endpoints under `/api/v1`. A key needs no `Origin` header; a browser session does.
+
+```sh
+read -rs SHORTFORGE_KEY
+printf 'Authorization: Bearer %s\n' "$SHORTFORGE_KEY" | curl -H @- -H "Content-Type: application/json" \
+  -d '{"url":"https://example.com"}' https://short.example/api/v1/links
+```
+
+The key goes to `curl` on its standard input (`-H @-`), so it is not on the command line or in the process list.
+
+The answer is `201` with the new link, or `200` with the existing link when the URL already has one. Read, edit and delete a link by its id with `GET`, `PATCH` and `DELETE` on `/api/v1/links/{id}`; `GET /api/v1/links/expand?shortUrl=...` (or `?keyword=...`) finds a link from its short URL. The OpenAPI document is at `/api/v1/openapi.json`. If you call YOURLS today, [the mapping from the YOURLS API](docs/yourls-api-mapping.md) names the Shortforge call for each of its calls.
+
+### Short links and statistics
+
+A visitor who opens `https://short.example/abc` is sent on with a `302` redirect to the long URL. The answer is never cached (`Cache-Control: private, no-store`), carries `X-Robots-Tag: noindex` and has no body, so editing or deleting a link takes effect at once. Keywords are case-sensitive: `Abc` and `abc` are two links. A trailing slash and a query string are ignored, and the query string is not passed on to the long URL. An unknown or malformed address gets a small 404 page, and while the database is unreachable a redirect answers `503`.
+
+Every `GET` that redirects counts one click, recorded after the answer has been sent. `HEAD` requests are not counted. Crawlers and other bots are counted like anyone else, and nothing switches recording off. At most 10 clicks a minute are counted for one address on one link, so a single address cannot inflate a count quickly; the visitor is still redirected. Under a very heavy load (more than 1,000 clicks waiting to be written) further clicks are dropped and counted in one log line a minute (`click.dropped`); a click that fails to be written is logged as `click.failed` with its keyword and link id and not retried. The server waits up to 2 seconds for waiting clicks when it stops.
+
+The address behind a click is the connection's address, or the one in `X-Forwarded-For` when the connection comes from a proxy listed in `TRUST_PROXY` (see [Running behind a proxy](#running-behind-a-proxy)). No header of a CDN is read.
+
+Opening `https://short.example/abc+` shows the public statistics page of the link, with no sign-in. It is sent with `no-store` and `noindex`, counts no click, and answers the same 404 page as an unknown keyword when `PUBLIC_STATS` is `false` or the link does not exist. Typing `https://short.example/https://example.com/page?a=1` in front of a long URL opens the quick-shorten form of the admin app with that URL filled in (after sign-in); nothing is created by the request, and the address is never written to a log. No page of Shortforge may be shown in a frame (`frame-ancestors 'none'`).
+
+### Abuse
+
+A short link is an open redirect by nature: anyone with an account can create links that carry your domain's reputation, so give accounts only to people you trust. To find every link to a reported target, search the link list by URL. Delete a reported link and it stops redirecting at once; nothing is cached. Rate limits for the public paths need a module of your reverse proxy (for Caddy, a third-party module such as `caddy-ratelimit` and a custom build). For sizing: one redirect costs one indexed lookup of about a millisecond, so the reference machine serves hundreds of redirects a second, far above a few thousand a day.
+
+The cap of 10 clicks a minute is per address, so someone with many addresses can still inflate a count; the counts are not proof of reach. At most 4 keyword lookups run at once; beyond that a visitor gets the `503` page at once. Every database statement of the application ends after 5 seconds, and a redirect waits at most 3 seconds for its lookup before it answers `503`.
+
+### Checking the redirect time
+
+`pnpm exec tsx scripts/latency.ts https://short.example some-keyword` sends 50 requests a second for 20 seconds, each from its own address, and fails when the 95th percentile of the answer time is 50 ms or more. Run it on the server's host or close to it: from far away it measures the network too, not only the server. The end-to-end suite runs the same measurement against the built image, and also checks the server's own timings and that every click was recorded.
+
+### Short links can be guessed
+
+A short link is not a secret. Random keywords make guessing harder but not impossible, more so when they are short: keep `KEYWORD_LENGTH` at 6 or more, and do not shorten links to documents that must stay private.
 
 ## The country database
 
@@ -180,6 +335,53 @@ DB-IP publishes a new file each month at `https://download.db-ip.com/free/dbip-c
 3. Run `docker build .` (or `pnpm exec tsx scripts/fetch-country-db.ts scripts/country-db.json /tmp/country.mmdb`) to check the pin, and open one pull request with the change.
 
 DB-IP removes old monthly files after some time, so a build of an old pin can start to fail with a download error. CI downloads the file again on every image build that misses the Docker cache, so a vanished file shows up there first; the fix is a newer pin.
+
+## Rate limits
+
+The limits are fixed in the code, not configuration ([ADR 0011](docs/adr/0011-built-in-rate-limiting.md)). They are counted in memory, so a restart resets them. An IPv6 client counts by its /64; a limit "per network" counts IPv6 by its /48. A caller over a limit gets `429` with `Retry-After` and a Problem Details body.
+
+| What                                   | Limit                                                                                                                            |
+| -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| API calls with an API key or a session | 600 a minute per key or session                                                                                                  |
+| API calls without credentials          | 120 a minute per address, together (sign-in, the site name, the public statistics figures, the OpenAPI document, setup)          |
+| All API calls of one address           | 1,200 a minute                                                                                                                   |
+| Link creation                          | 60 a minute per user, sessions and API keys together                                                                             |
+| Sign-in                                | 10 attempts in 15 minutes per address, 100 per network, and 10 per username (the password checks of sensitive actions count too) |
+| First-run setup                        | 10 attempts in 15 minutes per address                                                                                            |
+| Recorded clicks                        | 10 a minute per address and link; further visits are still redirected but not counted                                            |
+
+Redirects themselves and the public statistics page are not limited; use your reverse proxy for that (see [Abuse](#abuse)).
+
+## Privacy and GDPR
+
+Shortforge is built to record as little as it can ([ADR 0008](docs/adr/0008-privacy-friendly-analytics.md)). You run it, so you are the controller of what it stores; this section tells you what that is.
+
+**What is stored, and for how long**
+
+| Data                                                                                                     | Kept                                                                                                    |
+| -------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| Click events: the time, the country, the referrer's host, the browser and system family, the device type | `CLICK_RETENTION_DAYS` days (180 by default), then deleted within a day; for ever with `0`              |
+| Daily click counts per link                                                                              | As long as the link exists                                                                              |
+| Users: username, password hash, time of the last sign-in                                                 | Until the user is deleted                                                                               |
+| Sessions                                                                                                 | Until they expire (30 days after their last use, 90 days at most) or the user signs out                 |
+| API keys: name, hash, first characters, time of the last use                                             | Until the user is deleted; a revoked key keeps its row and no longer works                              |
+| Links: the long URLs and titles users enter, who created them and when                                   | Until the link is deleted                                                                               |
+| Container logs, with usernames in audit events                                                           | Until Docker's rotation drops them: 3 files of 10 MB per service, which on a quiet site can mean months |
+| `operator-audit.log`, the audit events of operator commands                                              | As long as you keep it                                                                                  |
+
+**No address is stored.** The address of a visitor is looked up in the bundled DB-IP country database, in memory, and then dropped; it is never written to the database or a log. Name this country lookup in your own privacy notice, for example: _"When you open a short link, we look up the country of your IP address in a database on our own server. We store the country, not the address, and nothing is sent to anyone else."_
+
+**A referrer host can still identify someone.** The host is coarse, but a host such as `intranet.small-company.example` or a personal site can tell who clicked. Treat click events as personal data for as long as they are kept.
+
+**Erasing a user.** Delete the user on the Users screen: their sessions and API keys go with them, and their links stay, without an owner. Their username remains in audit events of the container logs until rotation drops them; to drop them at once, recreate the container with `docker compose -f compose.yaml -f compose.caddy.yaml up -d --force-recreate shortforge`. Remove their lines from `operator-audit.log` yourself. Failed sign-ins are logged without a username.
+
+**Backups** hold the same data and follow your own retention, so an erased user and expired click events remain in older backups until those are deleted. Keep backups no longer than `CLICK_RETENTION_DAYS`, or delete older ones.
+
+**After an import from YOURLS**, the old YOURLS database still holds full addresses, user agents and referrers of every click. Delete it, and its backups, once the move is done.
+
+## Moving from YOURLS
+
+_The step-by-step guide to a whole move belongs here. Until it is written, see [Importing from YOURLS](#importing-from-yourls) for the command and [the mapping from the YOURLS API](docs/yourls-api-mapping.md) for your API calls._
 
 ## Development
 

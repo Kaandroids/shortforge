@@ -42,7 +42,7 @@ export interface SiteFeatureDeps {
 const YOURLS = { name: 'YOURLS', url: 'https://yourls.org', licence: 'MIT' } as const;
 
 /** Ten attempts in 15 minutes per address, on top of the public limit. */
-const SETUP_LIMIT = { max: 10, timeWindowMs: 900_000, key: 'address' } as const;
+export const SETUP_LIMIT = { max: 10, timeWindowMs: 900_000, key: 'address' } as const;
 
 /**
  * The feature `site`: the routes of operations under `/api/v1`. It is a plain Fastify plugin, so
