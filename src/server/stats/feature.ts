@@ -1,8 +1,13 @@
 import type { ApiFeature } from '../api/index.js';
-import type { Config, Db, Logger } from '../operations/index.js';
+import type { Config, Db, DbTransaction, Logger } from '../operations/index.js';
 import { openCountryDb, type CountryLookup } from './country-db.js';
 import { createFieldDeriver, type Header } from './fields.js';
-import { recordClick, type RecordClickOptions } from './record.js';
+import {
+  recordClick,
+  recordHistoricalDays,
+  type HistoricalDay,
+  type RecordClickOptions,
+} from './record.js';
 import type { ClickFields } from '../../shared/stats.js';
 
 export interface StatsDeps {
@@ -22,6 +27,12 @@ export interface Stats {
   deriveClickFields(ip: string | undefined, userAgent: Header, referrer: Header): ClickFields;
   /** Writes one click; false when the link no longer exists. See `recordClick` of record.ts. */
   recordClick(linkId: number, fields: ClickFields, options?: RecordClickOptions): Promise<boolean>;
+  /** Adds imported clicks per day and to the link's total; false when the link does not exist. */
+  recordHistoricalDays(
+    linkId: number,
+    days: readonly HistoricalDay[],
+    options?: { tx?: DbTransaction },
+  ): Promise<boolean>;
 }
 
 /** Builds the statistics part of the application: the bound functions and the feature. */
@@ -35,5 +46,7 @@ export function createStats(deps: StatsDeps): Stats {
     feature: { name: 'stats', routes: () => Promise.resolve() },
     deriveClickFields,
     recordClick: (linkId, fields, options) => recordClick(bound, linkId, fields, options),
+    recordHistoricalDays: (linkId, days, options) =>
+      recordHistoricalDays(bound, linkId, days, options),
   };
 }

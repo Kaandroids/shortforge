@@ -277,6 +277,28 @@ describe('HOME_URL', () => {
     );
   });
 
+  it('keeps the parsed form: a bare host gets its slash, a non-ASCII host its punycode', () => {
+    expect(config({ HOME_URL: 'https://example.com' }).homeUrl).toBe('https://example.com/');
+    expect(config({ HOME_URL: 'https://b\u00fccher.example/\u00e4' }).homeUrl).toBe(
+      'https://xn--bcher-kva.example/%C3%A4',
+    );
+  });
+
+  it('drops a tab inside the address, as the URL parser does, so that it never reaches Location', () => {
+    const home = config({ HOME_URL: 'https://exa\tmple.com/ho\tme' }).homeUrl;
+    expect(home).toBe('https://example.com/home');
+    expect(home).toMatch(/^[\x21-\x7e]+$/);
+  });
+
+  it.each(['https://user@example.com', 'https://user:secret@example.com/home'])(
+    'refuses a credential in %s',
+    (value) => {
+      expect(message({ HOME_URL: value })).toBe(
+        'Configuration error: HOME_URL must be an http or https address.',
+      );
+    },
+  );
+
   it.each(['example.com', 'ftp://example.com', 'not a url', 'javascript:alert(1)'])(
     'refuses %s',
     (value) => {

@@ -2,12 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import Fastify, { LogController, type FastifyBaseLogger, type FastifyInstance } from 'fastify';
 import { registerApi, type ApiFeature, type Authenticate } from './api/index.js';
-import {
-  isShellPath,
-  registerAdminStatic,
-  registerRootRedirect,
-  shellFallback,
-} from './links/index.js';
+import { appFiles, isShellPath, registerAdminStatic, shellFallback } from './links/index.js';
 import {
   createFrameworkErrors,
   registerOperationsHttp,
@@ -76,8 +71,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   if (options.setupRequired !== undefined) {
     registerSetupRedirect(app, { setupRequired: options.setupRequired, isShellPath });
   }
-  options.redirect?.registerRoutes(app);
-  registerRootRedirect(app);
+  options.redirect?.registerRoutes(app, { appFiles: serveAdmin ? appFiles : undefined });
   if (serveAdmin) await registerAdminStatic(app, webRoot);
 
   await registerApi(app, {

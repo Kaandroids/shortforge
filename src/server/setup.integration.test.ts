@@ -336,7 +336,6 @@ describe.skipIf(skipWithoutDatabase)('first-run setup against PostgreSQL', () =>
       '/admin/assets/x.js',
       '/admin/app.css',
       '/admin/%zz',
-      '/',
       '/api/v1/site',
       '/api/v1/setup',
       '/healthz',
@@ -357,13 +356,10 @@ describe.skipIf(skipWithoutDatabase)('first-run setup against PostgreSQL', () =>
     it('leaves the setup page, static files, other paths and other methods alone', async () => {
       const app = await appFor();
       for (const url of left) {
-        if (url === '/') continue;
         const response = await app.inject({ method: 'GET', url });
         expect(response.headers['location'], url).not.toBe('/admin/setup');
         expect(response.statusCode, url).not.toBe(302);
       }
-      const root = await app.inject({ method: 'GET', url: '/' });
-      expect(root.headers['location']).toBe('/admin');
       expect((await app.inject({ method: 'GET', url: '/admin/setup' })).statusCode).toBe(200);
       const options = await app.inject({ method: 'OPTIONS', url: '/admin/users' });
       expect(options.statusCode).not.toBe(302);

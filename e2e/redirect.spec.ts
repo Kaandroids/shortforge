@@ -104,3 +104,55 @@ test('one address is counted at most 10 times a minute on one link, and still re
     await client.dispose();
   }
 });
+
+test('robots.txt and the favicon are served at the root, with or without a query string', async ({
+  playwright,
+}) => {
+  const client = await visitor(playwright, runAddress(14));
+  try {
+    for (const path of ['/robots.txt', '/robots.txt?x=1']) {
+      const response = await client.get(path);
+      expect(response.status(), path).toBe(200);
+      expect(response.headers()['content-type']).toBe('text/plain; charset=utf-8');
+      expect(await response.text()).toBe(
+        'User-agent: *\nAllow: /\nDisallow: /admin/\nDisallow: /api/\n',
+      );
+    }
+    for (const path of ['/favicon.ico', '/favicon.ico?v=2']) {
+      const response = await client.get(path);
+      expect(response.status(), path).toBe(200);
+      expect(response.headers()['content-type']).toMatch(/^image\//);
+      expect(response.headers()['cache-control']).toBe('public, max-age=86400');
+      expect((await response.body()).length).toBeGreaterThan(100);
+    }
+  } finally {
+    await client.dispose();
+  }
+});
+
+test('the root goes to the admin app and reserved paths get the 404 page', async ({
+  playwright,
+}) => {
+  const client = await visitor(playwright, runAddress(14));
+  try {
+    const root = await client.get('/', { maxRedirects: 0 });
+    expect(root.status()).toBe(302);
+    expect(root.headers()['location']).toMatch(/^\/admin$|^https?:\/\//);
+    for (const path of ['/Admin', '/API/x', '/assets/x', '/healthz/x', '/.env']) {
+      const response = await client.get(path, { maxRedirects: 0 });
+      expect(response.status(), path).toBe(404);
+      expect(response.headers()['content-type'], path).toMatch(/^text\/html/);
+      expect(response.headers()['cache-control'], path).toBe('no-store');
+    }
+  } finally {
+    await client.dispose();
+  }
+});
+
+test('a browser opening the root lands in the admin app and finds the favicon', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await expect(page).toHaveURL(/\/admin(\/|$)/);
+  await expect(page.locator('link[rel="icon"]')).toHaveAttribute('href', /favicon\.ico$/);
+});

@@ -1,10 +1,6 @@
 // Public exports of the links module. Other modules import only this file.
-export {
-  isShellPath,
-  registerAdminStatic,
-  registerRootRedirect,
-  shellFallback,
-} from './admin-static.js';
+export { appFiles, isShellPath, registerAdminStatic, shellFallback } from './admin-static.js';
+export type { AppFiles } from './admin-static.js';
 export { shortUrlFor } from './body.js';
 export type {
   CreateLinkContext,
