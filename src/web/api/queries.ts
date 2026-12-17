@@ -4,7 +4,7 @@ import { apiKeySchema, meSchema, userSchema } from '../../shared/accounts.js';
 import { linkPageSchema, linkSchema } from '../../shared/links.js';
 import { pagedResponseSchema } from '../../shared/pagination.js';
 import { aboutSchema, setupStatusSchema, siteSchema } from '../../shared/site.js';
-import { publicLinkStatsSchema } from '../../shared/stats.js';
+import { linkStatsSchema, publicLinkStatsSchema } from '../../shared/stats.js';
 import { t } from '../../shared/strings.js';
 import { api } from './client.js';
 
@@ -145,6 +145,31 @@ export function usePublicStats(
     // A range change keeps the earlier answer on screen; a query that decides something does not.
     ...(keepPrevious ? { placeholderData: keepPreviousData } : {}),
     // The server keeps an answer for 60 seconds, so asking again sooner brings nothing new.
+    staleTime: 60_000,
+    refetchOnWindowFocus: false,
+    retry: false,
+  });
+}
+
+/**
+ * The figures of one link for the admin panel. `search` is the query string of the range (empty
+ * for the server's default of 30 days by day). The earlier answer stays on screen while a new range
+ * loads; a 404 (the link is gone) and a 400 (a range the server refuses) are final.
+ */
+export function useLinkStats(
+  id: number,
+  search: string,
+  { enabled = true }: { enabled?: boolean } = {},
+) {
+  return useQuery({
+    queryKey: ['linkStats', id, search],
+    queryFn: () =>
+      api('GET', search === '' ? `/links/${id}/stats` : `/links/${id}/stats?${search}`, {
+        schema: linkStatsSchema,
+      }),
+    enabled,
+    placeholderData: keepPreviousData,
+    // Admin answers are never cached by the server, and the clicks keep coming: a minute is fresh.
     staleTime: 60_000,
     refetchOnWindowFocus: false,
     retry: false,
