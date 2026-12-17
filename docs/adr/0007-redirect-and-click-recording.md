@@ -1,7 +1,6 @@
 ---
 id: 0007
-status: superseded
-superseded_by: 0028
+status: superseded-by-0028
 date: 2026-12-01
 features: [redirect, stats]
 supersedes: none
