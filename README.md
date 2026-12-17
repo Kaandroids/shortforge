@@ -66,7 +66,7 @@ curl -H "Authorization: Bearer $SHORTFORGE_KEY" -H "Content-Type: application/js
   -d '{"url":"https://example.com"}' https://short.example/api/v1/links
 ```
 
-The answer is `201` with the new link, or `200` with the existing link when the URL already has one. Read, edit and delete a link by its id with `GET`, `PATCH` and `DELETE` on `/api/v1/links/{id}`; `GET /api/v1/links/expand?shortUrl=...` (or `?keyword=...`) finds a link from its short URL. The OpenAPI document is at `/api/v1/openapi.json`.
+The answer is `201` with the new link, or `200` with the existing link when the URL already has one. Read, edit and delete a link by its id with `GET`, `PATCH` and `DELETE` on `/api/v1/links/{id}`; `GET /api/v1/links/expand?shortUrl=...` (or `?keyword=...`) finds a link from its short URL. The OpenAPI document is at `/api/v1/openapi.json`. If you call YOURLS today, [the mapping from the YOURLS API](docs/yourls-api-mapping.md) names the Shortforge call for each of its calls.
 
 ### Short links and statistics
 
@@ -165,6 +165,7 @@ Install the browser once with `pnpm exec playwright install chromium`.
 - [Security policy](SECURITY.md)
 - [Architecture decisions](docs/adr/README.md)
 - [Infrastructure](docs/architecture/infrastructure.md)
+- [Mapping from the YOURLS API](docs/yourls-api-mapping.md)
 
 ## Licence
 
