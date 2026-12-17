@@ -119,6 +119,10 @@ export const catalogue = {
   'links.expandShortUrl': 'Give a short URL of this site',
   'links.list.searchLength': 'Use at most 200 characters',
   'links.list.timeout': 'The link list took too long and was stopped',
+  'stats.clickFieldsInvalid': 'click fields invalid: {fields}',
+  'stats.countryDbMissing': 'country database not found: clicks are recorded without a country',
+  'stats.countryDbInvalid':
+    'country database could not be read: clicks are recorded without a country',
   'links.list.wildcards': 'Use at most 10 wildcards',
   'links.list.clicks': 'Use a whole number of 0 or more',
   'links.list.clicksOp': 'Choose more than or fewer than',
