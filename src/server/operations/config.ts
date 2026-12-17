@@ -172,7 +172,8 @@ export const envSchema = z.object({
 
 type VariableName = keyof typeof envSchema.shape;
 
-const variableNames = Object.keys(envSchema.shape) as VariableName[];
+/** The names of the eleven variables, for the check of the Compose file. */
+export const variableNames = Object.keys(envSchema.shape) as VariableName[];
 
 function isVariableName(name: unknown): name is VariableName {
   return typeof name === 'string' && variableNames.some((known) => known === name);

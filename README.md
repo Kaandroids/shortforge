@@ -13,14 +13,14 @@ Under construction. Only the foundation exists: configuration, migrations, loggi
 You need Docker with Compose. This runs the published image; nothing is built. The image appears with the first release (a `v*` tag); until then, build it from a clone instead:
 
 ```sh
-cp .env.example .env            # then fill in the empty values (PUBLIC_URL, POSTGRES_PASSWORD, and the password in DATABASE_URL)
+(umask 077 && cp .env.example .env) # then fill in the empty values (PUBLIC_URL, POSTGRES_PASSWORD, SHORTFORGE_DB_PASSWORD and the password in DATABASE_URL)
 docker compose -f compose.yaml -f compose.dev.yaml up -d --build
 ```
 
 With a release available:
 
 ```sh
-cp .env.example .env            # then fill in the empty values (PUBLIC_URL, POSTGRES_PASSWORD, and the password in DATABASE_URL)
+(umask 077 && cp .env.example .env) # then fill in the empty values (PUBLIC_URL, POSTGRES_PASSWORD, SHORTFORGE_DB_PASSWORD and the password in DATABASE_URL)
 docker compose pull
 docker compose up -d
 ```
@@ -33,7 +33,7 @@ docker compose logs shortforge | grep setup.token
 
 The line is JSON with `"event":"setup.token"` and the token in its `token` field. Open <http://127.0.0.1:3000/admin>, which leads to the setup screen, enter the token, the site name and the first username and password, then sign in. The token works once. If you missed it, restart the container (`docker compose restart shortforge`): each start without a user makes a new token.
 
-Set `SHORTFORGE_VERSION` in `.env` to run a specific release (the default is `latest`). The application listens on <http://127.0.0.1:3000>, on this machine only; PostgreSQL is not published. `/admin` is the admin app and `GET /healthz` reports the version, the database state and the client address as the application sees it.
+`SHORTFORGE_VERSION` in `.env` names the release to run and has no default: `docker compose pull` never moves an installation to a new release, and changing the version does (see [Security of the deployment](#security-of-the-deployment)). Generate both passwords with `openssl rand -hex 32`. The application listens on <http://127.0.0.1:3000>, on this machine only; PostgreSQL is not published. `/admin` is the admin app and `GET /healthz` reports the version, the database state and the client address as the application sees it.
 
 To serve a domain with automatic TLS, set `SHORTFORGE_DOMAIN` in `.env`, point the domain at your machine and add the Caddy override. Only Caddy listens publicly, on ports 80 and 443:
 
@@ -43,7 +43,26 @@ docker compose -f compose.yaml -f compose.caddy.yaml up -d
 
 Set `TRUST_PROXY` in `.env` to the address of your reverse proxy, or to `none` when nothing sits in front of the application (the Caddy override sets it). Left unset, the application believes `X-Forwarded-For` from every private address, the sign-in limits can be bypassed with forged headers, and startup logs a warning. See [Running behind a proxy](#running-behind-a-proxy).
 
-Back up the database with `docker compose exec db pg_dump -U shortforge shortforge > backup.sql` (use your `POSTGRES_USER` and `POSTGRES_DB`).
+Back up the database with `docker compose exec db pg_dump -U postgres shortforge > backup.sql` (use your `POSTGRES_USER` and `POSTGRES_DB`): backups and restores use the maintenance superuser, not the application's role.
+
+## Security of the deployment
+
+The Compose files run with least privilege ([ADR 0029](docs/adr/0029-least-privilege-compose-deployment.md)). They need Docker Engine 27 or later and Compose 2.24 or later.
+
+- **Two database roles.** `POSTGRES_USER` (`postgres` in `.env.example`) is the maintenance superuser, for backups, restores and the first initialisation. The application connects as `SHORTFORGE_DB_USER`, its own role: owner of `POSTGRES_DB`, not a superuser, with no right to create roles or databases and no access to other databases. `initdb/10-shortforge-role.sh` creates it once, on an empty database volume. The script is mounted read-only, reads the password through the environment (never through a command line), and refuses a role named like the superuser and a password that is not at least 32 hexadecimal characters (`openssl rand -hex 32`). When it refuses, the database container stops and restarts but never becomes healthy (its healthcheck needs the application's role); read the reason with `docker compose logs db`, then remove the half-initialised volume with `docker compose down -v` and start again. A database volume made before this role existed has none: see _Upgrading from an earlier installation_ below.
+
+**Upgrading from an earlier installation** (one that connected as `POSTGRES_USER`). The existing volume has no application role, so it is recreated:
+
+1. Back up with the old superuser: `docker compose exec db pg_dump --no-owner -U <old POSTGRES_USER> <POSTGRES_DB> > backup.sql`.
+2. `docker compose down -v` (this removes the database volume).
+3. In `.env`, set `POSTGRES_USER=postgres`, add `SHORTFORGE_DB_USER` and `SHORTFORGE_DB_PASSWORD` (`openssl rand -hex 32`) and set `SHORTFORGE_VERSION`. Do not reuse the old `POSTGRES_USER` as `SHORTFORGE_DB_USER`: the script refuses equal names, and a role that already owns objects in a restored dump is not the clean application role.
+4. `docker compose up -d db`, wait until it is healthy, restore with the new superuser (`docker compose exec -T db psql -U postgres -d <POSTGRES_DB> < backup.sql`), then give the tables to the application's role: `docker compose exec db psql -U postgres -d <POSTGRES_DB> -c "REASSIGN OWNED BY postgres TO <SHORTFORGE_DB_USER>"`.
+5. `docker compose up -d`.
+
+- **Only the variables each service needs.** The application receives its own settings, never the superuser password. The database receives only its own variables.
+- **Hardened containers.** Every service runs with a read-only file system (and small, size-limited temporary file systems where it needs them), with all Linux capabilities dropped, `no-new-privileges` and a limit on processes. PostgreSQL gets back the five capabilities its entrypoint needs to prepare its directories and switch to its own user; Caddy gets back `NET_BIND_SERVICE`. Memory is limited to 512 MB for the application and the database and 128 MB for Caddy. A program that needs a writable path outside its volumes fails; report it.
+- **A pinned version.** `SHORTFORGE_VERSION` is required. Add `@sha256:...` from the release notes (`1.0.0@sha256:...`) to pin the exact image. The image holds no npm, npx, yarn or corepack, and CI scans it for known vulnerabilities on every pull request.
+- **Keep `.env` private.** Create it with `umask 077` and keep it at `chmod 600`; it holds passwords.
 
 ## Using Shortforge
 
@@ -96,7 +115,7 @@ A short link is not a secret. Random keywords make guessing harder but not impos
 
 The application learns a visitor's address from the `X-Forwarded-For` header, but only when the connection comes from a proxy listed in `TRUST_PROXY`. The address is used for rate limits and is never stored or logged.
 
-- **With the Caddy override** (`compose.caddy.yaml`), Caddy has the fixed address `10.213.0.2` on its own `proxy` network, and the override sets `TRUST_PROXY=10.213.0.2`. Caddy is the only proxy the application trusts. Host processes reach the application from the bridge gateway `10.213.0.1`, which is not trusted, so they cannot pretend to be someone else. If `10.213.0.0/29` collides with a network of yours, change the subnet, the address and `TRUST_PROXY` together.
+- **With the Caddy override** (`compose.caddy.yaml`), Caddy has the fixed addresses `10.213.0.2` and `fd5f:213::2` on its own `proxy` network, which has IPv6 so that a visitor keeps their own address, and the override sets `TRUST_PROXY=10.213.0.2,fd5f:213::2`. Caddy is the only proxy the application trusts. Host processes reach the application from the bridge gateway `10.213.0.1`, which is not trusted, so they cannot pretend to be someone else. If `10.213.0.0/29` or `fd5f:213::/64` collides with a network of yours, change the subnets, the addresses and `TRUST_PROXY` together. On a host with IPv6 turned off in the kernel, remove the IPv6 lines of the override and the IPv6 entry of `TRUST_PROXY`.
 - **Logs.** Caddy's access log is off. The `Caddyfile` filters Caddy's own lines (errors, TLS): client addresses are masked to IPv4 /16 and IPv6 /32, and the query string and the request headers are removed, so the proxy keeps no raw address either. Do not turn on `debug` logging, which writes raw addresses into the message text. It also gives a client 30 seconds to send a request body and keeps idle connections to the application for 60 seconds.
 - **With another proxy**, keep its idle timeout towards the application shorter than the application's keep-alive timeout of 75 seconds, or it will reuse connections the application has closed and answer 502 to some POST requests (nginx `keepalive_timeout` and the 60 s default of an AWS load balancer fit). Set `TRUST_PROXY` to that proxy's address or range, as narrow as you can. The default (`10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fc00::/7`) trusts every private network, which suits a setup where only your proxy can reach the application and nothing else does. `none` trusts no proxy, and the wildcards `*` and `true` are refused.
 - **Check it.** `GET /healthz` shows the address the application resolved for your request, and whether it came through a trusted proxy:
@@ -168,7 +187,7 @@ You need Node.js 22 (see `.nvmrc`), pnpm and Docker.
 
 ```sh
 pnpm install
-cp .env.example .env              # fill in the empty values (PUBLIC_URL, POSTGRES_PASSWORD, and the password in DATABASE_URL)
+(umask 077 && cp .env.example .env) # fill in the empty values (PUBLIC_URL, POSTGRES_PASSWORD, SHORTFORGE_DB_PASSWORD and the password in DATABASE_URL)
 docker compose -f compose.yaml -f compose.dev.yaml up -d db   # PostgreSQL on 127.0.0.1:5432
 pnpm dev                          # reads .env; server on :3000, admin app on :5173/admin/
 ```
@@ -183,7 +202,7 @@ pnpm dev                          # reads .env; server on :3000, admin app on :5
 | `pnpm start`     | Run the built server                                          |
 | `pnpm e2e`       | Playwright against a running stack (see below)                |
 
-To build and run the whole stack from source, and to run the browser tests against it (the same `.env`; Compose builds the container's `DATABASE_URL` from the `POSTGRES_*` values):
+To build and run the whole stack from source, and to run the browser tests against it (the same `.env`; Compose builds the container's `DATABASE_URL` from `SHORTFORGE_DB_USER`, `SHORTFORGE_DB_PASSWORD` and `POSTGRES_DB`):
 
 ```sh
 docker compose -f compose.yaml -f compose.dev.yaml up -d --build --wait

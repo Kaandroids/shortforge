@@ -1,5 +1,5 @@
 // Public exports of the operations module. Other modules import only this file.
-export { getConfig, parseConfig, type Config } from './config.js';
+export { getConfig, parseConfig, variableNames, type Config } from './config.js';
 export {
   connectWithRetry,
   createDatabase,

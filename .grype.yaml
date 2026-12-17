@@ -1,0 +1,27 @@
+# Exceptions to the image scan of the CI `build` job, which fails on a high or critical
+# vulnerability that has a fix. Add an entry only for a finding that cannot be fixed or that
+# does not apply, scoped to the package. The reason says why and names the date (YYYY-MM-DD) of
+# the next review.
+ignore:
+  - vulnerability: CVE-2026-38753
+    package:
+      name: busybox
+      type: apk
+    reason: >-
+      The fixed busybox 1.38.0-r10 is not yet in the Alpine 3.25 repository that the pinned
+      node:22-alpine base uses (`apk upgrade` finds r9 only). Remove the entry once the base
+      digest contains it; review again on 2027-01-15.
+  - vulnerability: CVE-2026-38753
+    package:
+      name: busybox-binsh
+      type: apk
+    reason: >-
+      The same busybox build as above (a subpackage of busybox 1.38.0-r9); review again on
+      2027-01-15.
+  - vulnerability: CVE-2026-38753
+    package:
+      name: ssl_client
+      type: apk
+    reason: >-
+      The same busybox build as above (a subpackage of busybox 1.38.0-r9); review again on
+      2027-01-15.
