@@ -10,7 +10,13 @@ import { buildApp } from '../app.js';
 import { createLinks } from '../links/index.js';
 import type { Config, Db } from '../operations/index.js';
 import { createRedirect, type Redirect, type RedirectDeps } from '../redirect/index.js';
-import { createStats, openCountryDb, type CountryLookup, type Stats } from '../stats/index.js';
+import {
+  createStats,
+  openCountryDb,
+  type CountryLookup,
+  type Stats,
+  type StatsDeps,
+} from '../stats/index.js';
 import { fakePasswords } from './accounts.js';
 import { captureLogger } from './capture-logger.js';
 import { testConfig } from './config.js';
@@ -68,6 +74,8 @@ export interface StatsAppDeps {
   /** Replaces the statistics bound by `createStats`, for a failing `recordClick`. */
   clicks?: Pick<Stats, 'deriveClickFields' | 'recordClick'>;
   countries?: CountryLookup;
+  /** Seams of `createStats`: the clock and a hook inside every statistics read. */
+  stats?: Pick<StatsDeps, 'now' | 'inReadTransaction'>;
 }
 
 /**
@@ -87,6 +95,7 @@ export async function statsApp(
     config,
     log: logger,
     countries: deps.countries ?? fixtureCountries(),
+    ...deps.stats,
   });
   const redirect = createRedirect({
     db,

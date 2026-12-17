@@ -54,6 +54,19 @@ async function summaryFromApi(playwright: Parameters<typeof keyContext>[0]): Pro
   }
 }
 
+async function totalsFromStats(
+  playwright: Parameters<typeof keyContext>[0],
+): Promise<{ totalLinks: number; totalClicks: number }> {
+  const api = await keyContext(playwright, SPEC, address);
+  try {
+    const response = await api.get('/api/v1/stats');
+    expect(response.status()).toBe(200);
+    return (await response.json()) as { totalLinks: number; totalClicks: number };
+  } finally {
+    await api.dispose();
+  }
+}
+
 const en = new Intl.NumberFormat('en-US');
 
 test('the totals equal the API summary; a delete leaves one link fewer and the clicks of that link fewer', async ({
@@ -87,6 +100,11 @@ test('the totals equal the API summary; a delete leaves one link fewer and the c
   await page.goto('/admin/');
   const totals = page.getByLabel('Totals');
   const before = await summaryFromApi(playwright);
+  // The statistics endpoint counts the same links and clicks as the list.
+  expect(await totalsFromStats(playwright)).toEqual({
+    totalLinks: before.allLinks,
+    totalClicks: before.allClicks,
+  });
   await expect(totals).toContainText(`${en.format(before.allLinks)}links`);
   await expect(totals).toContainText(`${en.format(before.allClicks)}clicks in total`);
   await expectNoViolations(page);
@@ -98,6 +116,10 @@ test('the totals equal the API summary; a delete leaves one link fewer and the c
   await expect(page.getByRole('status').filter({ hasText: /deleted\.$/ })).toBeVisible();
 
   const after = await summaryFromApi(playwright);
+  expect(await totalsFromStats(playwright)).toEqual({
+    totalLinks: after.allLinks,
+    totalClicks: after.allClicks,
+  });
   expect(after.allLinks).toBe(before.allLinks - 1);
   // The three clicks of the deleted link go with it; the other link keeps its click.
   expect(after.allClicks).toBe(before.allClicks - 3);

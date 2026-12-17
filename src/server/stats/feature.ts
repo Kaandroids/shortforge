@@ -8,7 +8,9 @@ import {
   type HistoricalDay,
   type RecordClickOptions,
 } from './record.js';
-import type { ClickFields } from '../../shared/stats.js';
+import type { ClickFields, LinkStats, OverallStats, StatsQuery } from '../../shared/stats.js';
+import { createFigures, createReadGate } from './figures.js';
+import { adminRoutes } from './routes/admin.js';
 
 export interface StatsDeps {
   db: Db;
@@ -19,6 +21,8 @@ export interface StatsDeps {
   countries?: CountryLookup;
   /** Test seam. Default: `() => new Date()`. */
   now?: () => Date;
+  /** Test seam: runs inside every statistics read transaction, after its settings are made. */
+  inReadTransaction?: (tx: DbTransaction) => Promise<void>;
 }
 
 export interface Stats {
@@ -33,6 +37,10 @@ export interface Stats {
     days: readonly HistoricalDay[],
     options?: { tx?: DbTransaction },
   ): Promise<boolean>;
+  /** The figures of one link; `query` is checked with `parseStatsQuery`. Undefined for an unknown link. */
+  getLinkStats(linkId: number, query: StatsQuery): Promise<LinkStats | undefined>;
+  /** The figures of all links together. */
+  getOverallStats(query: StatsQuery): Promise<OverallStats>;
 }
 
 /** Builds the statistics part of the application: the bound functions and the feature. */
@@ -41,9 +49,25 @@ export function createStats(deps: StatsDeps): Stats {
   const now = deps.now ?? (() => new Date());
   const deriveClickFields = createFieldDeriver({ countries, publicUrl: deps.config.publicUrl });
   const bound = { db: deps.db, config: deps.config, now };
+  // One gate for every statistics read of the process: public and admin together.
+  const figures = createFigures({
+    db: deps.db,
+    config: deps.config,
+    log: deps.log,
+    now,
+    gate: createReadGate(),
+    ...(deps.inReadTransaction === undefined ? {} : { inTransaction: deps.inReadTransaction }),
+  });
   return {
-    // The statistics routes arrive with the figure queries; none exists yet.
-    feature: { name: 'stats', routes: () => Promise.resolve() },
+    feature: {
+      name: 'stats',
+      routes: async (scope) => {
+        await scope.register(
+          adminRoutes({ siteTimezone: deps.config.siteTimezone, now, ...figures }),
+        );
+      },
+    },
+    ...figures,
     deriveClickFields,
     recordClick: (linkId, fields, options) => recordClick(bound, linkId, fields, options),
     recordHistoricalDays: (linkId, days, options) =>
