@@ -93,6 +93,20 @@ jobs:
         run: docker run --rm --entrypoint sh shortforge:ci -c 'test ! -e /app/dist/server/test && test -z "$(find /app/dist \( -name "*.test.*" -o -name "*.spec.*" \))"'
       - name: Check that the image contains the third-party list
         run: docker run --rm --entrypoint sh shortforge:ci -c 'test -s /app/dist/third-party.json && grep -q "\"licence\"" /app/dist/third-party.json'
+      - name: Check that the image contains the country database
+        # The image's own maxmind opens the file and places the pinned probe address, and the
+        # third-party list holds the DB-IP entry with its release month.
+        run: |
+          month="$(node -p "require('./scripts/country-db.json').month")"
+          address="$(node -p "require('./scripts/country-db.json').probe.address")"
+          country="$(node -p "require('./scripts/country-db.json').probe.country")"
+          docker run --rm --entrypoint node -e "PROBE_ADDRESS=${address}" -e "PROBE_COUNTRY=${country}" shortforge:ci --input-type=module -e "
+            import { readFileSync } from 'node:fs';
+            import { Reader } from 'maxmind';
+            const found = new Reader(readFileSync('/app/dist/country.mmdb')).get(process.env.PROBE_ADDRESS)?.country?.iso_code;
+            if (found !== process.env.PROBE_COUNTRY) throw new Error('probe answered ' + found);
+          "
+          docker run --rm --entrypoint sh shortforge:ci -c "grep -q '\"date\": \"${month}\"' /app/dist/third-party.json"
       - name: Check that the image contains the migrations
         run: docker run --rm --entrypoint sh shortforge:ci -c 'test -f /app/drizzle/meta/_journal.json && ls /app/drizzle/*.sql'
       - name: Check the Caddyfile
