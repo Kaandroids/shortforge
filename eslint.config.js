@@ -37,6 +37,36 @@ const linksAtAll = {
   group: ['**/links', '**/links/**'],
   message: 'This module must not import links: that would be an import cycle.',
 };
+// links/schema.ts needs nothing of stats, but stats/schema.ts needs the links table for its foreign keys.
+const linksModuleExceptSchema = {
+  regex: '(^|/)links(/|$)(?!(index|schema)\\.js$)',
+  message: 'stats/schema.ts may import only links/schema.js and the links index.',
+};
+const statsModule = {
+  regex: '(^|/)stats(/|$)(?!index\\.js$)',
+  message: 'Import the stats module only through its index.js.',
+};
+const statsAtAll = {
+  group: ['**/stats', '**/stats/**'],
+  message: 'This module must not import stats: that would be an import cycle.',
+};
+const redirectModule = {
+  regex: '(^|/)redirect(/|$)(?!index\\.js$)',
+  message: 'Import the redirect module only through its index.js.',
+};
+const redirectAtAll = {
+  group: ['**/redirect', '**/redirect/**'],
+  message: 'This module must not import redirect: that would be an import cycle.',
+};
+// Replacing a library touches only the file that wraps it (docs/adr/0021).
+const userAgentLibraries = {
+  group: ['bowser', 'isbot'],
+  message: 'bowser and isbot are imported only by src/server/stats/fields.ts.',
+};
+const countryLibrary = {
+  group: ['maxmind'],
+  message: 'maxmind is imported only by src/server/stats/country-db.ts (and test fixtures).',
+};
 const operationsModule = {
   regex: '(^|/)operations(/|$)(?!index\\.js$)',
   message: 'Import the operations module only through its index.js.',
@@ -54,9 +84,20 @@ const serverFromWeb = {
   message: 'The admin app may import only src/shared from the server side.',
 };
 
-/** One `no-restricted-imports` block; `ignores` keeps the groups disjoint. */
-function importRule(files, patterns, ignores = []) {
-  return { files, ignores, rules: { 'no-restricted-imports': ['error', { patterns }] } };
+/**
+ * One `no-restricted-imports` block; `ignores` keeps the groups disjoint. The library rules are
+ * added to every block, except those a block lists in `allow` (`'userAgent'` or `'country'`).
+ */
+function importRule(files, patterns, ignores = [], allow = []) {
+  const libraries = [
+    ...(allow.includes('userAgent') ? [] : [userAgentLibraries]),
+    ...(allow.includes('country') ? [] : [countryLibrary]),
+  ];
+  return {
+    files,
+    ignores,
+    rules: { 'no-restricted-imports': ['error', { patterns: [...patterns, ...libraries] }] },
+  };
 }
 const testFiles = ['src/**/*.test.ts', 'src/**/*.test.tsx'];
 const productionIgnores = [...testFiles, 'src/server/test/**'];
@@ -120,38 +161,105 @@ const boundaryConfigs = [
   importRule(['src/**/*.{ts,tsx}'], [testCode], productionIgnores),
   importRule(
     ['src/server/**/*.ts'],
-    [testCode, apiModule, operationsModule, accountsModule, linksModule],
+    [
+      testCode,
+      apiModule,
+      operationsModule,
+      accountsModule,
+      linksModule,
+      statsModule,
+      redirectModule,
+    ],
     productionIgnores,
   ),
   // links/schema.ts alone may import accounts/schema.js, so that drizzle-kit loads the schema
   // files and nothing else of the application.
   importRule(
     ['src/server/links/schema.ts'],
-    [testCode, apiModule, operationsModule, accountsModuleExceptSchema, linksModule],
+    [
+      testCode,
+      apiModule,
+      operationsModule,
+      accountsModuleExceptSchema,
+      linksModule,
+      statsModule,
+      redirectModule,
+    ],
     productionIgnores,
   ),
   importRule(
     ['src/server/**/*.test.ts', 'src/server/test/**/*.ts'],
-    [apiModule, operationsModule, accountsModule, linksModule],
+    [apiModule, operationsModule, accountsModule, linksModule, statsModule, redirectModule],
+    [],
+    ['country'],
   ),
   importRule(
     ['src/server/operations/**/*.ts'],
-    [testCode, apiAtAll, accountsAtAll, linksAtAll, appAtAll],
+    [testCode, apiAtAll, accountsAtAll, linksAtAll, statsAtAll, redirectAtAll, appAtAll],
     productionIgnores,
   ),
   importRule(
     ['src/server/api/**/*.ts'],
-    [testCode, operationsModule, accountsAtAll, linksAtAll, appAtAll],
+    [testCode, operationsModule, accountsAtAll, linksAtAll, statsAtAll, redirectAtAll, appAtAll],
     productionIgnores,
   ),
   importRule(
     ['src/server/accounts/**/*.ts'],
-    [testCode, apiModule, operationsModule, linksAtAll, appAtAll],
+    [testCode, apiModule, operationsModule, linksAtAll, statsAtAll, redirectAtAll, appAtAll],
     productionIgnores,
   ),
   importRule(
+    ['src/server/links/**/*.ts'],
+    [testCode, apiModule, operationsModule, accountsModule, linksModule, statsAtAll, redirectAtAll],
+    [...productionIgnores, 'src/server/links/schema.ts'],
+  ),
+  // stats reads links through its index, and its schema file alone also the links schema.
+  importRule(
+    ['src/server/stats/**/*.ts'],
+    [testCode, apiModule, operationsModule, accountsAtAll, linksModule, redirectAtAll, appAtAll],
+    [
+      ...productionIgnores,
+      'src/server/stats/schema.ts',
+      'src/server/stats/fields.ts',
+      'src/server/stats/country-db.ts',
+    ],
+  ),
+  importRule(
+    ['src/server/stats/schema.ts'],
+    [
+      testCode,
+      apiModule,
+      operationsModule,
+      accountsAtAll,
+      linksModuleExceptSchema,
+      redirectAtAll,
+      appAtAll,
+    ],
+    productionIgnores,
+  ),
+  importRule(
+    ['src/server/stats/fields.ts'],
+    [testCode, apiModule, operationsModule, accountsAtAll, linksModule, redirectAtAll, appAtAll],
+    productionIgnores,
+    ['userAgent'],
+  ),
+  importRule(
+    ['src/server/stats/country-db.ts'],
+    [testCode, apiModule, operationsModule, accountsAtAll, linksModule, redirectAtAll, appAtAll],
+    productionIgnores,
+    ['country'],
+  ),
+  importRule(
     ['src/server/*.ts'],
-    [testCode, operationsModule, apiModule, accountsModule, linksModule],
+    [
+      testCode,
+      operationsModule,
+      apiModule,
+      accountsModule,
+      linksModule,
+      statsModule,
+      redirectModule,
+    ],
     productionIgnores,
   ),
   importRule(['src/shared/**/*.ts'], [testCode, serverFromShared], testFiles),
@@ -162,12 +270,35 @@ const boundaryConfigs = [
     rules: { 'no-restricted-syntax': ['error', ...inlineText] },
   },
   // Test files may import test code, but still not the inside of another module.
-  importRule(['src/server/operations/**/*.test.ts'], [apiModule, accountsModule, linksModule]),
-  importRule(['src/server/api/**/*.test.ts'], [operationsModule, accountsModule, linksModule]),
-  importRule(['src/server/accounts/**/*.test.ts'], [apiModule, operationsModule, linksModule]),
+  importRule(
+    ['src/server/operations/**/*.test.ts'],
+    [apiModule, accountsModule, linksModule, statsModule, redirectModule],
+    [],
+    ['country'],
+  ),
+  importRule(
+    ['src/server/api/**/*.test.ts'],
+    [operationsModule, accountsModule, linksModule, statsModule, redirectModule],
+    [],
+    ['country'],
+  ),
+  importRule(
+    ['src/server/accounts/**/*.test.ts'],
+    [apiModule, operationsModule, linksModule, statsModule, redirectModule],
+    [],
+    ['country'],
+  ),
+  importRule(
+    ['src/server/stats/**/*.test.ts'],
+    [apiModule, operationsModule, accountsModule, linksModule, redirectModule],
+    [],
+    ['country'],
+  ),
   importRule(
     ['src/server/*.test.ts', 'src/server/test/**/*.ts'],
-    [operationsModule, apiModule, accountsModule, linksModule],
+    [operationsModule, apiModule, accountsModule, linksModule, statsModule, redirectModule],
+    [],
+    ['country'],
   ),
   importRule(['src/shared/**/*.test.ts'], [serverFromShared]),
   importRule(['src/web/**/*.test.{ts,tsx}'], [serverFromWeb]),
