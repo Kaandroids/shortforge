@@ -281,3 +281,63 @@ export async function createYourlsFixture(
     },
   };
 }
+
+const longTail = (length: number): string => 'x'.repeat(length);
+
+/**
+ * One row for every case of the link import (the clicks of the click import are added with that
+ * issue). Written for `PUBLIC_URL` `https://sho.rt`; the Shortforge link `taken` of another user
+ * must exist before the run.
+ */
+export const STANDARD_FIXTURE: { links: FixtureLink[]; clicks: FixtureClick[] } = {
+  links: [
+    // The counter is above the logged rows.
+    { keyword: 'abc', url: 'https://example.test/lower', title: 'Lower', clicks: 10 },
+    // The log holds more rows than the counter says: the total is raised.
+    { keyword: 'ABC', url: 'https://example.test/upper', title: 'Upper', clicks: 3 },
+    { keyword: 'hello-world', url: 'https://example.test/hello', clicks: 5 },
+    { keyword: '4f', url: 'https://example.test/sequential', timestamp: '2020-02-29 23:59:59' },
+    { keyword: 'frag1', url: 'https://example.test/p#a' },
+    { keyword: 'frag2', url: 'https://example.test/p#b' },
+    { keyword: 'dup1', url: 'https://example.test/same', timestamp: '2024-05-05 05:05:05' },
+    { keyword: 'dup2', url: 'https://example.test/same', timestamp: '2024-06-06 06:06:06' },
+    { keyword: 'ftp1', url: 'ftp://example.test/f', clicks: 2 },
+    { keyword: 'mail', url: 'mailto:a@example.test' },
+    { keyword: 'inv', url: 'http:///x' },
+    { keyword: 'long', url: `https://example.test/${longTail(2100)}` },
+    {
+      keyword: 'padded',
+      url: `   https://example.test/${longTail(2046 - 'https://example.test/'.length)}`,
+    },
+    { keyword: 'loop', url: 'https://sho.rt/x' },
+    { keyword: 'admin', url: 'https://example.test/admin' },
+    { keyword: 'bad.kw', url: 'https://example.test/badkw' },
+    {
+      keyword: 'taken',
+      url: 'https://example.test/wanted-taken',
+      timestamp: '2023-03-03 03:03:03',
+    },
+    { keyword: 'notitle', url: 'https://example.test/notitle', title: '' },
+    {
+      keyword: 'bigtitle',
+      url: 'https://example.test/bigtitle',
+      title: `<b>${longTail(4990)}</b>`,
+    },
+    { keyword: 'zero', url: 'https://example.test/zero', timestamp: '0000-00-00 00:00:00' },
+  ],
+  clicks: [
+    ...Array.from({ length: 7 }, (_, index) => ({
+      shorturl: 'abc',
+      clickTime: `2026-01-01 10:00:0${index}`,
+    })),
+    // A zero click time is no click.
+    { shorturl: 'abc', clickTime: '0000-00-00 00:00:00' },
+    ...Array.from({ length: 5 }, (_, index) => ({
+      shorturl: 'ABC',
+      clickTime: `2026-01-02 10:00:0${index}`,
+    })),
+    // Orphans: no link has exactly this keyword.
+    { shorturl: 'xyz', clickTime: '2026-01-03 10:00:00' },
+    { shorturl: 'Abc', clickTime: '2026-01-03 10:00:01' },
+  ],
+};
