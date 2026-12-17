@@ -60,8 +60,10 @@ networks:
         - subnet: 10.213.0.0/29
           # Other containers get their address from this range, so it never meets Caddy's.
           ip_range: 10.213.0.4/30
+          gateway: 10.213.0.1
         - subnet: fd5f:213::/64
           ip_range: fd5f:213::1:0/112
+          gateway: fd5f:213::1
 
 volumes:
   caddy-data:

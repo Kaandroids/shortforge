@@ -10,7 +10,12 @@ case "$SHORTFORGE_DB_USER" in
     false
     ;;
 esac
-if ! printf '%s' "$SHORTFORGE_DB_PASSWORD" | grep -Eq '^[0-9a-f]{32,}$'; then
+# Only lower-case hexadecimal digits, at least 32 of them (it goes into a connection URL).
+case "$SHORTFORGE_DB_PASSWORD" in
+  ''|*[!0-9a-f]*) weak=yes ;;
+  *) if [ "${#SHORTFORGE_DB_PASSWORD}" -lt 32 ]; then weak=yes; else weak=no; fi ;;
+esac
+if [ "$weak" = yes ]; then
   echo 'SHORTFORGE_DB_PASSWORD must be at least 32 hexadecimal characters (openssl rand -hex 32)' >&2
   false
 fi
@@ -25,4 +30,5 @@ ALTER DATABASE :"db" OWNER TO :"app_user";
 REVOKE CONNECT, TEMPORARY ON DATABASE :"db" FROM PUBLIC;
 GRANT CONNECT, TEMPORARY ON DATABASE :"db" TO :"app_user";
 REVOKE CONNECT ON DATABASE postgres FROM PUBLIC;
+REVOKE CONNECT ON DATABASE template1 FROM PUBLIC;
 SQL

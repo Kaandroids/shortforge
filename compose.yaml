@@ -66,7 +66,7 @@ services:
       - /var/run/postgresql:size=1m
     cap_drop: [ALL]
     # What the entrypoint needs to prepare its directories and switch to the postgres user.
-    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
+    cap_add: [CHOWN, DAC_READ_SEARCH, FOWNER, SETGID, SETUID]
     security_opt:
       - no-new-privileges:true
     pids_limit: 256

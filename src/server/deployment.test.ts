@@ -36,7 +36,10 @@ interface Compose {
   services: Record<string, Service>;
   networks?: Record<
     string,
-    { enable_ipv6?: boolean; ipam?: { config?: { subnet: string; ip_range?: string }[] } }
+    {
+      enable_ipv6?: boolean;
+      ipam?: { config?: { subnet: string; ip_range?: string; gateway?: string }[] };
+    }
   >;
 }
 interface Workflow {
@@ -85,7 +88,7 @@ describe('the hardening of every service', () => {
     expect(base.services['shortforge']?.cap_add).toBeUndefined();
     expect(base.services['db']?.cap_add).toEqual([
       'CHOWN',
-      'DAC_OVERRIDE',
+      'DAC_READ_SEARCH',
       'FOWNER',
       'SETGID',
       'SETUID',
@@ -160,10 +163,13 @@ describe('the database service and its init script', () => {
     expect(script).not.toMatch(/^\s*exit\b/m);
     expect(script).toContain('\\getenv app_password SHORTFORGE_DB_PASSWORD');
     expect(script).toContain('"$POSTGRES_USER"');
-    expect(script).toContain('[0-9a-f]{32,}');
+    expect(script).toContain('*[!0-9a-f]*');
+    expect(script).toContain('-lt 32');
     expect(script).toContain('NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS');
     expect(script).toContain('ALTER DATABASE :"db" OWNER TO :"app_user"');
     expect(script).toContain('REVOKE CONNECT ON DATABASE postgres FROM PUBLIC');
+    expect(script).toContain('REVOKE CONNECT ON DATABASE template1 FROM PUBLIC');
+    expect(script).not.toContain('grep');
     // The password is read from the environment, so no psql argument carries it.
     expect(script).not.toMatch(/psql[^\n]*SHORTFORGE_DB_PASSWORD/);
   });
@@ -255,6 +261,7 @@ describe('the Caddy network', () => {
   it('hands the other containers addresses outside the ones Caddy has', () => {
     const config = caddyOverlay.networks?.['proxy']?.ipam?.config;
     expect(config?.map((entry) => entry.ip_range)).toEqual(['10.213.0.4/30', 'fd5f:213::1:0/112']);
+    expect(config?.map((entry) => entry.gateway)).toEqual(['10.213.0.1', 'fd5f:213::1']);
   });
 
   it('makes TRUST_PROXY name both Caddy addresses and nothing else', () => {
