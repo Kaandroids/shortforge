@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it, vi } from 'vitest';
-import { readThirdParty, toThirdParty } from './third-party.js';
+import { countryDbComponent, readThirdParty, toThirdParty } from './third-party.js';
 
 // The shape of `pnpm licenses list --prod --json`: packages grouped by licence.
 const pnpmOutput = {
@@ -83,6 +83,22 @@ describe('toThirdParty', () => {
 
   it('gives nothing for no packages', () => {
     expect(toThirdParty({})).toEqual([]);
+  });
+
+  it('puts the DB-IP entry, with its release month as date, among the sorted packages', () => {
+    const list = toThirdParty(pnpmOutput, [countryDbComponent('2026-12')]);
+    expect(list.map((entry) => entry.name)).toContain('DB-IP IP to Country Lite');
+    expect(list.find((entry) => entry.date !== undefined)).toEqual({
+      name: 'DB-IP IP to Country Lite',
+      version: '2026-12',
+      licence: 'CC BY 4.0',
+      url: 'https://db-ip.com',
+      date: '2026-12',
+    });
+    expect(list.filter((entry) => entry.date !== undefined)).toHaveLength(1);
+    expect(list.map((entry) => entry.name)).toEqual(
+      [...list.map((entry) => entry.name)].sort((a, b) => a.localeCompare(b, 'en')),
+    );
   });
 });
 

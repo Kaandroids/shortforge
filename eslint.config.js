@@ -65,7 +65,8 @@ const userAgentLibraries = {
 };
 const countryLibrary = {
   group: ['maxmind'],
-  message: 'maxmind is imported only by src/server/stats/country-db.ts (and test fixtures).',
+  message:
+    'maxmind is imported only by src/server/stats/country-db.ts and country-file.ts (and test fixtures).',
 };
 const operationsModule = {
   regex: '(^|/)operations(/|$)(?!index\\.js$)',
@@ -222,6 +223,7 @@ const boundaryConfigs = [
       'src/server/stats/schema.ts',
       'src/server/stats/fields.ts',
       'src/server/stats/country-db.ts',
+      'src/server/stats/country-file.ts',
     ],
   ),
   importRule(
@@ -246,6 +248,25 @@ const boundaryConfigs = [
   importRule(
     ['src/server/stats/country-db.ts'],
     [testCode, apiModule, operationsModule, accountsAtAll, linksModule, redirectAtAll, appAtAll],
+    productionIgnores,
+    ['country'],
+  ),
+  // redirect reads links and writes clicks through their indexes only, and uses api only for
+  // the in-memory counter of its click cap.
+  importRule(
+    ['src/server/redirect/**/*.ts'],
+    [testCode, apiModule, operationsModule, accountsAtAll, linksModule, statsModule, appAtAll],
+    productionIgnores,
+  ),
+  // The Docker `country` stage runs this file with nothing else of the source.
+  importRule(
+    ['src/server/stats/country-file.ts'],
+    [
+      {
+        regex: '^(?!node:|maxmind$)',
+        message: 'country-file.ts imports only node:* and maxmind, so the Docker stage can run it.',
+      },
+    ],
     productionIgnores,
     ['country'],
   ),
@@ -291,6 +312,12 @@ const boundaryConfigs = [
   importRule(
     ['src/server/stats/**/*.test.ts'],
     [apiModule, operationsModule, accountsModule, linksModule, redirectModule],
+    [],
+    ['country'],
+  ),
+  importRule(
+    ['src/server/redirect/**/*.test.ts'],
+    [apiModule, operationsModule, accountsModule, linksModule, statsModule],
     [],
     ['country'],
   ),

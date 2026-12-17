@@ -1,0 +1,106 @@
+import { expect, test } from '@playwright/test';
+import { addressOf, seedLinks, token, type SeededLink } from './links.js';
+import { clickCountOf, expectClickCount, visitor } from './redirect.js';
+import { runAddress } from './users.js';
+
+// The user of this file seeds its links once. Every test reads only the links with its own token.
+const SPEC = 'redirect';
+const address = addressOf(SPEC);
+test.describe.configure({ mode: 'default' });
+
+const id = token();
+let plain: SeededLink;
+let euro: SeededLink;
+let cjk: SeededLink;
+
+test.beforeAll(async ({ playwright }) => {
+  test.setTimeout(90_000);
+  [plain, euro, cjk] = (await seedLinks(playwright, SPEC, address, [
+    { keyword: `${id}-plain`, url: `https://redirect-${id}.example.test/page?a=1` },
+    { keyword: `${id}-euro`, url: `https://redirect-${id}.example.test/€uro` },
+    { keyword: `${id}-cjk`, url: 'https://例え.テスト/' },
+  ])) as [SeededLink, SeededLink, SeededLink];
+});
+
+test('a short link answers 302 with the redirect headers, HEAD the same, and only GET counts', async ({
+  playwright,
+}) => {
+  const client = await visitor(playwright, runAddress(13));
+  try {
+    const get = await client.get(`/${plain.keyword}`, { maxRedirects: 0 });
+    expect(get.status()).toBe(302);
+    expect(get.headers()['location']).toBe(`https://redirect-${id}.example.test/page?a=1`);
+    expect(get.headers()['cache-control']).toBe('private, no-store');
+    expect(get.headers()['x-robots-tag']).toBe('noindex');
+    expect(get.headers()['set-cookie']).toBeUndefined();
+    expect(await get.text()).toBe('');
+
+    const head = await client.head(`/${plain.keyword}`, { maxRedirects: 0 });
+    expect(head.status()).toBe(302);
+    for (const name of ['location', 'cache-control', 'x-robots-tag']) {
+      expect(head.headers()[name], name).toBe(get.headers()[name]);
+    }
+
+    // One GET was counted; the HEAD, sent after it, was not.
+    await expectClickCount(playwright, SPEC, address, plain.id, 1);
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    expect(await clickCountOf(playwright, SPEC, address, plain.id)).toBe(1);
+  } finally {
+    await client.dispose();
+  }
+});
+
+test('a trailing slash and a query string redirect like the plain path, and an unknown keyword is a 404', async ({
+  playwright,
+}) => {
+  const client = await visitor(playwright, runAddress(13));
+  try {
+    for (const path of [`/${euro.keyword}/`, `/${euro.keyword}?x=1`]) {
+      const response = await client.get(path, { maxRedirects: 0 });
+      expect(response.status(), path).toBe(302);
+    }
+    const missing = await client.get(`/${id}-missing`, { maxRedirects: 0 });
+    expect(missing.status()).toBe(404);
+    expect(missing.headers()['content-type']).toMatch(/^text\/html/);
+    expect(missing.headers()['cache-control']).toBe('no-store');
+    expect(await missing.text()).not.toContain(`${id}-missing`);
+    await expectClickCount(playwright, SPEC, address, euro.id, 2);
+  } finally {
+    await client.dispose();
+  }
+});
+
+test('Location is the ASCII form of the URL: a euro sign in the path and a CJK host', async ({
+  playwright,
+}) => {
+  const client = await visitor(playwright, runAddress(13));
+  try {
+    const withEuro = await client.get(`/${euro.keyword}`, { maxRedirects: 0 });
+    expect(withEuro.headers()['location']).toBe(`https://redirect-${id}.example.test/%E2%82%ACuro`);
+    const withCjk = await client.get(`/${cjk.keyword}`, { maxRedirects: 0 });
+    expect(withCjk.headers()['location']).toBe('https://xn--r8jz45g.xn--zckzah/');
+  } finally {
+    await client.dispose();
+  }
+});
+
+test('one address is counted at most 10 times a minute on one link, and still redirected', async ({
+  playwright,
+}) => {
+  const [capped] = await seedLinks(playwright, SPEC, address, [
+    { keyword: `${id}-cap`, url: `https://redirect-${id}.example.test/cap` },
+  ]);
+  if (capped === undefined) throw new Error('the seeded link is missing');
+  const client = await visitor(playwright, runAddress(13));
+  try {
+    for (let n = 0; n < 12; n += 1) {
+      const response = await client.get(`/${capped.keyword}`, { maxRedirects: 0 });
+      expect(response.status()).toBe(302);
+    }
+    await expectClickCount(playwright, SPEC, address, capped.id, 10);
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    expect(await clickCountOf(playwright, SPEC, address, capped.id)).toBe(10);
+  } finally {
+    await client.dispose();
+  }
+});

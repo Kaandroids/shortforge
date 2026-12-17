@@ -131,6 +131,9 @@ export const catalogue = {
   'stats.countryDbMissing': 'country database not found: clicks are recorded without a country',
   'stats.countryDbInvalid':
     'country database could not be read: clicks are recorded without a country',
+  'redirect.clickFailed': 'click.failed',
+  'redirect.clickDropped': 'click.dropped',
+  'redirect.lookupSlow': 'redirect.lookupSlow',
   'setup.tokenInvalid': 'Setup token invalid',
   'setup.tokenInvalidDetail':
     'Use the token from the server log, or restart the container to get a new one.',
@@ -460,6 +463,16 @@ export const catalogue = {
   'web.about.siteNameHint': 'Shown in the header and on the sign-in screen. 1 to 64 characters.',
   'web.about.save': 'Save',
   'web.about.saved': 'The site name was saved.',
+  'web.about.geoTitle': 'Geolocation database',
+  'web.about.geoDatabase': 'Database',
+  'web.about.geoDatabaseName': 'IP to Country Lite',
+  'web.about.geoBy': ' by DB-IP',
+  'web.about.geoLicence': 'Licence',
+  'web.about.geoRelease': 'Release',
+  'web.about.geo':
+    'IP geolocation by DB-IP, licensed CC BY 4.0, release {month}. Countries come from this file and are never looked up online.',
+  'web.about.geoMissing':
+    'This build has no geolocation database. Clicks are recorded without a country.',
   'web.about.thirdParty': 'Third-party software',
   'web.about.thirdPartyHint': 'Shortforge includes these packages. Each is used under its licence.',
   'web.about.thirdPartyScroll': 'Third-party packages',

@@ -181,6 +181,11 @@ describe('module boundaries', () => {
       "import './redirect/handler.js';",
     ],
     ['links importing redirect', 'src/server/links/a.ts', "import '../redirect/index.js';"],
+    ['redirect importing accounts', 'src/server/redirect/a.ts', "import '../accounts/index.js';"],
+    ['redirect importing app.ts', 'src/server/redirect/a.ts', "import '../app.js';"],
+    ['redirect deep-importing api', 'src/server/redirect/a.ts', "import '../api/rate-limit.js';"],
+    ['redirect deep-importing links', 'src/server/redirect/a.ts', "import '../links/lookups.js';"],
+    ['redirect importing test code', 'src/server/redirect/a.ts', "import '../test/stats.js';"],
     ['bowser outside fields.ts', 'src/server/redirect/handler.ts', "import 'bowser';"],
     ['bowser in stats/record.ts', 'src/server/stats/record.ts', "import Bowser from 'bowser';"],
     ['isbot outside fields.ts', 'src/server/links/a.ts', "import { isbot } from 'isbot';"],
@@ -307,6 +312,16 @@ describe('module boundaries', () => {
       'app.ts and compose.ts through the stats index',
       'src/server/compose.ts',
       "import './stats/index.js';",
+    ],
+    [
+      'redirect through the operations, api, links and stats indexes and its own files',
+      'src/server/redirect/feature.ts',
+      "import '../operations/index.js'; import '../api/index.js'; import '../links/index.js'; import '../stats/index.js'; import './handler.js';",
+    ],
+    [
+      'a test of redirect importing the test helpers',
+      'src/server/redirect/a.test.ts',
+      "import '../test/stats.js'; import '../redirect/index.js';",
     ],
     [
       'redirect through the stats index',

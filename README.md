@@ -68,6 +68,24 @@ curl -H "Authorization: Bearer $SHORTFORGE_KEY" -H "Content-Type: application/js
 
 The answer is `201` with the new link, or `200` with the existing link when the URL already has one. Read, edit and delete a link by its id with `GET`, `PATCH` and `DELETE` on `/api/v1/links/{id}`; `GET /api/v1/links/expand?shortUrl=...` (or `?keyword=...`) finds a link from its short URL. The OpenAPI document is at `/api/v1/openapi.json`.
 
+### Short links and statistics
+
+A visitor who opens `https://short.example/abc` is sent on with a `302` redirect to the long URL. The answer is never cached (`Cache-Control: private, no-store`), carries `X-Robots-Tag: noindex` and has no body, so editing or deleting a link takes effect at once. Keywords are case-sensitive: `Abc` and `abc` are two links. A trailing slash and a query string are ignored, and the query string is not passed on to the long URL. An unknown or malformed address gets a small 404 page, and while the database is unreachable a redirect answers `503`.
+
+Every `GET` that redirects counts one click, recorded after the answer has been sent. `HEAD` requests are not counted. Crawlers and other bots are counted like anyone else, and nothing switches recording off. At most 10 clicks a minute are counted for one address on one link, so a single address cannot inflate a count quickly; the visitor is still redirected. Under a very heavy load (more than 1,000 clicks waiting to be written) further clicks are dropped and counted in one log line a minute (`click.dropped`); a click that fails to be written is logged as `click.failed` with its keyword and link id and not retried. The server waits up to 2 seconds for waiting clicks when it stops.
+
+The address behind a click is the connection's address, or the one in `X-Forwarded-For` when the connection comes from a proxy listed in `TRUST_PROXY` (see [Running behind a proxy](#running-behind-a-proxy)). No header of a CDN is read.
+
+### Abuse
+
+A short link is an open redirect by nature: anyone with an account can create links that carry your domain's reputation, so give accounts only to people you trust. To find every link to a reported target, search the link list by URL. Delete a reported link and it stops redirecting at once; nothing is cached. Rate limits for the public paths need a module of your reverse proxy (for Caddy, a third-party module such as `caddy-ratelimit` and a custom build). For sizing: one redirect costs one indexed lookup of about a millisecond, so the reference machine serves hundreds of redirects a second, far above a few thousand a day.
+
+The cap of 10 clicks a minute is per address, so someone with many addresses can still inflate a count; the counts are not proof of reach. At most 6 keyword lookups run at once; beyond that a visitor gets the `503` page at once. Every database statement of the application ends after 5 seconds, and a redirect waits at most 3 seconds for its lookup before it answers `503`.
+
+### Checking the redirect time
+
+`pnpm exec tsx scripts/latency.ts https://short.example some-keyword` sends 50 requests a second for 20 seconds, each from its own address, and fails when the 95th percentile of the answer time is 50 ms or more. Run it on the server's host or close to it: from far away it measures the network too, not only the server. The end-to-end suite runs the same measurement against the built image, and also checks the server's own timings and that every click was recorded.
+
 ### Short links can be guessed
 
 A short link is not a secret. Random keywords make guessing harder but not impossible, more so when they are short: keep `KEYWORD_LENGTH` at 6 or more, and do not shorten links to documents that must stay private.
@@ -89,6 +107,22 @@ The application learns a visitor's address from the `X-Forwarded-For` header, bu
   `clientAddress` should be your own public address and `viaTrustedProxy` should be `true`. If you see the proxy's address instead, `TRUST_PROXY` does not include the proxy, and every visitor shares one rate limit counter. If `viaTrustedProxy` is `false` while a proxy is in front, the proxy is not sending `X-Forwarded-For` or is not trusted.
 
 - **Do not trust more than you need.** A wide `TRUST_PROXY` lets anyone who can reach the application through a trusted range send a made-up `X-Forwarded-For` and choose the address that is counted: they can dodge the rate limits or use up someone else's. Never publish the application's own port on a public interface while a wide range is trusted; the Compose files publish it on `127.0.0.1` only.
+
+## The country database
+
+Shortforge finds the country of a click with the free "IP to Country Lite" database of [DB-IP](https://db-ip.com), licensed [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The file is downloaded once, when the image is built, checked against a SHA-256 checksum and looked up in memory; the running application never contacts DB-IP or any other host. The About screen shows the release month and the attribution, and the third-party list includes the database.
+
+The month, the URL, the checksum and a probe address with its expected country are pinned in `scripts/country-db.json`. The build fails when the checksum differs or when the probe address resolves to another country. A build without the file (for example `pnpm dev`) starts with a warning and records clicks without a country.
+
+### Updating the country database
+
+DB-IP publishes a new file each month at `https://download.db-ip.com/free/dbip-country-lite-YYYY-MM.mmdb.gz`.
+
+1. Download the new file and compute its checksum: `shasum -a 256 dbip-country-lite-YYYY-MM.mmdb.gz`.
+2. Change `month`, `url` and `sha256` in `scripts/country-db.json`, and keep or change the probe (an address with a stable country, such as `8.8.8.8`, which is in the United States).
+3. Run `docker build .` (or `pnpm exec tsx scripts/fetch-country-db.ts scripts/country-db.json /tmp/country.mmdb`) to check the pin, and open one pull request with the change.
+
+DB-IP removes old monthly files after some time, so a build of an old pin can start to fail with a download error. CI downloads the file again on every image build that misses the Docker cache, so a vanished file shows up there first; the fix is a newer pin.
 
 ## Development
 

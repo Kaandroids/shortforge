@@ -84,6 +84,8 @@ export async function runMigrations(
     await client.query('BEGIN');
     try {
       await client.query(`SET LOCAL lock_timeout = '${lockTimeout}'`);
+      // The pool ends every statement after 5 s; a migration may legitimately run longer.
+      await client.query('SET LOCAL statement_timeout = 0');
       await client.query('SELECT pg_advisory_xact_lock(1, 1)');
       await client.query('CREATE SCHEMA IF NOT EXISTS drizzle');
       await client.query(

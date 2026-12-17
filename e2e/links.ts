@@ -13,6 +13,7 @@ export const LINK_SPECS = [
   'links-detail',
   'links-quick',
   'links-counters',
+  'redirect',
 ] as const;
 export type LinkSpec = (typeof LINK_SPECS)[number];
 
@@ -23,6 +24,7 @@ export const LINK_GROUPS: Record<LinkSpec, number> = {
   'links-detail': 10,
   'links-quick': 11,
   'links-counters': 12,
+  redirect: 13,
 };
 
 /** The signed-in state of a link spec's user, written by the `auth` project. */
