@@ -40,6 +40,13 @@ describe('module boundaries', () => {
       'src/server/links/a.ts',
       "import '../api/register.js';",
     ],
+    [
+      'a command deep-importing accounts',
+      'src/server/commands/a.ts',
+      "import '../accounts/users.js';",
+    ],
+    ['a command importing app.ts', 'src/server/commands/a.ts', "import '../app.js';"],
+    ['a command importing test code', 'src/server/commands/a.ts', "import '../test/config.js';"],
     ['operations importing api', 'src/server/operations/a.ts', "import '../api/index.js';"],
     [
       'operations importing api from a subfolder',
