@@ -70,12 +70,12 @@ flowchart LR
 ## Operations
 
 - **Install:**
-  1. Copy `compose.yaml`, `compose.caddy.yaml`, `Caddyfile` and `.env.example`.
+  1. Copy `compose.yaml`, `compose.caddy.yaml`, `Caddyfile`, `initdb/10-shortforge-role.sh` and `.env.example`.
   2. Set the variables.
   3. Run `docker compose -f compose.yaml -f compose.caddy.yaml up -d`.
   4. Read the setup token from `docker compose logs shortforge`, then complete `/admin/setup`.
 - **First release (one time):** after the first `v*` tag has published the image, make the GHCR package `shortforge` public and link it to the repository (package settings on GitHub), so that `docker compose pull` works without a login.
-- **Upgrade:** set `SHORTFORGE_VERSION` in `.env` to the new image tag, run `docker compose pull`, then `docker compose up -d`. Migrations run at startup.
+- **Upgrade:** set `SHORTFORGE_VERSION` in `.env` to the new image tag, run `docker compose pull`, then `docker compose up -d`. Migrations run at startup. An installation from before the application role existed (it connected as `POSTGRES_USER`) is recreated instead: back up with `pg_dump -U <old POSTGRES_USER>`, run `docker compose down -v`, set `POSTGRES_USER=postgres` and the new `SHORTFORGE_DB_*` variables (the old superuser name must not be reused as `SHORTFORGE_DB_USER`), start the stack, restore with `psql -U postgres` and reassign ownership to the application role (README, "Security of the deployment").
 - **Roll back:** run the previous image tag. If the new version ran a migration, first restore the backup taken before the upgrade.
-- **Back up:** `docker compose exec db pg_dump -U shortforge shortforge > backup.sql`, kept by the operator's own retention.
+- **Back up:** `docker compose exec db pg_dump -U postgres shortforge > backup.sql` (the maintenance superuser), kept by the operator's own retention.
 - **Restore:** stop the application, load the dump with `psql`, then start the application again.

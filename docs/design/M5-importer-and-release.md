@@ -727,10 +727,11 @@ services:
     read_only: true
     tmpfs: ['/tmp:size=64m,mode=1777', '/var/run/postgresql:size=1m']
     cap_drop: [ALL]
-    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
+    cap_add: [CHOWN, DAC_READ_SEARCH, FOWNER, SETGID, SETUID]
     security_opt: ['no-new-privileges:true']
     pids_limit: 256
-    # unchanged: image by digest, command shared_buffers=128MB, mem_limit 512m, healthcheck, logging
+    # healthcheck: psql as SHORTFORGE_DB_USER, passing only when that role exists and is no superuser
+    # unchanged: image by digest, command shared_buffers=128MB, mem_limit 512m, logging
 ```
 
 **`initdb/10-shortforge-role.sh`**, shipped with each release and bind-mounted read-only. The PostgreSQL entrypoint runs it once, on an empty volume, after creating the superuser and `POSTGRES_DB`; it is written to work whether the entrypoint executes it or sources it (no `set -u`, no change of shell options other than `set -e`, no `exit` on success):
@@ -742,7 +743,11 @@ set -e
 case "$SHORTFORGE_DB_USER" in
   ''|"$POSTGRES_USER") echo 'SHORTFORGE_DB_USER must be set and differ from POSTGRES_USER' >&2; false ;;
 esac
-if ! printf '%s' "$SHORTFORGE_DB_PASSWORD" | grep -Eq '^[0-9a-f]{32,}$'; then
+case "$SHORTFORGE_DB_PASSWORD" in
+  ''|*[!0-9a-f]*) weak=yes ;;
+  *) if [ "${#SHORTFORGE_DB_PASSWORD}" -lt 32 ]; then weak=yes; else weak=no; fi ;;
+esac
+if [ "$weak" = yes ]; then
   echo 'SHORTFORGE_DB_PASSWORD must be at least 32 hexadecimal characters (openssl rand -hex 32)' >&2; false
 fi
 psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" <<'SQL'
@@ -755,6 +760,7 @@ ALTER DATABASE :"db" OWNER TO :"app_user";
 REVOKE CONNECT, TEMPORARY ON DATABASE :"db" FROM PUBLIC;
 GRANT CONNECT, TEMPORARY ON DATABASE :"db" TO :"app_user";
 REVOKE CONNECT ON DATABASE postgres FROM PUBLIC;
+REVOKE CONNECT ON DATABASE template1 FROM PUBLIC;
 SQL
 ```
 
@@ -785,8 +791,19 @@ networks:
     ipam:
       config:
         - subnet: 10.213.0.0/29
+          ip_range: 10.213.0.4/30
+          gateway: 10.213.0.1
         - subnet: fd5f:213::/64
+          ip_range: fd5f:213::1:0/112
+          gateway: fd5f:213::1
 ```
+
+**Amendments found while building.**
+- **`ip_range` on the Caddy network.** Docker hands out addresses from the lowest free one, and `shortforge` starts before Caddy, so it took `10.213.0.2` and Caddy failed with "Address already in use". The `ip_range` entries keep automatic addresses away from Caddy's two fixed ones; the `gateway` entries make the gateway addresses explicit.
+- **The database healthcheck.** With `restart: unless-stopped`, a refusal by the init script restarts the container on the half-initialised volume, where PostgreSQL starts without the role and `pg_isready` passes, so "never becomes healthy" would be false (with equal names the superuser alone also passes). The healthcheck connects as `SHORTFORGE_DB_USER` and requires `not rolsuper`; the application waits for it (`depends_on`).
+- **`DAC_READ_SEARCH` instead of `DAC_OVERRIDE`** for the database: the entrypoint only has to read and traverse directories it does not own; it creates and changes what it needs through `CHOWN` and `FOWNER`. The refusal cases and the browser tests pass with it.
+- **The password check has no `grep`**: a `case` on the characters and a length test. `template1` also loses `CONNECT` for `PUBLIC`.
+- **Base image and `busybox`.** Both `node:22-alpine` pins moved to `sha256:83d923b3c7447fd998cbada9d918d67f64efc7375a104f4ce681f0e8cd496400`. Grype still reports CVE-2026-38753 (high, fixed in busybox 1.38.0-r10) for `busybox`, `busybox-binsh` and `ssl_client`, but the Alpine 3.25 repository has only r9, so `apk upgrade` cannot fix it. `.grype.yaml` holds an exception for each of the three packages, scoped to the package and type, with a reason and a review date of 2027-01-15; remove it when the base contains r10.
 
 Caddy's data and configuration stay on their volumes; port `443/udp` stays published.
 
