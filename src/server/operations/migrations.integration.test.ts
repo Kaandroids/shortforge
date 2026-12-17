@@ -281,6 +281,26 @@ describe.skipIf(skipWithoutDatabase)('runMigrations against PostgreSQL', () => {
     });
   });
 
+  it('lifts the pool statement timeout for a migration that runs longer than 5 seconds', async () => {
+    const { logger } = captureLogger();
+    const slow: Fixture = {
+      tag: '0000_slow',
+      when: 1_700_000_000_000,
+      sql: 'SELECT pg_sleep(6);--> statement-breakpoint\nCREATE TABLE "slow" ("id" integer);',
+    };
+    const folder = await writeFolder([slow], root);
+    // The same pool as the application: its connections end a statement after 5 seconds.
+    expect(await runMigrations(testDb.database.pool, { folder, log: logger })).toEqual({
+      applied: ['0000_slow'],
+    });
+    expect(await tables(testDb.database.pool)).toContain('slow');
+    // The override ended with the transaction: the connection has its timeout again.
+    const shown = await testDb.database.pool.query<{ statement_timeout: string }>(
+      'SHOW statement_timeout',
+    );
+    expect(shown.rows[0]?.statement_timeout).toBe('5s');
+  }, 30_000);
+
   it('logs each file with its name and duration at info', async () => {
     const { logger, lines } = captureLogger();
     const folder = await writeFolder([first, second], root);

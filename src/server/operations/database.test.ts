@@ -21,6 +21,12 @@ describe('createDatabase', () => {
     expect(database.pool.options.max).toBe(10);
     await database.close();
   });
+
+  it('gives every connection a statement timeout of 5 seconds', async () => {
+    const database = createDatabase('postgres://127.0.0.1:1/none');
+    expect((database.pool.options as { statement_timeout?: number }).statement_timeout).toBe(5000);
+    await database.close();
+  });
 });
 
 describe('connectWithRetry', () => {
