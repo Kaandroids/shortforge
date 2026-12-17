@@ -2,12 +2,20 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { parseConfig, VARIABLE_NAMES } from './config.js';
+import {
+  LOGIN_ADDRESS_LIMIT,
+  LOGIN_NETWORK_LIMIT,
+  LOGIN_USERNAME_LIMIT,
+} from './accounts/index.js';
+import { ADDRESS_LIMIT, API_LIMIT, PUBLIC_LIMIT } from './api/index.js';
+import { LINK_CREATE_LIMIT } from './links/index.js';
+import { parseConfig, SETUP_LIMIT, VARIABLE_NAMES } from './operations/index.js';
+import { CLICKS_PER_ADDRESS_PER_MINUTE, MAX_CONCURRENT_LOOKUPS } from './redirect/index.js';
 
 // The README is the operator's guide: these checks keep its tables equal to the configuration
 // schema and the Compose files, and its commands in the form the design gives them.
 
-const root = fileURLToPath(new URL('../../../', import.meta.url));
+const root = fileURLToPath(new URL('../../', import.meta.url));
 const read = (file: string) => readFileSync(resolve(root, file), 'utf8');
 const readme = read('README.md');
 
@@ -182,6 +190,11 @@ describe('the operator commands of the README', () => {
       'import.completed',
       'operator-audit.log',
       'never stored, logged or printed',
+      'docker ps -a',
+      'hold the YOURLS password',
+      'compose.import.yaml',
+      'compose.import-network.yaml',
+      'must be a Docker service on the network the import joins',
     ]) {
       expect(importer, fact).toContain(fact);
     }
@@ -224,20 +237,29 @@ describe('the README', () => {
     expect(requirements).toContain('no PHP extensions');
   });
 
-  it('downloads the deployment files and creates .env under umask 077 in the quick start', () => {
+  it('downloads the release files over HTTPS, checks them and creates .env under umask 077', () => {
     const quickStart = section('Quick start');
-    for (const file of [
+    const commands = shellCommands().join('\n');
+    expect(commands).toContain(
+      'base="https://github.com/kaandroids/shortforge/releases/download/v$v"',
+    );
+    expect(commands).toContain(`curl --proto '=https' -fsSLO "$base/$f"`);
+    const files = /for f in ([^;]+); do/.exec(quickStart)?.[1]?.split(' ');
+    expect(files).toEqual([
+      'SHA256SUMS',
       'compose.yaml',
       'compose.caddy.yaml',
       'Caddyfile',
-      '.env.example',
-      'initdb/10-shortforge-role.sh',
-    ]) {
-      expect(quickStart, file).toContain(file);
-    }
-    expect(quickStart).toContain('(umask 077 && cp .env.example .env)');
+      'env.example',
+      '10-shortforge-role.sh',
+    ]);
+    expect(quickStart.indexOf('sha256sum -c --ignore-missing SHA256SUMS')).toBeLessThan(
+      quickStart.indexOf('mkdir initdb && mv 10-shortforge-role.sh initdb/'),
+    );
+    expect(quickStart).toContain('(umask 077 && cp env.example .env)');
     expect(quickStart).toContain('chmod 600 .env');
     expect(quickStart).toContain('openssl rand -hex 32');
+    expect(quickStart).toContain('SHORTFORGE_VERSION=1.0.0@sha256:...');
     expect(quickStart).toContain('docker compose -f compose.yaml -f compose.caddy.yaml up -d');
   });
 
@@ -257,20 +279,88 @@ describe('the README', () => {
       restore.indexOf('docker compose start shortforge'),
     );
     expect(restore.indexOf('umask 077')).toBeLessThan(restore.indexOf('pg_dump'));
+    expect(backup).toContain(
+      `docker compose exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "DELETE FROM sessions"'`,
+    );
+    expect(restore).toContain(
+      'repeat every revocation of an API key, deletion of a user and password reset',
+    );
+    expect(restore).toMatch(/encrypted \(for example with `age .*` or `gpg --encrypt`\)/);
+  });
+
+  it('recreates an earlier installation with the application role as owner and deletes the dump', () => {
+    const security = section('Security of the deployment');
+    expect(security).not.toContain('REASSIGN OWNED');
+    expect(security).toContain(
+      'umask 077 && docker compose exec -T db pg_dump --no-owner --no-privileges',
+    );
+    expect(security).toContain(
+      `docker compose exec -T db sh -c 'psql -v ON_ERROR_STOP=1 -q -U "$SHORTFORGE_DB_USER" -d "$POSTGRES_DB"' < backup.sql`,
+    );
+    expect(security).toContain('rm backup.sql');
+  });
+
+  it('keeps passwords and API keys out of files, command lines and the shell history', () => {
+    const commands = shellCommands();
+    expect(readme).not.toContain('new-password.txt');
+    const reset = commands.find((line) => line.includes('--password-stdin'));
+    expect(reset).toMatch(/^printf '%s\\n' "\$P" \| docker compose run --rm -T /);
+    expect(commands).toEqual(expect.arrayContaining(['read -rs P', 'unset P']));
+    const api = commands.find((line) => line.includes('/api/v1/links'));
+    expect(api).toMatch(/^printf 'Authorization: Bearer %s\\n' "\$SHORTFORGE_KEY" \| curl -H @- /);
+    expect(commands).toContain('read -rs SHORTFORGE_KEY');
   });
 
   it('lists the rate limits of the code', () => {
-    const limits = section('Rate limits');
-    for (const fact of [
-      '600 a minute per key or session',
-      '120 a minute per address',
-      '60 a minute per user',
-      '10 attempts in 15 minutes per address',
-      '10 a minute per address and link',
-      'a restart resets them',
-    ]) {
-      expect(limits, fact).toContain(fact);
+    const rows = new Map(
+      tableRows(section('Rate limits')).map((row) => [row[0] ?? '', row[1] ?? '']),
+    );
+    const count = (value: number) => value.toLocaleString('en-US');
+    const window = (ms: number) => (ms === 60_000 ? 'a minute' : `in ${ms / 60_000} minutes`);
+    const sameWindow = [LOGIN_ADDRESS_LIMIT, LOGIN_NETWORK_LIMIT, LOGIN_USERNAME_LIMIT].map(
+      (limit) => limit.timeWindowMs,
+    );
+    expect(new Set(sameWindow).size, 'the sign-in limits share one window').toBe(1);
+    const expected: [string, string][] = [
+      [
+        'API calls with an API key or a session',
+        `${count(API_LIMIT.max)} ${window(API_LIMIT.timeWindowMs)} per key or session`,
+      ],
+      [
+        'API calls without credentials',
+        `${count(PUBLIC_LIMIT.max)} ${window(PUBLIC_LIMIT.timeWindowMs)} per address`,
+      ],
+      [
+        'All API calls of one address',
+        `${count(ADDRESS_LIMIT.max)} ${window(ADDRESS_LIMIT.timeWindowMs)}`,
+      ],
+      [
+        'Link creation',
+        `${count(LINK_CREATE_LIMIT.max)} ${window(LINK_CREATE_LIMIT.timeWindowMs)} per user`,
+      ],
+      [
+        'Sign-in',
+        `${count(LOGIN_ADDRESS_LIMIT.max)} attempts ${window(LOGIN_ADDRESS_LIMIT.timeWindowMs)} per address, ` +
+          `${count(LOGIN_NETWORK_LIMIT.max)} per network, and ${count(LOGIN_USERNAME_LIMIT.max)} per username`,
+      ],
+      [
+        'First-run setup',
+        `${count(SETUP_LIMIT.max)} attempts ${window(SETUP_LIMIT.timeWindowMs)} per address`,
+      ],
+      ['Recorded clicks', `${count(CLICKS_PER_ADDRESS_PER_MINUTE)} a minute per address and link`],
+    ];
+    expect([...rows.keys()]).toEqual(expected.map(([what]) => what));
+    for (const [what, limit] of expected) {
+      expect(rows.get(what)?.startsWith(limit), `${what}: ${limit}`).toBe(true);
     }
+    expect(section('Rate limits')).toContain('a restart resets them');
+  });
+
+  it('gives the redirect limits of the code', () => {
+    const using = section('Using Shortforge');
+    expect(using).toContain(`At most ${MAX_CONCURRENT_LOOKUPS} keyword lookups run at once`);
+    expect(using).toContain(`The cap of ${CLICKS_PER_ADDRESS_PER_MINUTE} clicks a minute`);
+    expect(using).toContain(`At most ${CLICKS_PER_ADDRESS_PER_MINUTE} clicks a minute are counted`);
   });
 
   it('states in Privacy and GDPR what is stored and for how long, erasure, backups and the country lookup', () => {
