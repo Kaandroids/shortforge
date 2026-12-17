@@ -22,3 +22,84 @@ const codePattern = /^[A-Z0-9_]{1,64}$/;
 export function safeCode(value: unknown): string {
   return typeof value === 'string' && codePattern.test(value) ? value : 'unknown';
 }
+
+/** What a link adds to the total before its logged clicks: the counter minus the log rows, never below 0. */
+export function baseClicks(counter: number, rows: number): number {
+  return Math.max(0, counter - rows);
+}
+
+const MAX_TITLE_CODE_POINTS = 1000;
+
+/**
+ * The title to hand to `createLink`: `null` for none or an empty one, else cut to 1,000 code
+ * points (a surrogate pair is never cut in half). Links cleans it with the shared rule.
+ */
+export function cutTitle(title: string | null): string | null {
+  if (title === null || title === '') return null;
+  if (title.length <= MAX_TITLE_CODE_POINTS) return title;
+  const points = Array.from(title);
+  return points.length <= MAX_TITLE_CODE_POINTS ? title : points.slice(0, 1000).join('');
+}
+
+const timePattern = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2}):(\d{2})$/;
+const EPOCH = new Date(0);
+
+/** A YOURLS `DATETIME` read as UTC. A zero or invalid value gives 1970-01-01T00:00:00Z, every time. */
+export function parseYourlsTime(text: string): Date {
+  const match = timePattern.exec(text);
+  if (match === null) return new Date(EPOCH);
+  const [year, month, day, hour, minute, second] = match.slice(1).map(Number) as [
+    number,
+    number,
+    number,
+    number,
+    number,
+    number,
+  ];
+  if (year === 0 || month < 1 || month > 12 || day < 1) return new Date(EPOCH);
+  const date = new Date(Date.UTC(year, month - 1, day, hour, minute, second));
+  date.setUTCFullYear(year);
+  const same =
+    date.getUTCFullYear() === year &&
+    date.getUTCMonth() === month - 1 &&
+    date.getUTCDate() === day &&
+    date.getUTCHours() === hour &&
+    date.getUTCMinutes() === minute &&
+    date.getUTCSeconds() === second;
+  return same ? date : new Date(EPOCH);
+}
+
+/** Every reason a link can be skipped, in the order the report lists them. */
+export const SKIP_REASONS = [
+  'already_imported',
+  'url_scheme',
+  'url_invalid',
+  'url_too_long',
+  'short_url_loop',
+  'keyword_invalid',
+  'keyword_reserved',
+  'keyword_taken',
+  'url_duplicate',
+] as const;
+export type SkipReason = (typeof SKIP_REASONS)[number];
+
+const REFUSAL_REASONS = [
+  'url_scheme',
+  'url_invalid',
+  'url_too_long',
+  'short_url_loop',
+  'keyword_invalid',
+  'keyword_reserved',
+  'keyword_taken',
+] as const;
+
+/**
+ * The skip reason for what `createLink` answered: `existing` or a refusal code. `undefined` for a
+ * code that cannot happen here, which the caller treats as an unexpected error.
+ */
+export function skipReasonOf(answer: string): SkipReason | undefined {
+  if (answer === 'existing') return 'url_duplicate';
+  return (REFUSAL_REASONS as readonly string[]).includes(answer)
+    ? (answer as SkipReason)
+    : undefined;
+}
