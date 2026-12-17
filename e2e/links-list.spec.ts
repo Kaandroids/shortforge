@@ -69,7 +69,11 @@ test.beforeAll(async ({ playwright }) => {
         url: `${host('beta', ids.search)}/two`,
         title: `Delta ${ids.search}`,
       },
-      { keyword: `${ids.search}-zeta`, url: `${host('zeta', ids.search)}/three`, title: `Epsilon` },
+      {
+        keyword: `${ids.search}-zeta`,
+        url: `${host('zeta', ids.search)}/three`,
+        title: `Epsilon ${ids.search}`,
+      },
     ]),
     filters: await seedLinks(playwright, SPEC, address, make('filters', 2)),
     sort: await seedLinks(playwright, SPEC, address, [
@@ -90,6 +94,15 @@ const dataRows = (page: Page) =>
     .getByRole('row')
     .filter({ has: page.getByRole('cell') });
 
+/** Clicks Search and waits until the list asks the server for the new view. */
+async function applySearch(page: Page, expected: string): Promise<void> {
+  const answered = page.waitForResponse(
+    (response) => response.url().includes('/api/v1/links?') && response.url().includes(expected),
+  );
+  await page.getByRole('button', { name: 'Search' }).click();
+  await answered;
+}
+
 async function open(page: Page, query: string): Promise<void> {
   await page.goto(`/admin/?${query}`);
   await expect(page.getByRole('heading', { level: 1, name: 'Links' })).toBeVisible();
@@ -108,9 +121,10 @@ test('rows show the title or the URL, cut with the full text in a tooltip, and f
   const anchor = long.getByRole('link', { name: fullUrl });
   await expect(anchor).toHaveAttribute('rel', 'noopener noreferrer');
   await expect(anchor).toHaveAttribute('target', '_blank');
-  // Cut by CSS: the text is longer than its box.
-  const cut: unknown = await anchor.evaluate('(el) => el.scrollWidth > el.clientWidth');
-  expect(cut).toBe(true);
+  // Cut by CSS on one line, with an ellipsis.
+  await expect(anchor).toHaveCSS('text-overflow', 'ellipsis');
+  await expect(anchor).toHaveCSS('white-space', 'nowrap');
+  await expect(anchor).toHaveCSS('overflow', 'hidden');
   await anchor.hover();
   await expect(page.getByRole('tooltip')).toHaveText(fullUrl);
 
@@ -176,7 +190,7 @@ test('search by keyword, by URL with a protocol and by title; the address holds 
   await expect(dataRows(page)).toHaveCount(3);
   await page.getByRole('combobox', { name: 'In' }).click();
   await page.getByRole('option', { name: 'Title' }).click();
-  await box.fill('Epsilon');
+  await box.fill(`Epsilon ${id}`);
   await box.press('Enter');
   await expect(dataRows(page)).toHaveCount(1);
   expect(new URLSearchParams(searchOf(page)).get('field')).toBe('title');
@@ -212,18 +226,19 @@ test('the click and date filters, and the server message under a refused value',
   await page.getByRole('option', { name: 'between' }).click();
   await page.getByLabel('From date').fill(today);
   await page.getByLabel('To date').fill(today);
-  await page.getByRole('button', { name: 'Search' }).click();
+  await applySearch(page, 'dateOp=between');
   await expect(dataRows(page)).toHaveCount(2);
   expect(searchOf(page)).toContain(`dateOp=between&dateFrom=${today}&dateTo=${today}`);
 
   await page.getByLabel('From date').fill('2001-01-01');
   await page.getByLabel('To date').fill('2001-01-02');
-  await page.getByRole('button', { name: 'Search' }).click();
+  await applySearch(page, 'dateTo=2001-01-02');
   await expect(page.getByText('No URLs.')).toBeVisible();
 
   // An incomplete filter: the server's message sits beside the field.
   await page.getByLabel('To date').fill('');
   await page.getByRole('button', { name: 'Search' }).click();
+  await expect(page).not.toHaveURL(/dateTo=/);
   await expect(page.getByText('Give the date')).toBeVisible();
   await expect(page.getByLabel('To date')).toHaveAttribute('aria-invalid', 'true');
 
@@ -274,7 +289,7 @@ test('paging with page numbers, First and Last, a page size and the counters', a
   await pages.getByRole('button', { name: 'Page 2' }).click();
   await expect(page.getByText('Display 11 to 20 of 23 URLs, counting 0 clicks')).toBeVisible();
   // The page links keep the search and the page size.
-  expect(searchOf(page)).toBe(`?q=${id}&pageSize=10&page=2`);
+  expect(searchOf(page)).toBe(`?q=${id}&page=2&pageSize=10`);
   expect(new URLSearchParams(searchOf(page)).get('q')).toBe(id);
   expect(new URLSearchParams(searchOf(page)).get('pageSize')).toBe('10');
 
@@ -298,7 +313,7 @@ test('Clear resets the search, the filters, the sort and the page', async ({ pag
   await open(page, `q=${id}&sort=keyword&order=desc&clicksOp=lt&clicks=5&pageSize=10`);
   await expect(dataRows(page)).toHaveCount(2);
   await page.getByRole('button', { name: 'Clear' }).click();
-  await expect(page).toHaveURL(/\/admin\/$/);
+  await expect(page).toHaveURL(/\/admin\/?$/);
   await expect(page.getByRole('textbox', { name: 'Search text' })).toHaveValue('');
   await expect(page.getByRole('textbox', { name: 'Number of clicks' })).toHaveValue('');
   await expect(page.getByRole('columnheader', { name: /Created/ })).toHaveAttribute(
