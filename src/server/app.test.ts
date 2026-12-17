@@ -191,11 +191,10 @@ describe('GET /healthz', () => {
 });
 
 describe('admin app', () => {
-  it('redirects / to /admin', async () => {
+  it('leaves / to the redirect module: without it there is no root route', async () => {
     const { app } = await build();
     const response = await app.inject({ method: 'GET', url: '/' });
-    expect(response.statusCode).toBe(302);
-    expect(response.headers['location']).toBe('/admin');
+    expect(response.statusCode).toBe(404);
   });
 
   it.each(['/admin', '/admin/', '/admin/some/route', '/admin/links/example.com'])(
@@ -291,7 +290,6 @@ describe('request id and headers', () => {
 
   it.each([
     ['a success', '/healthz', 200],
-    ['a redirect', '/', 302],
     ['a 404', '/nope', 404],
     ['a static file', '/admin/color-scheme.js', 200],
     ['a missing admin file', '/admin/assets/x.js', 404],
@@ -576,12 +574,9 @@ describe('host independence', () => {
       'x-forwarded-host': 'evil.example',
       'x-forwarded-proto': 'http',
     };
-    for (const url of ['/', '/admin', '/api/v1/openapi.json', '/healthz', '/api/v1/nothing']) {
+    for (const url of ['/admin', '/api/v1/openapi.json', '/healthz', '/api/v1/nothing']) {
       const response = await app.inject({ method: 'GET', url, headers });
-      if (url === '/') {
-        expect(response.statusCode).toBe(302);
-        expect(response.headers['location']).toBe('/admin');
-      } else if (url === '/api/v1/nothing') {
+      if (url === '/api/v1/nothing') {
         expect(response.statusCode).toBe(404);
       } else {
         expect(response.statusCode).toBe(200);
