@@ -57,6 +57,30 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
+      # Source databases of the importer tests only (docs/design/M5-importer-and-release.md,
+      # decision 20): the other jobs do not start them. The passwords are throwaway values.
+      mariadb:
+        image: mariadb:10.11@sha256:c337adf7a93246ddfda55015e45c8c7a0c7cb04674e4fcde7f8c471dd4f1cf71
+        env:
+          MARIADB_ROOT_PASSWORD: ci-only
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd "mariadb-admin ping -h 127.0.0.1 --silent"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+      mysql:
+        image: mysql:8.4@sha256:2eefa37102820b382a2655dd5f0d3c237dc9e7101881cf8606f0552b134676ac
+        env:
+          MYSQL_ROOT_PASSWORD: ci-only
+        ports:
+          - 3307:3306
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1 --silent"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -69,6 +93,12 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Point the tests at the service database
         run: echo "DATABASE_URL=postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@localhost:5432/${POSTGRES_DB}" >> "$GITHUB_ENV"
+      - name: Point the importer tests at the YOURLS source databases
+        run: |
+          {
+            echo "YOURLS_TEST_MYSQL_URL=mysql://root:ci-only@127.0.0.1:3306/mysql"
+            echo "YOURLS_TEST_MYSQL8_URL=mysql://root:ci-only@127.0.0.1:3307/mysql"
+          } >> "$GITHUB_ENV"
       - name: Run the tests with coverage
         env:
           NO_COLOR: '1'
