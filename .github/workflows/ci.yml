@@ -12,12 +12,6 @@ concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
-# Throwaway credentials for the database containers that exist only inside a CI run.
-env:
-  POSTGRES_USER: shortforge
-  POSTGRES_PASSWORD: ci-only
-  POSTGRES_DB: shortforge
-
 jobs:
   lint:
     runs-on: ubuntu-latest
@@ -43,9 +37,15 @@ jobs:
 
   test:
     runs-on: ubuntu-latest
+    # Throwaway credentials for the service container, which exists only inside this job. The
+    # superuser is what the integration tests need: they create and drop databases.
+    env:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ci-only
+      POSTGRES_DB: shortforge
     services:
       postgres:
-        image: postgres:17-alpine
+        image: postgres:17-alpine@sha256:cc4e2396139bef278ab10859a6c70354cdf388d845381a01ca0aadce12f104c0
         env:
           POSTGRES_USER: ${{ env.POSTGRES_USER }}
           POSTGRES_PASSWORD: ${{ env.POSTGRES_PASSWORD }}
@@ -53,7 +53,7 @@ jobs:
         ports:
           - 5432:5432
         options: >-
-          --health-cmd "pg_isready -U shortforge"
+          --health-cmd "pg_isready -U postgres"
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
@@ -109,6 +109,31 @@ jobs:
           docker run --rm --entrypoint sh -e "MONTH=${month}" shortforge:ci -c 'grep -q "\"date\": \"${MONTH}\"" /app/dist/third-party.json'
       - name: Check that the image contains the migrations
         run: docker run --rm --entrypoint sh shortforge:ci -c 'test -f /app/drizzle/meta/_journal.json && ls /app/drizzle/*.sql'
+      - name: Check that the image contains no package manager
+        run: |
+          docker run --rm --entrypoint sh shortforge:ci -c '
+            status=0
+            for name in npm npx yarn yarnpkg corepack; do
+              if command -v "${name}" >/dev/null; then echo "${name} is in the image"; status=1; fi
+            done
+            for path in /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack; do
+              if [ -e "${path}" ]; then echo "${path} is in the image"; status=1; fi
+            done
+            if ls -d /opt/yarn-* >/dev/null 2>&1; then echo "yarn is in the image"; status=1; fi
+            exit "${status}"
+          '
+          docker run --rm --entrypoint node shortforge:ci -e 'console.log(process.version)'
+      - name: Scan the image for known vulnerabilities
+        # Fails on a high or critical finding that has a fixed version. An accepted exception is an
+        # entry in .grype.yaml with its reason and a review date.
+        uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
+        with:
+          image: shortforge:ci
+          grype-version: v0.124.0
+          fail-build: true
+          only-fixed: true
+          severity-cutoff: high
+          output-format: table
       - name: Check the Caddyfile
         run: |
           image="$(sed -n 's/^ *image: \(caddy:.*\)$/\1/p' compose.caddy.yaml)"
@@ -143,9 +168,15 @@ jobs:
           fi
           grep -q '10\.99\.0\.0' caddy.log
       - name: Check the Compose file
-        # Each case runs in a fresh directory and without the job-level variables,
+        # Each case runs in a fresh directory and without any database variable of the job,
         # because Compose reads the shell environment before .env.
         run: |
+          unset_variables() {
+            for name in PUBLIC_URL DATABASE_URL POSTGRES_USER POSTGRES_PASSWORD POSTGRES_DB \
+              SHORTFORGE_VERSION SHORTFORGE_DB_USER SHORTFORGE_DB_PASSWORD SHORTFORGE_DOMAIN; do
+              printf -- '-u\n%s\n' "${name}"
+            done
+          }
           check() {
             case_name="$1"; expected="$2"; shift 2
             dir="${RUNNER_TEMP}/compose-${case_name}"
@@ -153,7 +184,7 @@ jobs:
             cp compose.yaml "${dir}/compose.yaml"
             printf '%s\n' "$@" > "${dir}/.env"
             status=0
-            (cd "${dir}" && env -u PUBLIC_URL -u DATABASE_URL -u POSTGRES_USER -u POSTGRES_PASSWORD -u POSTGRES_DB -u SHORTFORGE_VERSION docker compose config --quiet) 2> "${dir}/stderr" || status=$?
+            (cd "${dir}" && env $(unset_variables) docker compose config --quiet) 2> "${dir}/stderr" || status=$?
             cat "${dir}/stderr"
             if [ -z "${expected}" ]; then
               [ "${status}" -eq 0 ] || { echo "case ${case_name}: expected success"; exit 1; }
@@ -162,14 +193,69 @@ jobs:
               grep -q "${expected}" "${dir}/stderr" || { echo "case ${case_name}: missing '${expected}'"; exit 1; }
             fi
           }
-          check complete '' PUBLIC_URL=http://localhost:3000 POSTGRES_USER=shortforge POSTGRES_PASSWORD=ci-only POSTGRES_DB=shortforge
-          check no-public-url 'PUBLIC_URL must be set' POSTGRES_USER=shortforge POSTGRES_PASSWORD=ci-only POSTGRES_DB=shortforge
-          check empty-password 'POSTGRES_PASSWORD must be set' PUBLIC_URL=http://localhost:3000 POSTGRES_USER=shortforge POSTGRES_PASSWORD= POSTGRES_DB=shortforge
-          check no-user 'POSTGRES_USER must be set' PUBLIC_URL=http://localhost:3000 POSTGRES_PASSWORD=ci-only POSTGRES_DB=shortforge
-          check no-db 'POSTGRES_DB must be set' PUBLIC_URL=http://localhost:3000 POSTGRES_USER=shortforge POSTGRES_PASSWORD=ci-only
+          password=0123456789abcdef0123456789abcdef
+          public=PUBLIC_URL=http://localhost:3000
+          version=SHORTFORGE_VERSION=1.0.0
+          superuser=POSTGRES_USER=postgres
+          superpassword=POSTGRES_PASSWORD=ci-only
+          database=POSTGRES_DB=shortforge
+          role=SHORTFORGE_DB_USER=shortforge
+          rolepassword=SHORTFORGE_DB_PASSWORD=${password}
+          check complete '' ${public} ${version} ${superuser} ${superpassword} ${database} ${role} ${rolepassword}
+          check no-public-url 'PUBLIC_URL must be set' ${version} ${superuser} ${superpassword} ${database} ${role} ${rolepassword}
+          check no-version 'SHORTFORGE_VERSION must be set' ${public} ${superuser} ${superpassword} ${database} ${role} ${rolepassword}
+          check empty-password 'POSTGRES_PASSWORD must be set' ${public} ${version} ${superuser} POSTGRES_PASSWORD= ${database} ${role} ${rolepassword}
+          check no-user 'POSTGRES_USER must be set' ${public} ${version} ${superpassword} ${database} ${role} ${rolepassword}
+          check no-db 'POSTGRES_DB must be set' ${public} ${version} ${superuser} ${superpassword} ${role} ${rolepassword}
+          check no-role 'SHORTFORGE_DB_USER must be set' ${public} ${version} ${superuser} ${superpassword} ${database} ${rolepassword}
+          check no-role-password 'SHORTFORGE_DB_PASSWORD must be set' ${public} ${version} ${superuser} ${superpassword} ${database} ${role}
+          check empty-role-password 'SHORTFORGE_DB_PASSWORD must be set' ${public} ${version} ${superuser} ${superpassword} ${database} ${role} SHORTFORGE_DB_PASSWORD=
+      - name: Check every Compose overlay
+        # Each overlay must pass `docker compose config` together with compose.yaml.
+        run: |
+          export PUBLIC_URL=http://localhost:3000 SHORTFORGE_VERSION=1.0.0 POSTGRES_USER=postgres \
+            POSTGRES_PASSWORD=ci-only POSTGRES_DB=shortforge SHORTFORGE_DB_USER=shortforge \
+            SHORTFORGE_DB_PASSWORD=0123456789abcdef0123456789abcdef SHORTFORGE_DOMAIN=links.example.com
+          count=0
+          for overlay in compose.*.yaml; do
+            echo "compose.yaml + ${overlay}"
+            docker compose -f compose.yaml -f "${overlay}" config --quiet
+            count=$((count + 1))
+          done
+          test "${count}" -ge 2
+      - name: Check that the database container refuses a wrong role or password
+        # initdb/10-shortforge-role.sh stops the entrypoint, so the container never becomes healthy.
+        run: |
+          refuse() {
+            case_name="$1"; message="$2"; role="$3"; password="$4"
+            project="refuse-${case_name}"
+            export PUBLIC_URL=http://localhost:3000 SHORTFORGE_VERSION=1.0.0 POSTGRES_USER=postgres \
+              POSTGRES_PASSWORD=ci-only POSTGRES_DB=shortforge SHORTFORGE_DB_USER="${role}" \
+              SHORTFORGE_DB_PASSWORD="${password}"
+            docker compose -p "${project}" up -d db
+            sleep 30
+            health="$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{end}}' "$(docker compose -p "${project}" ps -aq db)")"
+            docker compose -p "${project}" logs --no-color db > "${RUNNER_TEMP}/${project}.log" 2>&1
+            docker compose -p "${project}" down -v
+            cat "${RUNNER_TEMP}/${project}.log"
+            [ "${health}" != healthy ] || { echo "case ${case_name}: the database became healthy"; exit 1; }
+            grep -q "${message}" "${RUNNER_TEMP}/${project}.log" || { echo "case ${case_name}: missing '${message}'"; exit 1; }
+            if grep -q "${password}" "${RUNNER_TEMP}/${project}.log"; then echo "case ${case_name}: the log holds the password"; exit 1; fi
+          }
+          refuse equal-names 'must be set and differ from POSTGRES_USER' postgres 0123456789abcdef0123456789abcdef
+          refuse weak-password 'at least 32 hexadecimal characters' shortforge weak0123
+          refuse uppercase-password 'at least 32 hexadecimal characters' shortforge 0123456789ABCDEF0123456789ABCDEF
 
   e2e:
     runs-on: ubuntu-latest
+    # Throwaway credentials for the containers of the stack, which exists only inside this job.
+    # POSTGRES_USER is the maintenance superuser; the application connects as SHORTFORGE_DB_USER.
+    env:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ci-only
+      POSTGRES_DB: shortforge
+      SHORTFORGE_DB_USER: shortforge
+      SHORTFORGE_DB_PASSWORD: 0123456789abcdef0123456789abcdef
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -188,6 +274,9 @@ jobs:
             echo "POSTGRES_USER=${POSTGRES_USER}"
             echo "POSTGRES_PASSWORD=${POSTGRES_PASSWORD}"
             echo "POSTGRES_DB=${POSTGRES_DB}"
+            echo "SHORTFORGE_DB_USER=${SHORTFORGE_DB_USER}"
+            echo "SHORTFORGE_DB_PASSWORD=${SHORTFORGE_DB_PASSWORD}"
+            echo "SHORTFORGE_VERSION=1.0.0"
             echo "SHORTFORGE_DOMAIN=localhost"
             # The browser tests reach the published port through the Docker bridge gateway, which
             # lies in Docker's default 172.16.0.0/12 range. Trust that range only, so the tests
@@ -197,6 +286,24 @@ jobs:
       - name: Build the image and start the stack
         run: docker compose -f compose.yaml -f compose.dev.yaml up -d --build --wait --wait-timeout 120
       - run: pnpm exec playwright install --with-deps chromium
+      - name: Check the database role and the application's environment
+        run: |
+          compose="docker compose -f compose.yaml -f compose.dev.yaml"
+          sql() { $compose exec -T db psql -U "${POSTGRES_USER}" -d "${POSTGRES_DB}" -Atc "$1"; }
+          # The role is neither a superuser nor allowed to create roles or databases, and owns the database.
+          test "$(sql "select rolsuper, rolcreatedb, rolcreaterole, rolreplication, rolbypassrls from pg_roles where rolname = '${SHORTFORGE_DB_USER}'")" = 'f|f|f|f|f'
+          test "$(sql "select pg_get_userbyid(datdba) from pg_database where datname = '${POSTGRES_DB}'")" = "${SHORTFORGE_DB_USER}"
+          # It owns every table, including those of the migration runner.
+          test "$(sql "select count(*) from pg_tables where schemaname in ('public', 'drizzle')")" -gt 0
+          test "$(sql "select count(*) from pg_tables where schemaname in ('public', 'drizzle') and tableowner <> '${SHORTFORGE_DB_USER}'")" = 0
+          # It connects to its own database but not to the maintenance database.
+          $compose exec -T -e PGPASSWORD="${SHORTFORGE_DB_PASSWORD}" db psql -h 127.0.0.1 -U "${SHORTFORGE_DB_USER}" -d "${POSTGRES_DB}" -Atc 'select 1' | grep -qx 1
+          code=0
+          $compose exec -T -e PGPASSWORD="${SHORTFORGE_DB_PASSWORD}" db psql -h 127.0.0.1 -U "${SHORTFORGE_DB_USER}" -d postgres -c 'select 1' >/dev/null 2>&1 || code=$?
+          test "${code}" -ne 0
+          # The application connects as the role and holds no PostgreSQL variable.
+          test "$($compose exec -T shortforge sh -c 'echo "${DATABASE_URL}" | cut -d/ -f3 | cut -d: -f1')" = "${SHORTFORGE_DB_USER}"
+          test "$($compose exec -T shortforge env | grep -c -e '^POSTGRES_' -e '^SHORTFORGE_DB_' || true)" = 0
       - name: Operator command smoke steps
         run: |
           compose="docker compose -f compose.yaml -f compose.dev.yaml"
@@ -209,6 +316,27 @@ jobs:
           code=0; $compose run --rm -T shortforge nope </dev/null >/dev/null 2>&1 || code=$?
           test "$code" -eq 2
       - run: pnpm e2e
+      - name: Check redirects through Caddy over IPv4 and IPv6
+        # The browser tests have passed on the hardened stack; now the stack runs again with Caddy
+        # in front. Caddy and the application keep the visitor's address, so /healthz reports a
+        # trusted proxy over both address families, and a short link redirects.
+        run: |
+          compose="docker compose -f compose.yaml -f compose.dev.yaml -f compose.caddy.yaml"
+          docker compose -f compose.yaml -f compose.dev.yaml down -v
+          export SHORTFORGE_DOMAIN=http://localhost
+          $compose up -d --build --wait --wait-timeout 120
+          $compose exec -T db psql -U "${POSTGRES_USER}" -d "${POSTGRES_DB}" -c \
+            "insert into links (keyword, url, url_normalized, created_at, updated_at) values ('caddycheck', 'https://example.com/caddy', 'https://example.com/caddy', now(), now())"
+          for base in http://127.0.0.1 'http://[::1]'; do
+            echo "through ${base}"
+            health="$(curl -fsS -H 'Host: localhost' "${base}/healthz")"
+            echo "${health}"
+            echo "${health}" | grep -q '"viaTrustedProxy":true'
+            headers="$(curl -sS -o /dev/null -D - -H 'Host: localhost' "${base}/caddycheck")"
+            echo "${headers}"
+            echo "${headers}" | head -1 | grep -q ' 302'
+            echo "${headers}" | grep -qi '^location: https://example.com/caddy'
+          done
       - name: Upload the Playwright report
         if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -221,10 +349,10 @@ jobs:
           retention-days: 7
       - name: Show the application logs
         if: failure()
-        run: docker compose -f compose.yaml -f compose.dev.yaml logs --no-color
+        run: docker compose -f compose.yaml -f compose.dev.yaml -f compose.caddy.yaml logs --no-color
       - name: Stop the stack
         if: always()
-        run: docker compose -f compose.yaml -f compose.dev.yaml down -v
+        run: docker compose -f compose.yaml -f compose.dev.yaml -f compose.caddy.yaml down -v
 
   security:
     runs-on: ubuntu-latest
