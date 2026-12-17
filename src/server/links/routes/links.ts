@@ -38,6 +38,7 @@ export function keywordOfShortUrl(text: string, publicUrl: string): string | und
   }
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return undefined;
   if (parsed.origin !== new URL(publicUrl).origin) return undefined;
+  if (parsed.username !== '' || parsed.password !== '') return undefined;
   const match = /^\/([^/]+)\/?$/.exec(parsed.pathname);
   const keyword = match?.[1];
   if (keyword === undefined || !checkKeyword(keyword).ok) return undefined;

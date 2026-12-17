@@ -290,6 +290,38 @@ describe('a shared bucket', () => {
         await app.close();
       }
     };
+    for (const name of ['Upper', 'with space', 'under_score', '']) {
+      await expect(build({ ...entry, bucket: name }, { ...entry, bucket: name })).rejects.toThrow(
+        /bucket name/,
+      );
+    }
+    await expect(
+      build({ ...entry, bucket: 'ok-1' }, { ...entry, bucket: 'ok-2' }),
+    ).resolves.toBeUndefined();
+    const twice: ApiFeature = {
+      name: 'twice',
+      routes: (scope) =>
+        Promise.resolve().then(() => {
+          scope.get(
+            '/t',
+            {
+              config: { limit: [entry, { ...entry, key: 'address' }] },
+              schema: { summary: 't', response: { 200: z.object({}) } },
+            },
+            () => ({}),
+          );
+        }),
+    };
+    await expect(
+      (async () => {
+        const { app: twiceApp } = await buildTestApp({ features: [twice] });
+        try {
+          await twiceApp.ready();
+        } finally {
+          await twiceApp.close();
+        }
+      })(),
+    ).rejects.toThrow(/used twice/);
     const fn = (): string => 'x';
     for (const other of [
       { ...entry, max: 3 },

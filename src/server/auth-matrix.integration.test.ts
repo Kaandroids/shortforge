@@ -351,7 +351,7 @@ describe.skipIf(skipWithoutDatabase)('the authentication matrix', () => {
       id = made.json<{ id: number }>().id;
     });
     const routes = [
-      ['GET', '/links/expand?keyword=matrix0', undefined, false],
+      ['GET', `/links/expand?keyword=matrix${index}`, undefined, false],
       ['GET', '/links/{id}', undefined, false],
       ['POST', '/links', { url: 'https://example.test/matrix-new' }, true],
       ['PATCH', '/links/{id}', { title: 'Matrix' }, true],

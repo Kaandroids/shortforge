@@ -49,6 +49,8 @@ Back up the database with `docker compose exec db pg_dump -U shortforge shortfor
 
 Signed-in users create, edit and delete short links, and every user may edit and delete every link. Without a keyword, one is generated; `KEYWORD_LENGTH` sets its length. A long URL that already has a short link answers with that link, unless `ALLOW_DUPLICATE_URLS` is on. The words `admin`, `api`, `assets`, `healthz`, `livez`, `readyz`, `metrics`, `static`, `setup`, `robots.txt` and `favicon.ico`, and anything that starts with a dot, are never keywords. Each user, with sessions and API keys together, may create 60 links a minute.
 
+Titles are fetched only from public addresses, on ports 80 and 443 ([ADR 0027](docs/adr/0027-title-fetch-address-policy-and-pinning.md)). Do not run Shortforge behind a NAT64 gateway that uses its own prefix, or block that prefix at the firewall: such addresses map private IPv4 addresses to IPv6 addresses that look public, and the check cannot recognise them.
+
 ### API
 
 Create an API key on the Account screen, then call the link endpoints under `/api/v1`. A key needs no `Origin` header; a browser session does.
@@ -59,6 +61,10 @@ curl -H "Authorization: Bearer $SHORTFORGE_KEY" -H "Content-Type: application/js
 ```
 
 The answer is `201` with the new link, or `200` with the existing link when the URL already has one. Read, edit and delete a link by its id with `GET`, `PATCH` and `DELETE` on `/api/v1/links/{id}`; `GET /api/v1/links/expand?shortUrl=...` (or `?keyword=...`) finds a link from its short URL. The OpenAPI document is at `/api/v1/openapi.json`.
+
+### Short links can be guessed
+
+A short link is not a secret. Random keywords make guessing harder but not impossible, more so when they are short: keep `KEYWORD_LENGTH` at 6 or more, and do not shorten links to documents that must stay private.
 
 ## Running behind a proxy
 

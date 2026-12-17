@@ -121,6 +121,18 @@ export async function createLimiters(scope: FastifyInstance): Promise<Limiters> 
     forRoute(methods, path, limit) {
       const entries: readonly RouteLimit[] = isList(limit) ? limit : [limit];
       const label = [...new Set(methods.map((method) => (method === 'HEAD' ? 'GET' : method)))];
+      const names = new Set<string>();
+      for (const entry of entries) {
+        if (entry.bucket === undefined) continue;
+        const where = `${label.join('|')} ${path}`;
+        if (!/^[a-z0-9-]+$/.test(entry.bucket)) {
+          throw new Error(`${where}: a rate-limit bucket name uses only a-z, 0-9 and "-"`);
+        }
+        if (names.has(entry.bucket)) {
+          throw new Error(`${where}: the rate-limit bucket "${entry.bucket}" is used twice`);
+        }
+        names.add(entry.bucket);
+      }
       return entries.map((entry, index) => {
         const prefix =
           entry.bucket === undefined

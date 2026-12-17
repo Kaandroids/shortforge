@@ -99,7 +99,7 @@ export async function updateLink(
       }
       if (title !== undefined && title !== row.title) changes.title = title;
       const urlChanged = changes.url !== undefined;
-      const titleChanged = title !== undefined && title !== row.title;
+      const titleChanged = 'title' in changes;
 
       // 4. A changed URL must not belong to another link when duplicates are off.
       if (urlChanged && url !== undefined && !config.allowDuplicateUrls) {

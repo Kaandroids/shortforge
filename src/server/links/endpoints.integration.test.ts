@@ -14,7 +14,7 @@ import { testConfig } from '../test/config.js';
 import { expectContract as expectShape } from '../test/contract.js';
 import { createTestDatabase, skipWithoutDatabase, type TestDatabase } from '../test/database.js';
 import { linksApp, type LinksTestApp } from '../test/links.js';
-import { LINK_CREATE_LIMIT } from './index.js';
+import { incrementClickCount, LINK_CREATE_LIMIT } from './index.js';
 import { links } from './schema.js';
 
 /** `expectContract`, with the Problem schema when the answer is an error and no schema is given. */
@@ -465,7 +465,7 @@ describe.skipIf(skipWithoutDatabase)('the link endpoints against PostgreSQL', ()
 
     it('renames, keeping the id, click count, creation date and creator', async () => {
       const link = await seed(ann, { keyword: 'old' });
-      await db.execute(sql`UPDATE links SET click_count = 7 WHERE id = ${link.id}`);
+      await db.transaction((tx) => incrementClickCount(tx, link.id, 7));
       const body = expectContract(
         await patch(link.id, { keyword: 'new' }, session(bob)),
         200,
@@ -707,6 +707,12 @@ describe.skipIf(skipWithoutDatabase)('the link endpoints against PostgreSQL', ()
     });
   });
 
+  // These activate when the statistics tables exist (M4).
+  describe('click history', () => {
+    it.todo('follows a rename: the rows of click_events and click_daily keep the link id');
+    it.todo('DELETE removes the click events and the daily counts of the link by cascade');
+  });
+
   describe('GET /links/expand', () => {
     const expand = (query: Record<string, string>, headers: Record<string, string> = ann.key) =>
       send('GET', `/links/expand?${new URLSearchParams(query).toString()}`, headers);
@@ -747,6 +753,8 @@ describe.skipIf(skipWithoutDatabase)('the link endpoints against PostgreSQL', ()
         'http://localhost:3001/abc',
         'http://user@localhost:3000.evil.example/abc',
         `${ORIGIN}/a/b`,
+        'http://user:pw@localhost:3000/abc',
+        'http://user@localhost:3000/abc',
         `${ORIGIN}/`,
         `${ORIGIN}`,
         'ftp://localhost:3000/abc',
