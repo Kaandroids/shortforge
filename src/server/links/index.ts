@@ -12,6 +12,8 @@ export type {
   CreateLinkResult,
   TitleFetcher,
 } from './create.js';
+export { getLinkTotals, getLinksWithSameUrl, parseListQuery } from './list.js';
+export type { LinkList, ListQuery } from './list.js';
 export { createLinks, type Links, type LinksDeps } from './feature.js';
 export {
   findByKeyword,
