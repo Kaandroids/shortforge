@@ -146,7 +146,8 @@ export async function serve(options: ServeOptions): Promise<number> {
           if (logger) logger.fatal(fields, t('startup.failed'));
           else process.stderr.write(`${t('startup.failed')}\n`);
         }
-        await Promise.allSettled([app?.close(), scheduler?.stop()]);
+        // The scheduler step is last, so no scheduler is running when a step fails.
+        await app?.close().catch(() => undefined);
         await database?.close().catch(() => undefined);
         return 1;
       }

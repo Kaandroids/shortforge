@@ -58,6 +58,8 @@ export function createScheduler(deps: SchedulerDeps): Scheduler {
     const controller = new AbortController();
     const begun = now();
     const done = (async () => {
+      // Yield first, so that `running` is set before a synchronous throw reaches `finally`.
+      await Promise.resolve();
       try {
         await task.run(controller.signal);
         log.info({ task: task.name, durationMs: now() - begun }, t('scheduler.taskDone'));

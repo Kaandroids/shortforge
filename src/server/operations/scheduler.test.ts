@@ -96,12 +96,16 @@ describe('createScheduler', () => {
   });
 
   it('logs a task that throws before returning a promise', async () => {
-    scheduler.registerTask('sync', DAY, 0, () => {
+    const run = vi.fn(() => {
       throw new Error('boom');
     });
+    scheduler.registerTask('sync', DAY, 0, run);
     scheduler.start();
     await vi.advanceTimersByTimeAsync(0);
     expect(messages('scheduler.taskFailed')).toMatchObject([{ level: 50, task: 'sync' }]);
+    await vi.advanceTimersByTimeAsync(DAY);
+    expect(run).toHaveBeenCalledTimes(2);
+    expect(messages('scheduler.taskOverlap')).toEqual([]);
   });
 
   it('stop clears the timers so nothing runs afterwards', async () => {

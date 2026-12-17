@@ -73,6 +73,7 @@ export function createTasks(deps: {
       name: 'session-purge',
       everyMs: DAY_MS,
       firstDelayMs: 120_000,
+      // Ignores the abort signal: each batch of the purge is one atomic statement.
       run: async () => {
         const deleted = await purgeExpiredSessions(database.db);
         logger.info({ deleted }, t('sessions.purged'));
