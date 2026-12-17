@@ -108,6 +108,22 @@ The application learns a visitor's address from the `X-Forwarded-For` header, bu
 
 - **Do not trust more than you need.** A wide `TRUST_PROXY` lets anyone who can reach the application through a trusted range send a made-up `X-Forwarded-For` and choose the address that is counted: they can dodge the rate limits or use up someone else's. Never publish the application's own port on a public interface while a wide range is trusted; the Compose files publish it on `127.0.0.1` only.
 
+## The country database
+
+Shortforge finds the country of a click with the free "IP to Country Lite" database of [DB-IP](https://db-ip.com), licensed [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The file is downloaded once, when the image is built, checked against a SHA-256 checksum and looked up in memory; the running application never contacts DB-IP or any other host. The About screen shows the release month and the attribution, and the third-party list includes the database.
+
+The month, the URL, the checksum and a probe address with its expected country are pinned in `scripts/country-db.json`. The build fails when the checksum differs or when the probe address resolves to another country. A build without the file (for example `pnpm dev`) starts with a warning and records clicks without a country.
+
+### Updating the country database
+
+DB-IP publishes a new file each month at `https://download.db-ip.com/free/dbip-country-lite-YYYY-MM.mmdb.gz`.
+
+1. Download the new file and compute its checksum: `shasum -a 256 dbip-country-lite-YYYY-MM.mmdb.gz`.
+2. Change `month`, `url` and `sha256` in `scripts/country-db.json`, and keep or change the probe (an address with a stable country, such as `8.8.8.8`, which is in the United States).
+3. Run `docker build .` (or `pnpm exec tsx scripts/fetch-country-db.ts scripts/country-db.json /tmp/country.mmdb`) to check the pin, and open one pull request with the change.
+
+DB-IP removes old monthly files after some time, so a build of an old pin can start to fail with a download error. CI downloads the file again on every image build that misses the Docker cache, so a vanished file shows up there first; the fix is a newer pin.
+
 ## Development
 
 You need Node.js 22 (see `.nvmrc`), pnpm and Docker.

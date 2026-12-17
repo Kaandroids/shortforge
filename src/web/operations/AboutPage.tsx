@@ -14,7 +14,7 @@ import {
 } from '@mantine/core';
 import { useQueryClient } from '@tanstack/react-query';
 import { useState, type FormEvent } from 'react';
-import { siteNameSchema, siteSchema, type About } from '../../shared/site.js';
+import { siteNameSchema, siteSchema, type About, type Component } from '../../shared/site.js';
 import { t } from '../../shared/strings.js';
 import { ApiError, api } from '../api/client.js';
 import { queryKeys, useAbout, useSiteName } from '../api/queries.js';
@@ -43,6 +43,7 @@ export function AboutPage() {
         <Stack maw={900}>
           <ProductPanel about={about.data} />
           <SiteNamePanel />
+          <GeolocationPanel component={about.data.components.find((c) => c.date !== undefined)} />
           <ThirdPartyPanel components={about.data.components} />
         </Stack>
       )}
@@ -159,6 +160,65 @@ function SiteNamePanel() {
           </Button>
         </Group>
       </form>
+    </Paper>
+  );
+}
+
+const LICENCE_TEXT_URL = 'https://creativecommons.org/licenses/by/4.0/';
+
+/** `2026-12` as "December 2026". */
+function releaseMonth(month: string): string {
+  const [year = 0, number = 1] = month.split('-').map(Number);
+  return new Date(Date.UTC(year, number - 1)).toLocaleDateString('en-US', {
+    month: 'long',
+    year: 'numeric',
+    timeZone: 'UTC',
+  });
+}
+
+/** The country database: its release month and the attribution its licence asks for. */
+function GeolocationPanel({ component }: { component: Component | undefined }) {
+  return (
+    <Paper withBorder p="lg" component="section" aria-labelledby="about-geo">
+      <Title order={2} size="h3" id="about-geo" mb="xs">
+        {t('web.about.geoTitle')}
+      </Title>
+      {component?.date === undefined ? (
+        <Text size="sm" c="dimmed">
+          {t('web.about.geoMissing')}
+        </Text>
+      ) : (
+        <>
+          <Box
+            component="dl"
+            m={0}
+            mb="sm"
+            fz="sm"
+            style={{ display: 'grid', gridTemplateColumns: 'max-content 1fr', gap: '4px 16px' }}
+          >
+            <Text component="dt" fw={600}>
+              {t('web.about.geoDatabase')}
+            </Text>
+            <Text component="dd" m={0}>
+              <Anchor href={component.url}>{t('web.about.geoDatabaseName')}</Anchor>
+              {t('web.about.geoBy')}
+            </Text>
+            <Text component="dt" fw={600}>
+              {t('web.about.geoLicence')}
+            </Text>
+            <Text component="dd" m={0}>
+              <Anchor href={LICENCE_TEXT_URL}>{component.licence}</Anchor>
+            </Text>
+            <Text component="dt" fw={600}>
+              {t('web.about.geoRelease')}
+            </Text>
+            <Text component="dd" m={0}>
+              {releaseMonth(component.date)}
+            </Text>
+          </Box>
+          <Text size="sm">{t('web.about.geo', { month: releaseMonth(component.date) })}</Text>
+        </>
+      )}
     </Paper>
   );
 }
