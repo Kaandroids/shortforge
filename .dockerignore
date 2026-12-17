@@ -11,4 +11,5 @@ playwright-report
 docs
 e2e
 src/**/*.test.ts
+scripts/**/*.test.ts
 src/server/test

@@ -1,0 +1,6 @@
+{
+  "month": "2026-12",
+  "url": "https://download.db-ip.com/free/dbip-country-lite-2026-12.mmdb.gz",
+  "sha256": "377db6bea7629904eace4bfc84291d1bf9008bc05c71a1b24af2ffa37b10c521",
+  "probe": { "address": "8.8.8.8", "country": "US" }
+}

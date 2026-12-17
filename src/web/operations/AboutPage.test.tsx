@@ -42,6 +42,54 @@ describe('the About screen', () => {
     expect(within(list).getAllByRole('row')).toHaveLength(3);
   });
 
+  it('shows the geolocation database with its release month and the CC BY 4.0 attribution', async () => {
+    const dbip = {
+      name: 'DB-IP IP to Country Lite',
+      version: '2026-12',
+      licence: 'CC BY 4.0',
+      url: 'https://db-ip.com',
+      date: '2026-12',
+    };
+    mockApi({
+      ...signedIn,
+      'GET /about': json(200, { ...about, components: [dbip, ...about.components] }),
+    });
+    renderWithProviders(<AppRoutes />, '/about');
+    const section = await screen.findByRole('region', { name: 'Geolocation database' });
+    expect(
+      within(section).getByRole('link', { name: 'IP to Country Lite' }).getAttribute('href'),
+    ).toBe('https://db-ip.com');
+    expect(within(section).getByRole('link', { name: 'CC BY 4.0' }).getAttribute('href')).toBe(
+      'https://creativecommons.org/licenses/by/4.0/',
+    );
+    expect(within(section).getByText('December 2026')).toBeTruthy();
+    expect(
+      within(section).getByText(
+        'IP geolocation by DB-IP, licensed CC BY 4.0, release December 2026. Countries come from this file and are never looked up online.',
+      ),
+    ).toBeTruthy();
+    // Between the site name and the third-party list.
+    const order = screen
+      .getAllByRole('heading', { level: 2 })
+      .map((heading) => heading.textContent);
+    expect(order).toEqual([
+      'Shortforge',
+      'Site name',
+      'Geolocation database',
+      'Third-party software',
+    ]);
+  });
+
+  it('says so when this build has no geolocation database', async () => {
+    mockApi(signedIn);
+    renderWithProviders(<AppRoutes />, '/about');
+    const section = await screen.findByRole('region', { name: 'Geolocation database' });
+    expect(section.textContent).toContain(
+      'This build has no geolocation database. Clicks are recorded without a country.',
+    );
+    expect(within(section).queryByRole('link')).toBeNull();
+  });
+
   it('says so when the list is empty', async () => {
     mockApi({ ...signedIn, 'GET /about': json(200, { ...about, components: [] }) });
     renderWithProviders(<AppRoutes />, '/about');

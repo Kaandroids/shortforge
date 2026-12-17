@@ -25,6 +25,13 @@ RUN pnpm build
 # or invalid list, so that an image cannot ship without it.
 RUN pnpm exec tsx scripts/third-party.ts < /tmp/licences.json > dist/third-party.json
 
+# The DB-IP country file of the pinned month, checked and probed. Only the pin, the script and
+# the checker are copied, so a source change does not download the file again.
+FROM deps AS country
+COPY scripts/country-db.json scripts/fetch-country-db.ts ./scripts/
+COPY src/server/stats/country-file.ts ./src/server/stats/
+RUN pnpm exec tsx scripts/fetch-country-db.ts scripts/country-db.json /tmp/country.mmdb
+
 # Production dependencies only.
 FROM base AS prod-deps
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
@@ -36,6 +43,7 @@ ENV TZ=UTC
 WORKDIR /app
 COPY --from=prod-deps /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
+COPY --from=country /tmp/country.mmdb ./dist/country.mmdb
 COPY drizzle ./drizzle
 COPY package.json ./
 COPY --chmod=0755 bin/shortforge /usr/local/bin/shortforge

@@ -1,5 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { randomBytes } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
 import { adminStorageState } from './session.js';
 
@@ -29,9 +30,38 @@ test('About shows the version, the YOURLS credit and the third-party list', asyn
   expect(await list.getByRole('row').count()).toBeGreaterThan(50);
 });
 
+test('About shows the geolocation database with its month and attribution', async ({ page }) => {
+  await page.goto('/admin/about');
+  const section = page.getByRole('region', { name: 'Geolocation database' });
+  await expect(section).toBeVisible();
+  await expect(section.getByRole('link', { name: 'IP to Country Lite' })).toHaveAttribute(
+    'href',
+    'https://db-ip.com',
+  );
+  await expect(section.getByRole('link', { name: 'CC BY 4.0' })).toHaveAttribute(
+    'href',
+    'https://creativecommons.org/licenses/by/4.0/',
+  );
+  // The month of the pinned file, as the image was built with it.
+  const pin = JSON.parse(
+    readFileSync(new URL('../scripts/country-db.json', import.meta.url), 'utf8'),
+  ) as { month: string };
+  const [year = 0, month = 1] = pin.month.split('-').map(Number);
+  const release = new Date(Date.UTC(year, month - 1)).toLocaleDateString('en-US', {
+    month: 'long',
+    year: 'numeric',
+    timeZone: 'UTC',
+  });
+  await expect(section.getByText(`release ${release}.`)).toBeVisible();
+  // The licence entry is also in the third-party list.
+  const list = page.getByRole('region', { name: 'Third-party packages' });
+  await expect(list.getByRole('link', { name: 'DB-IP IP to Country Lite' })).toBeVisible();
+});
+
 test('About has no accessibility violation', async ({ page }) => {
   await page.goto('/admin/about');
   await expect(page.getByRole('region', { name: 'Third-party packages' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Geolocation database' })).toBeVisible();
   const results = await new AxeBuilder({ page }).withTags(WCAG).analyze();
   expect(
     results.violations.map(
