@@ -32,7 +32,9 @@ export function LinkResult({
           {existing ? t('web.links.existing') : t('web.links.linkCreated')}
         </Text>
         <Group gap="xs" my={6} wrap="nowrap">
-          <OutboundLink url={link.shortUrl}>{displayShortUrl(link.shortUrl)}</OutboundLink>
+          <OutboundLink url={link.shortUrl} c="dark.9">
+            {displayShortUrl(link.shortUrl)}
+          </OutboundLink>
           <CopyButton value={link.shortUrl} timeout={2000}>
             {({ copied, copy }) => (
               <Button variant="default" size="compact-sm" onClick={copy}>
