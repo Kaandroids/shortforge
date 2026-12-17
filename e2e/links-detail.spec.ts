@@ -68,7 +68,7 @@ test('Stats and Share in a row open the detail page at their sections; Copy says
   const link = seeded['open'];
   if (link === undefined) throw new Error('not seeded');
   await page.goto(`/admin/?q=${id}`);
-  await page.getByRole('button', { name: `Share ${id}-one` }).waitFor();
+  await expect(page.getByRole('link', { name: `Share ${id}-one` })).toBeVisible();
 
   await page.getByRole('link', { name: `Stats of ${id}-one` }).click();
   await expect(page).toHaveURL(new RegExp(`/admin/links/${link.id}#stats$`));
@@ -76,7 +76,7 @@ test('Stats and Share in a row open the detail page at their sections; Copy says
   await expect(page.getByRole('region', { name: 'Statistics' })).toBeInViewport();
 
   await page.getByRole('link', { name: '← Back to links' }).click();
-  await expect(page).toHaveURL(new RegExp(`/admin/\\?q=${id}$`));
+  await expect(page).toHaveURL(new RegExp(`/admin/?\\?q=${id}$`));
   await page.getByRole('link', { name: `Share ${id}-one` }).click();
   await expect(page).toHaveURL(new RegExp(`/admin/links/${link.id}#share$`));
   await expect(page.getByRole('region', { name: 'Share' })).toBeInViewport();
@@ -198,7 +198,7 @@ test('Delete asks first, Escape cancels, confirming goes back to the list with a
 
   await opener.click();
   await dialog.getByRole('button', { name: 'Delete', exact: true }).click();
-  await expect(page).toHaveURL(new RegExp(`/admin/\\?q=${id}$`));
+  await expect(page).toHaveURL(new RegExp(`/admin/?\\?q=${id}$`));
   await expect(page.getByRole('status').filter({ hasText: /deleted\.$/ })).toBeVisible();
   await expect(page.getByText('No URLs.')).toBeVisible();
 
