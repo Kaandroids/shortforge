@@ -34,6 +34,35 @@ export function isDatabaseError(error: unknown): boolean {
   );
 }
 
+const networkProperties = ['host', 'hostname', 'address', 'port', 'syscall'] as const;
+const sensitiveCode =
+  /^(ERR_TLS_|ERR_SSL_|ERR_OSSL_|ECONN|EAI_|ETIMEDOUT|UNABLE_TO_VERIFY_LEAF_SIGNATURE$|CERT_HAS_EXPIRED$|DEPTH_ZERO_SELF_SIGNED_CERT$|SELF_SIGNED_CERT_IN_CHAIN$)/;
+export const loggableCode = /^[A-Za-z0-9_.-]{1,64}$/;
+
+/**
+ * An error whose message can hold a MySQL user or host, a host name or an address: the error of
+ * `mysql2` (`sqlState`, `sqlMessage`, or `errno` with `fatal`), a Node.js network or system error
+ * (`fatal`, `host`, `hostname`, `address`, `port` or `syscall`), and a TLS error or a network
+ * error by its code.
+ */
+export function isDriverOrNetworkError(error: unknown): boolean {
+  if (!isRecord(error)) return false;
+  const code = stringField(error, 'code');
+  return (
+    'sqlState' in error ||
+    'sqlMessage' in error ||
+    ('errno' in error && 'fatal' in error) ||
+    'fatal' in error ||
+    networkProperties.some((name) => name in error) ||
+    (code !== undefined && sensitiveCode.test(code))
+  );
+}
+
+/** Whether the message of this error is never logged. */
+export function hasSensitiveMessage(error: unknown): boolean {
+  return isDatabaseError(error) || isDriverOrNetworkError(error);
+}
+
 function className(error: Fields): string {
   const constructor: unknown = error.constructor;
   const constructorName = typeof constructor === 'function' ? constructor.name : undefined;
@@ -49,13 +78,13 @@ function serializeError(error: unknown, level: number, seen: Set<unknown>): Fiel
   const type = className(error);
   const result: Fields = { type };
   const code = stringField(error, 'code');
-  if (code !== undefined) result['code'] = code;
+  if (code !== undefined && loggableCode.test(code)) result['code'] = code;
   const constraint = stringField(error, 'constraint');
   if (constraint !== undefined) result['constraint'] = constraint;
   const stack = stringField(error, 'stack');
-  if (isDatabaseError(error)) {
-    // The message of a database error, which may span lines, is never kept: the stack is
-    // rebuilt from its `at` lines only.
+  if (hasSensitiveMessage(error)) {
+    // The message of a database, driver, network or TLS error, which may span lines, is never
+    // kept: the stack is rebuilt from its `at` lines only.
     result['stack'] = [
       type,
       ...(stack ?? '').split('\n').filter((line) => stackLine.test(line)),
@@ -73,7 +102,10 @@ function serializeError(error: unknown, level: number, seen: Set<unknown>): Fiel
   return result;
 }
 
-/** The `err` serializer: class, code, constraint and stack; no database message, ever. */
+/**
+ * The `err` serializer: class, code, constraint and stack. The message of a database, driver,
+ * network or TLS error is dropped at every level of the cause chain.
+ */
 export function serializeErr(error: unknown): Fields {
   return serializeError(error, 1, new Set());
 }
@@ -116,14 +148,14 @@ function fixedMessage(error: Fields, args: unknown[]): string {
 function replaceDatabaseMessage(args: unknown[]): unknown[] {
   const [first] = args;
   if (first instanceof Error) {
-    if (isDatabaseError(first)) {
+    if (hasSensitiveMessage(first)) {
       return [{ err: first }, fixedMessage(first as unknown as Fields, args)];
     }
     return args;
   }
   if (!isRecord(first)) return args;
   const error = first['err'];
-  if (!isDatabaseError(error) || !isRecord(error)) return args;
+  if (!hasSensitiveMessage(error) || !isRecord(error)) return args;
   return [first, fixedMessage(error, args)];
 }
 

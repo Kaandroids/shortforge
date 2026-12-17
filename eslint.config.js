@@ -283,6 +283,21 @@ const boundaryConfigs = [
     ],
     productionIgnores,
   ),
+  // The operator commands combine modules, so they reach each one through its index only.
+  importRule(
+    ['src/server/commands/**/*.ts'],
+    [
+      testCode,
+      operationsModule,
+      apiModule,
+      accountsModule,
+      linksModule,
+      statsModule,
+      redirectModule,
+      appAtAll,
+    ],
+    productionIgnores,
+  ),
   importRule(['src/shared/**/*.ts'], [testCode, serverFromShared], testFiles),
   importRule(['src/web/**/*.{ts,tsx}'], [testCode, serverFromWeb], testFiles),
   {

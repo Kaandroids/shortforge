@@ -21,7 +21,33 @@ export const catalogue = {
   'config.error.HOME_URL': 'HOME_URL must be an http or https address',
   'config.error.LOG_LEVEL': 'LOG_LEVEL must be fatal, error, warn, info, debug or trace',
   'startup.nodeVersion': 'Shortforge needs Node.js 22; this is Node.js {version}.',
-  'startup.usage': 'Usage: shortforge serve',
+  'cli.usage': `Usage: shortforge <command>
+  serve                                  Run the server (default)
+  migrate                                Apply pending database migrations
+  user:reset-password USERNAME [--password-stdin]
+                                         Set a new password and end the user's sessions
+  import-yourls --owner USERNAME [options]
+                                         Import links and clicks from a YOURLS database
+                                         (shortforge import-yourls --help for the options)`,
+  'process.crashed': 'process.crashed',
+  'process.crashedPlain': 'process crashed',
+  'commands.migrate.nothing': 'Nothing to apply',
+  'commands.resetUsage': 'Usage: shortforge user:reset-password USERNAME [--password-stdin]',
+  'commands.unknownUser': 'No user is named {username}.',
+  'commands.noTerminal': 'No terminal to ask for the password: use --password-stdin.',
+  'commands.newPassword': 'New password: ',
+  'commands.repeatPassword': 'Repeat the new password: ',
+  'commands.cancelled': 'Cancelled.',
+  'commands.mismatch': 'The passwords do not match.',
+  'commands.passwordTooLong': 'The password is too long.',
+  'commands.passwordChanged': 'Password changed. All sessions of the user were ended.',
+  'commands.stdinIsTerminal':
+    'stdin is a terminal: leave out --password-stdin to be asked, or pipe the password in and run with -T.',
+  'commands.readFailed': 'The password could not be read.',
+  'commands.controlCharacter':
+    'The password has a control character (a key such as Tab or an arrow key): type it again without.',
+  'commands.stopping': 'Stopping: rolling back the open batch.',
+  'commands.importUnavailable': 'import-yourls is not available in this build yet.',
   'startup.trustProxyDefault':
     'TRUST_PROXY is not set: X-Forwarded-For is believed from every private address. Set it to the address of your proxy, or to none.',
   'startup.httpPublicUrl': 'PUBLIC_URL uses http: session cookies will not be marked secure',
