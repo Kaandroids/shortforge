@@ -76,7 +76,7 @@ describe('the link list', () => {
     );
     expect(first.getByText('Title 1')).toBeTruthy();
     expect(first.getByRole('link', { name: 'https://example.test/page-1' })).toBeTruthy();
-    expect(first.getByRole('link', { name: 'Statistics of kw1' }).getAttribute('href')).toBe(
+    expect(first.getByRole('link', { name: 'Stats of kw1' }).getAttribute('href')).toBe(
       '/links/1#stats',
     );
     expect(first.getByRole('link', { name: 'Share kw1' }).getAttribute('href')).toBe(

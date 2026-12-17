@@ -1,7 +1,6 @@
 import { rmSync } from 'node:fs';
-import { adminStorageState } from './session.js';
 
-// The stored session is a credential: it does not outlive the run.
+// The stored sessions and API keys are credentials: they do not outlive the run.
 export default function globalTeardown(): void {
-  rmSync(adminStorageState, { force: true });
+  rmSync('test-results/.auth', { recursive: true, force: true });
 }

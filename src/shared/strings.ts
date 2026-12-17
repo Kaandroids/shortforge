@@ -201,7 +201,7 @@ export const catalogue = {
   'web.links.colClicks': 'Clicks',
   'web.links.colActions': 'Actions',
   'web.links.stats': 'Stats',
-  'web.links.statsFor': 'Statistics of {keyword}',
+  'web.links.statsFor': 'Stats of {keyword}',
   'web.links.share': 'Share',
   'web.links.shareFor': 'Share {keyword}',
   'web.links.edit': 'Edit',
