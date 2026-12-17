@@ -1,4 +1,4 @@
-import { and, eq, lte, ne, or } from 'drizzle-orm';
+import { and, eq, lte, ne, or, sql } from 'drizzle-orm';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { Config, Db } from '../operations/index.js';
 import { sessions, users } from './schema.js';
@@ -177,19 +177,28 @@ export async function deleteSessionById(db: Pick<Db, 'delete'>, id: string): Pro
   await db.delete(sessions).where(eq(sessions.id, id));
 }
 
-/** Deletes every expired session and every one past its maximum age; returns how many. */
+const PURGE_BATCH = 10_000;
+
+/**
+ * Deletes every expired session and every one past its maximum age, 10,000 at a time so that no
+ * statement nears the statement timeout; returns how many.
+ */
 export async function purgeExpiredSessions(db: Db): Promise<number> {
   const now = new Date();
-  const deleted = await db
-    .delete(sessions)
-    .where(
-      or(
-        lte(sessions.expiresAt, now),
-        lte(sessions.createdAt, new Date(now.getTime() - SESSION_MAX_AGE_MS)),
-      ),
-    )
-    .returning({ id: sessions.id });
-  return deleted.length;
+  const maxAgeCutoff = new Date(now.getTime() - SESSION_MAX_AGE_MS);
+  let total = 0;
+  for (;;) {
+    const result = await db.execute(
+      sql`DELETE FROM sessions WHERE id IN
+            (SELECT id FROM sessions
+             WHERE expires_at <= ${now.toISOString()}::timestamptz
+                OR created_at <= ${maxAgeCutoff.toISOString()}::timestamptz
+             LIMIT ${PURGE_BATCH})`,
+    );
+    const count = result.rowCount ?? 0;
+    total += count;
+    if (count < PURGE_BATCH) return total;
+  }
 }
 
 /** The condition for a user's expired sessions, used by sign-in inside its transaction. */

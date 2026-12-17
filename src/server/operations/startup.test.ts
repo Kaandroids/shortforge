@@ -3,12 +3,17 @@ import { describe, expect, it, vi } from 'vitest';
 import { runStartup, serve, startupOrder, StartupAborted, type StartupSteps } from './startup.js';
 
 // The shutdown test needs no database: the steps that would reach one are replaced.
+const poolEvents = vi.hoisted(() => [] as string[]);
+
 vi.mock('./database.js', () => ({
   createDatabase: () => ({
     pool: {},
     db: {},
     check: () => Promise.resolve(),
-    close: () => Promise.resolve(),
+    close: () => {
+      poolEvents.push('pool.close');
+      return Promise.resolve();
+    },
   }),
   setDb: () => undefined,
   connectWithRetry: () => Promise.resolve(),
@@ -129,5 +134,88 @@ describe('serve shutdown', () => {
       vi.unstubAllEnvs();
     }
     expect(fatal).toHaveBeenCalledWith({ errorClass: 'Error', code: 'EBUSY' }, 'shutdown failed');
+  });
+
+  it('starts the scheduler with the tasks, then on a signal stops it alongside app.close and closes the pool after both', async () => {
+    vi.stubEnv('PUBLIC_URL', 'http://localhost:3000');
+    vi.stubEnv('DATABASE_URL', 'postgres://db.internal/app');
+    vi.stubEnv('LOG_LEVEL', 'fatal');
+    const events: string[] = [];
+    let releaseClose: () => void = () => undefined;
+    const exitCode = serve({
+      port: 0,
+      hasUsers: () => Promise.resolve(true),
+      tasks: () => [
+        {
+          name: 'probe',
+          everyMs: 86_400_000,
+          firstDelayMs: 0,
+          run: (signal) =>
+            new Promise<void>((resolve) => {
+              events.push('task.started');
+              signal.addEventListener('abort', () => {
+                events.push('task.aborted');
+                resolve();
+              });
+            }),
+        },
+      ],
+      createApp: () => {
+        setTimeout(() => process.emit('SIGTERM'), 30);
+        return Promise.resolve({
+          listen: () => Promise.resolve(),
+          close: () => {
+            events.push('app.close');
+            return new Promise<void>((resolve) => {
+              releaseClose = resolve;
+            });
+          },
+        } as unknown as FastifyInstance);
+      },
+    });
+    try {
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      // The app is still closing, yet the scheduler has stopped its run and the pool is open.
+      expect(events).toEqual(['task.started', 'app.close', 'task.aborted']);
+      expect(poolEvents).toEqual([]);
+      releaseClose();
+      expect(await exitCode).toBe(0);
+      expect(poolEvents).toEqual(['pool.close']);
+    } finally {
+      vi.unstubAllEnvs();
+      poolEvents.length = 0;
+    }
+  });
+
+  it('asks for the tasks once, after the listener', async () => {
+    vi.stubEnv('PUBLIC_URL', 'http://localhost:3000');
+    vi.stubEnv('DATABASE_URL', 'postgres://db.internal/app');
+    vi.stubEnv('LOG_LEVEL', 'fatal');
+    const events: string[] = [];
+    const exitCode = serve({
+      port: 0,
+      hasUsers: () => Promise.resolve(true),
+      tasks: () => {
+        events.push('tasks');
+        return [];
+      },
+      createApp: () => {
+        events.push('createApp');
+        setImmediate(() => process.emit('SIGTERM'));
+        return Promise.resolve({
+          listen: () => {
+            events.push('listen');
+            return Promise.resolve();
+          },
+          close: () => Promise.resolve(),
+        } as unknown as FastifyInstance);
+      },
+    });
+    try {
+      expect(await exitCode).toBe(0);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    expect(events).toEqual(['createApp', 'listen', 'tasks']);
   });
 });
