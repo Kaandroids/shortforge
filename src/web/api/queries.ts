@@ -1,7 +1,7 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { z } from 'zod';
 import { apiKeySchema, meSchema, userSchema } from '../../shared/accounts.js';
-import { linkPageSchema } from '../../shared/links.js';
+import { linkPageSchema, linkSchema } from '../../shared/links.js';
 import { pagedResponseSchema } from '../../shared/pagination.js';
 import { aboutSchema, setupStatusSchema, siteSchema } from '../../shared/site.js';
 import { t } from '../../shared/strings.js';
@@ -105,5 +105,19 @@ export function useLinks(search: string) {
     queryFn: () =>
       api('GET', search === '' ? '/links' : `/links?${search}`, { schema: linkPageSchema }),
     placeholderData: keepPreviousData,
+  });
+}
+
+/**
+ * One link by id, for the detail page. An answer 404 is final: the page shows "not found".
+ * Edits and deletions invalidate `['link', id]`.
+ */
+export function useLink(id: number | undefined) {
+  return useQuery({
+    queryKey: ['link', id],
+    queryFn: () => api('GET', `/links/${id}`, { schema: linkSchema }),
+    enabled: id !== undefined,
+    // "Not found" is final and any other failure has its "Try again" button.
+    retry: false,
   });
 }
