@@ -330,7 +330,7 @@ describe('PublicStatsPage', () => {
     const credit = await screen.findByRole('link', { name: 'IP geolocation by DB-IP' });
     expect(credit.getAttribute('href')).toBe('https://db-ip.com');
     expect(credit.getAttribute('rel')).toBe('noopener noreferrer');
-    const licence = screen.getByRole('link', { name: 'Licence of the geolocation data' });
+    const licence = screen.getByRole('link', { name: 'CC BY 4.0' });
     expect(licence.getAttribute('href')).toBe('https://creativecommons.org/licenses/by/4.0/');
     expect(calls.some((c) => c.path.includes('/about'))).toBe(false);
   });

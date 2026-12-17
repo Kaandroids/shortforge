@@ -478,7 +478,6 @@ function Footer() {
         href="https://creativecommons.org/licenses/by/4.0/"
         target="_blank"
         rel="noopener noreferrer"
-        aria-label={t('web.stats.licenceLabel')}
         inherit
       >
         {t('web.stats.geoLicence')}

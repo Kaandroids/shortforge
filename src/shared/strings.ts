@@ -526,7 +526,6 @@ export const catalogue = {
   'web.stats.colCountry': 'Country',
   'web.stats.statsUrl': 'Statistics',
   'web.stats.arrow': '→',
-  'web.stats.licenceLabel': 'Licence of the geolocation data',
   'web.about.title': 'About',
   'web.about.product': 'Shortforge',
   'web.about.version': 'Version',

@@ -48,7 +48,7 @@ export default function ClicksChart({
         />
       </Box>
       <Button
-        variant="subtle"
+        variant="default"
         size="compact-sm"
         aria-expanded={open}
         aria-controls={tableId}

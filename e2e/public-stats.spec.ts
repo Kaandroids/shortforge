@@ -92,7 +92,7 @@ test('the header, the totals and the range chosen by the page', async ({ browser
     await expect(page.getByRole('radio', { name: 'Last 24 hours' })).toBeChecked();
     await expect(page).toHaveURL(/\?range=24h#stat_tab_traffic$/);
     await expect(page.getByRole('img', { name: 'Clicks per hour, last 24 hours' })).toBeVisible();
-    await expect(page.getByRole('radio', { name: 'Day' })).toHaveCount(0);
+    await expect(page.getByRole('radio', { name: 'Day', exact: true })).toHaveCount(0);
 
     // No edit form, no sources tab.
     await expect(page.getByRole('tab')).toHaveText([
@@ -141,7 +141,7 @@ test('30 days shows the daily chart and a table of 30 rows, 29 of them zero for 
 
     // The weekly and monthly views stay within their bounds.
     await chooseRange(page, '12 months');
-    await expect(page.getByRole('radio', { name: 'Month' })).toBeChecked();
+    await expect(page.getByRole('radio', { name: 'Month', exact: true })).toBeChecked();
     await expect(page.getByRole('img', { name: /^Clicks per month, / })).toBeVisible();
     await chooseRange(page, 'All time');
     await expect(page.getByRole('img', { name: /^Clicks per (day|week|month), / })).toBeVisible();
@@ -271,9 +271,10 @@ test('the footer carries the DB-IP attribution and the licence link', async ({ b
     const credit = page.getByRole('link', { name: 'IP geolocation by DB-IP' });
     await expect(credit).toHaveAttribute('href', 'https://db-ip.com');
     await expect(credit).toHaveAttribute('rel', 'noopener noreferrer');
-    await expect(
-      page.getByRole('link', { name: 'Licence of the geolocation data' }),
-    ).toHaveAttribute('href', 'https://creativecommons.org/licenses/by/4.0/');
+    await expect(page.getByRole('link', { name: 'CC BY 4.0' })).toHaveAttribute(
+      'href',
+      'https://creativecommons.org/licenses/by/4.0/',
+    );
   } finally {
     await context.close();
   }
@@ -373,7 +374,10 @@ test('without JavaScript a notice says that the page needs it', async ({ browser
   const { context, page } = await publicPage(browser, { javaScript: false });
   try {
     await page.goto(`/${main.keyword}+`);
-    await expect(page.getByText('This page needs JavaScript to show its figures.')).toBeVisible();
+    // Playwright's text queries skip <noscript>, so the element is read directly.
+    const notice = page.locator('noscript');
+    await expect(notice).toBeVisible();
+    expect(await notice.innerHTML()).toBe('This page needs JavaScript to show its figures.');
   } finally {
     await context.close();
   }
