@@ -51,6 +51,13 @@ export const catalogue = {
   'page.error.400.text': 'Check the address.',
   'page.notFound.title': 'Page not found',
   'page.notFound.text': 'Check the address.',
+  'page.linkNotFound.code': '404',
+  'page.linkNotFound.title': 'Link not found',
+  'page.linkNotFound.text':
+    'This short link does not exist, or it was removed. Check the address and try again.',
+  'page.linkNotFound.home': 'Go to the home page',
+  'page.unavailable.title': 'Temporarily unavailable',
+  'page.unavailable.text': 'This page cannot be shown right now. Try again in a few minutes.',
   'page.error.500.title': 'Something went wrong',
   'page.error.500.text': 'Try again later.',
   'page.error.503.title': 'Service unavailable',

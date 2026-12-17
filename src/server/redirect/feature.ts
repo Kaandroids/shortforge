@@ -1,11 +1,18 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { createAttemptLimit } from '../api/index.js';
 import { findByKeyword, type AppFiles } from '../links/index.js';
-import { addressKey, type Config, type Db, type Logger } from '../operations/index.js';
+import {
+  addressKey,
+  type Config,
+  type Db,
+  type ErrorPages,
+  type Logger,
+} from '../operations/index.js';
 import type { Stats } from '../stats/index.js';
 import { createClickWriter, type ClickJob } from './click-writer.js';
 import { registerFixedRoutes } from './fixed.js';
 import { createPublicHandler, type FindByKeyword } from './handler.js';
+import { pages } from './pages.js';
 
 export interface RedirectDeps {
   db: Db;
@@ -27,6 +34,8 @@ export interface Redirect {
   handlePublicPath: (request: FastifyRequest, reply: FastifyReply) => Promise<FastifyReply>;
   /** `/`, `/robots.txt`, `/favicon.ico`, the root `onResponse` hook that queues clicks, and the `onClose` drain. */
   registerRoutes(app: FastifyInstance, options?: { appFiles?: AppFiles }): void;
+  /** The 404 and 503 pages; operations renders every HTML 404 and 503 with them. */
+  pages: ErrorPages;
   /** Test seam: resolves when no click is waiting or being written. */
   clicksIdle(): Promise<void>;
 }
@@ -85,6 +94,7 @@ export function createRedirect(deps: RedirectDeps): Redirect {
 
   return {
     handlePublicPath: handler.handle,
+    pages,
     registerRoutes(app, options = {}) {
       registerFixedRoutes(app, { config: deps.config, appFiles: options.appFiles });
       app.addHook('onResponse', (request, reply, done) => {

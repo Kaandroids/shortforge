@@ -10,7 +10,7 @@ import { buildApp } from '../app.js';
 import { createLinks } from '../links/index.js';
 import type { ApiFeature } from '../api/index.js';
 import type { Config, Database, Db } from '../operations/index.js';
-import { createRedirect, type Redirect, type RedirectDeps } from '../redirect/index.js';
+import { createRedirect, errorPages, type Redirect, type RedirectDeps } from '../redirect/index.js';
 import {
   createStats,
   openCountryDb,
@@ -161,4 +161,13 @@ export function expectRedirect(response: LightMyRequestResponse, location: strin
   expect(response.headers['x-robots-tag']).toBe('noindex');
   expect(response.headers['set-cookie']).toBeUndefined();
   expect(response.body).toBe('');
+}
+
+/** The designed 404 page: status, caching, the same bytes for every miss, nothing of the request. */
+export function expectNotFoundPage(response: LightMyRequestResponse): void {
+  expect(response.statusCode).toBe(404);
+  expect(response.headers['content-type']).toBe('text/html; charset=utf-8');
+  expect(response.headers['cache-control']).toBe('no-store');
+  expect(response.headers['x-request-id']).toBeDefined();
+  expect(response.body).toBe(errorPages.notFound());
 }
