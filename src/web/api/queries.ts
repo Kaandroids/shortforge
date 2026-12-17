@@ -4,6 +4,7 @@ import { apiKeySchema, meSchema, userSchema } from '../../shared/accounts.js';
 import { linkPageSchema, linkSchema } from '../../shared/links.js';
 import { pagedResponseSchema } from '../../shared/pagination.js';
 import { aboutSchema, setupStatusSchema, siteSchema } from '../../shared/site.js';
+import { publicLinkStatsSchema } from '../../shared/stats.js';
 import { t } from '../../shared/strings.js';
 import { api } from './client.js';
 
@@ -118,6 +119,34 @@ export function useLink(id: number | undefined) {
     queryFn: () => api('GET', `/links/${id}`, { schema: linkSchema }),
     enabled: id !== undefined,
     // "Not found" is final and any other failure has its "Try again" button.
+    retry: false,
+  });
+}
+
+/**
+ * The public figures of one link. `search` is the query string of the range (empty for the server's
+ * default of 30 days by day), so the address, the query key and the request agree. A 404 and a 429
+ * are final: the page says so; the earlier answer stays on screen while a new range loads.
+ */
+export function usePublicStats(
+  keyword: string,
+  search: string,
+  { enabled = true, keepPrevious = true }: { enabled?: boolean; keepPrevious?: boolean } = {},
+) {
+  return useQuery({
+    queryKey: ['publicStats', keyword, search],
+    queryFn: () =>
+      api(
+        'GET',
+        search === '' ? `/public/stats/${keyword}` : `/public/stats/${keyword}?${search}`,
+        { schema: publicLinkStatsSchema },
+      ),
+    enabled,
+    // A range change keeps the earlier answer on screen; a query that decides something does not.
+    ...(keepPrevious ? { placeholderData: keepPreviousData } : {}),
+    // The server keeps an answer for 60 seconds, so asking again sooner brings nothing new.
+    staleTime: 60_000,
+    refetchOnWindowFocus: false,
     retry: false,
   });
 }

@@ -5,8 +5,11 @@ import { t } from '../../shared/strings.js';
 
 export const TWEET_LIMIT = 280;
 
+/** What the box needs of a link: the public statistics page has no more of it. */
+export type ShareableLink = Pick<LinkBody, 'title' | 'url' | 'shortUrl'>;
+
 /** The tweet text a link starts with: its title, or else its long URL, then the short URL. */
-export function defaultTweetText(link: LinkBody): string {
+export function defaultTweetText(link: ShareableLink): string {
   return `${link.title ?? link.url} ${link.shortUrl}`;
 }
 
@@ -27,7 +30,7 @@ export function facebookUrl(shortUrl: string): string {
  * The share box: an editable tweet text with a counter, and plain links to Twitter and Facebook.
  * They are anchors, so nothing is requested from those sites before a click.
  */
-export function ShareBox({ link }: { link: LinkBody }) {
+export function ShareBox({ link }: { link: ShareableLink }) {
   const [text, setText] = useState(() => defaultTweetText(link));
   const count = countCodePoints(text);
   const over = count > TWEET_LIMIT;
