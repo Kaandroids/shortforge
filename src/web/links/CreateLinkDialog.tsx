@@ -1,49 +1,21 @@
-import { Alert, Button, Group, Modal, Stack, TextInput } from '@mantine/core';
+import { Button, Group, Modal, Stack, TextInput } from '@mantine/core';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useRef, useState, type FormEvent } from 'react';
 import { linkSchema, type LinkBody } from '../../shared/links.js';
 import { t } from '../../shared/strings.js';
-import { ApiError, api } from '../api/client.js';
+import { api, asApiError, type ApiError } from '../api/client.js';
+import { FormFailure } from './FormFailure.js';
 import { queryKeys, useSite } from '../api/queries.js';
 import { LinkResult } from './LinkResult.js';
 import {
   checkTypedUrl,
   createBody,
   mapFieldErrors,
-  retryText,
   type LinkField,
   type LinkFieldErrors,
 } from './linkForm.js';
 
 const ORDER: readonly LinkField[] = ['url', 'keyword', 'title'];
-
-function asApiError(caught: unknown): ApiError {
-  return caught instanceof ApiError
-    ? caught
-    : new ApiError({
-        status: 500,
-        slug: 'server-error',
-        title: t('problem.server-error.title'),
-        detail: t('problem.server-error.detail'),
-      });
-}
-
-/** A failure that sits beside no field: a 429 names when to try again. */
-export function FormFailure({ error }: { error: ApiError }) {
-  return (
-    <Alert color="red" role="alert">
-      {error.status === 429 ? (
-        retryText(error.retryAfter)
-      ) : (
-        <>
-          <b>{error.title}</b>
-          <br />
-          {error.detail}
-        </>
-      )}
-    </Alert>
-  );
-}
 
 type Outcome = { link: LinkBody; existing: boolean };
 
@@ -175,7 +147,16 @@ function CreateForm({ onClose }: { onClose: () => void }) {
  * The Add link dialog. The form is mounted fresh for each opening. Focus is trapped inside, moves
  * to the first field, and returns to the opener when the dialog closes.
  */
-export function CreateLinkDialog({ opened, onClose }: { opened: boolean; onClose: () => void }) {
+export function CreateLinkDialog({
+  opened,
+  generation,
+  onClose,
+}: {
+  opened: boolean;
+  /** Changes with each opening, so that the form and its result start afresh. */
+  generation: number;
+  onClose: () => void;
+}) {
   return (
     <Modal.Root opened={opened} onClose={onClose}>
       <Modal.Overlay />
@@ -185,7 +166,7 @@ export function CreateLinkDialog({ opened, onClose }: { opened: boolean; onClose
           <Modal.CloseButton aria-label={t('web.close')} />
         </Modal.Header>
         <Modal.Body>
-          <CreateForm onClose={onClose} />
+          <CreateForm key={generation} onClose={onClose} />
         </Modal.Body>
       </Modal.Content>
     </Modal.Root>

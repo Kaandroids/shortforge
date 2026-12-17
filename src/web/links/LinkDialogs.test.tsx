@@ -227,6 +227,23 @@ describe('the create dialog', () => {
     expect(within(dialog).getByRole('button', { name: 'Shorten' })).toBeTruthy();
   });
 
+  it('starts afresh on each opening: no input and no result from the last one', async () => {
+    mockApi({ ...base, 'POST /links': json(201, link(2)) });
+    const user = userEvent.setup();
+    renderWithProviders(<AppRoutes />);
+    let dialog = await openAdd(user);
+    await user.type(within(dialog).getByRole('textbox', { name: /Long URL/ }), 'example.test/a');
+    await user.click(within(dialog).getByRole('button', { name: 'Shorten' }));
+    await within(dialog).findByText('Link created');
+    await user.click(within(dialog).getAllByRole('button', { name: 'Close' })[0]!);
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+    dialog = await openAdd(user);
+    expect(within(dialog).queryByText('Link created')).toBeNull();
+    expect(within(dialog).getByRole('textbox', { name: /Long URL/ })).toHaveProperty('value', '');
+  });
+
   it('closes with Escape and returns focus to the Add link button', async () => {
     mockApi(base);
     const user = userEvent.setup();
@@ -274,12 +291,27 @@ describe('the edit dialog', () => {
     await user.type(keyword, '-v2');
     expect(
       await within(dialog).findByText(
-        'The keyword changed. Click history stays with this link, but localhost:3000/kw1 stops working.',
+        'The keyword changed. Click history stays with this link, but http://localhost:3000/kw1 stops working.',
       ),
     ).toBeTruthy();
     await user.clear(keyword);
     await user.type(keyword, 'kw1');
     expect(within(dialog).queryByText(/stops working/)).toBeNull();
+  });
+
+  it('announces the keyword warning once, through its status wrapper', async () => {
+    mockApi(base);
+    const user = userEvent.setup();
+    renderWithProviders(<AppRoutes />);
+    const dialog = await openEdit(user);
+    await user.type(within(dialog).getByRole('textbox', { name: 'Short keyword' }), '-v2');
+    const text = await within(dialog).findByText(/stops working/);
+    // One live region, the wrapper; the alert inside it does not announce a second time.
+    const regions = within(dialog).getAllByRole('status');
+    expect(regions).toHaveLength(1);
+    expect(regions[0]?.contains(text)).toBe(true);
+    expect(within(dialog).queryByRole('alert')).toBeNull();
+    expect(text.closest('[role="none"]')).not.toBeNull();
   });
 
   it('sends only the changed fields, shows "Link updated", closes and refetches', async () => {
@@ -391,6 +423,10 @@ describe('the edit dialog', () => {
     expect(notice.closest('[role="alert"]')).not.toBeNull();
     await waitFor(() => {
       expect(screen.queryByRole('dialog')).toBeNull();
+    });
+    // The opener's row is gone with the link: focus goes to the heading.
+    await waitFor(() => {
+      expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1, name: 'Links' }));
     });
     await waitFor(() => {
       expect(calls.filter((call) => call.path === '/links' && call.method === 'GET').length).toBe(

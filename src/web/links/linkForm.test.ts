@@ -18,6 +18,14 @@ describe('withScheme', () => {
     expect(withScheme('http://example.com')).toBe('http://example.com');
     expect(withScheme('HTTPS://example.com')).toBe('HTTPS://example.com');
     expect(withScheme('ftp://example.com')).toBe('ftp://example.com');
+    expect(withScheme('mailto:x@example.test')).toBe('mailto:x@example.test');
+    expect(withScheme('javascript:alert(1)')).toBe('javascript:alert(1)');
+  });
+
+  it('reads a host with a port as a host, not as a scheme', () => {
+    expect(withScheme('example.test:8080/x')).toBe('https://example.test:8080/x');
+    expect(withScheme('localhost:3000/x')).toBe('https://localhost:3000/x');
+    expect(withScheme('a.b://x')).toBe('a.b://x');
     expect(withScheme('')).toBe('');
   });
 });

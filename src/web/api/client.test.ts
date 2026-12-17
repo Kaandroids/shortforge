@@ -41,6 +41,20 @@ describe('api', () => {
     expect(init?.headers).toEqual({ Accept: 'application/json' });
   });
 
+  it('calls onStatus with the status of a success, and not for an error', async () => {
+    mockApi({
+      'POST /things': json(200, { id: 1 }),
+      'PUT /things': json(201, { id: 2 }),
+      'GET /gone': problem(404, 'not-found', 'Not found'),
+    });
+    const seen: number[] = [];
+    const onStatus = (status: number) => seen.push(status);
+    await api('POST', '/things', { schema: thing, onStatus });
+    await api('PUT', '/things', { schema: thing, onStatus });
+    await failure(api('GET', '/gone', { schema: thing, onStatus }));
+    expect(seen).toEqual([200, 201]);
+  });
+
   it('answers undefined for 204', async () => {
     mockApi({ 'DELETE /things/1': noContent() });
     expect(await api('DELETE', '/things/1')).toBeUndefined();

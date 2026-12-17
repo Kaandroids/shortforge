@@ -262,6 +262,8 @@ test('editing a link deleted elsewhere shows a not found error notification', as
   await expect(notice).toBeVisible();
   await expect(dialog).toBeHidden();
   await expect(page.getByText('No URLs.')).toBeVisible();
+  // The row of the opener is gone: focus goes to the heading.
+  await expect(page.getByRole('heading', { level: 1, name: 'Links' })).toBeFocused();
   await notice.getByRole('button', { name: 'Close' }).click();
   await expect(notice).toBeHidden();
 });

@@ -5,7 +5,7 @@ import { useLocation, useNavigate } from 'react-router';
 import { formatCount } from '../../shared/format.js';
 import type { LinkBody } from '../../shared/links.js';
 import { t } from '../../shared/strings.js';
-import { ApiError, api } from '../api/client.js';
+import { api, asApiError } from '../api/client.js';
 import { queryKeys, useLinks } from '../api/queries.js';
 import { notifyError, notifySuccess } from '../app/notify.js';
 import { PageHeading, usePageTitle } from '../app/Page.js';
@@ -30,17 +30,6 @@ import {
 
 const SUMMARY_ID = 'links-summary';
 
-function asApiError(caught: unknown): ApiError {
-  return caught instanceof ApiError
-    ? caught
-    : new ApiError({
-        status: 500,
-        slug: 'server-error',
-        title: t('problem.server-error.title'),
-        detail: t('problem.server-error.detail'),
-      });
-}
-
 /** The link list: the totals, the search and filters, the table and the paging. */
 export function LinksPage() {
   usePageTitle(t('web.nav.links'));
@@ -57,6 +46,8 @@ export function LinksPage() {
   const [open, setOpen] = useState(false);
   const [rowGone, setRowGone] = useState(false);
   const [adding, setAdding] = useState(false);
+  const [addGeneration, setAddGeneration] = useState(0);
+  const [editGone, setEditGone] = useState(false);
   const [editTarget, setEditTarget] = useState<LinkBody | undefined>();
   const [editOpen, setEditOpen] = useState(false);
 
@@ -133,6 +124,7 @@ export function LinksPage() {
         <PageHeading headingRef={heading}>{t('web.nav.links')}</PageHeading>
         <Button
           onClick={() => {
+            setAddGeneration((n) => n + 1);
             setAdding(true);
           }}
         >
@@ -238,6 +230,7 @@ export function LinksPage() {
             describedBy={SUMMARY_ID}
             onSort={sortBy}
             onEdit={(link) => {
+              setEditGone(false);
               setEditTarget(link);
               setEditOpen(true);
             }}
@@ -285,6 +278,7 @@ export function LinksPage() {
 
       <CreateLinkDialog
         opened={adding}
+        generation={addGeneration}
         onClose={() => {
           setAdding(false);
         }}
@@ -295,7 +289,14 @@ export function LinksPage() {
         onClose={() => {
           setEditOpen(false);
         }}
+        returnFocus={!editGone}
+        onNotFound={() => {
+          setEditGone(true);
+        }}
         onExited={() => {
+          // The link is gone: the opener's row is too, so focus goes to the heading.
+          if (editGone) heading.current?.focus();
+          setEditGone(false);
           setEditTarget(undefined);
         }}
       />

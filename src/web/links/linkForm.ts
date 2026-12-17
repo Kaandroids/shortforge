@@ -5,11 +5,15 @@ import { ApiError } from '../api/client.js';
 export type LinkField = 'url' | 'keyword' | 'title';
 export type LinkFieldErrors = Partial<Record<LinkField, string>>;
 
-/** Adds `https://` to a URL typed without a scheme; anything that starts with a scheme is kept. */
+/** Adds `https://` to a URL typed without a scheme; anything that starts with a scheme is kept. A host with a port is not a scheme. */
 export function withScheme(raw: string): string {
   const url = raw.trim();
   if (url === '') return url;
-  return /^[a-z][a-z0-9+.-]*:/i.test(url) ? url : `https://${url}`;
+  // `scheme://` is a scheme. So is a word without a dot that is not followed by a digit
+  // (`mailto:x`); `example.test:8080/x` and `localhost:3000` are a host and a port.
+  return /^[a-z][a-z0-9+.-]*:\/\//i.test(url) || /^[a-z][a-z0-9+-]*:(?!\d)/i.test(url)
+    ? url
+    : `https://${url}`;
 }
 
 /**

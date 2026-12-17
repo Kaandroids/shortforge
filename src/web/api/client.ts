@@ -52,6 +52,18 @@ export class ApiError extends Error {
   }
 }
 
+/** The error as an `ApiError`: anything else that was thrown becomes a generic 500. */
+export function asApiError(caught: unknown): ApiError {
+  return caught instanceof ApiError
+    ? caught
+    : new ApiError({
+        status: 500,
+        slug: 'server-error',
+        title: t('problem.server-error.title'),
+        detail: t('problem.server-error.detail'),
+      });
+}
+
 export type Unauthenticated = () => void;
 
 let onUnauthenticated: Unauthenticated | undefined;

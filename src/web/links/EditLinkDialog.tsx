@@ -4,12 +4,11 @@ import { useRef, useState, type FormEvent } from 'react';
 import { linkSchema, type LinkBody } from '../../shared/links.js';
 import { formatCount } from '../../shared/format.js';
 import { t } from '../../shared/strings.js';
-import { ApiError, api } from '../api/client.js';
+import { api, asApiError, type ApiError } from '../api/client.js';
 import { queryKeys, useSite } from '../api/queries.js';
 import { useFormatDateTime } from '../app/dates.js';
 import { notifyError, notifySuccess } from '../app/notify.js';
-import { FormFailure } from './CreateLinkDialog.js';
-import { displayShortUrl } from './display.js';
+import { FormFailure } from './FormFailure.js';
 import {
   checkTypedUrl,
   editBody,
@@ -20,25 +19,14 @@ import {
 
 const ORDER: readonly LinkField[] = ['keyword', 'url', 'title'];
 
-function asApiError(caught: unknown): ApiError {
-  return caught instanceof ApiError
-    ? caught
-    : new ApiError({
-        status: 500,
-        slug: 'server-error',
-        title: t('problem.server-error.title'),
-        detail: t('problem.server-error.detail'),
-      });
-}
-
 function EditForm({
   link,
   onClose,
-  onSaved,
+  onNotFound,
 }: {
   link: LinkBody;
   onClose: () => void;
-  onSaved: ((link: LinkBody) => void) | undefined;
+  onNotFound: () => void;
 }) {
   const queryClient = useQueryClient();
   const formatDateTime = useFormatDateTime();
@@ -86,15 +74,15 @@ function EditForm({
     }
     setErrors({});
     try {
-      const saved = await save.mutateAsync(editBody(link, { url: sentUrl, keyword, title }));
+      await save.mutateAsync(editBody(link, { url: sentUrl, keyword, title }));
       notifySuccess(t('web.links.updated'));
-      onSaved?.(saved);
       onClose();
       await refetch();
     } catch (caught) {
       const error = asApiError(caught);
       if (error.status === 404) {
         notifyError(error.title, error.detail);
+        onNotFound();
         onClose();
         await refetch();
         return;
@@ -140,8 +128,8 @@ function EditForm({
         {/* The region exists before its text does, so that the change is announced. */}
         <div role="status">
           {changed ? (
-            <Alert color="yellow" p="xs">
-              {t('web.links.keywordChanged', { oldShortUrl: displayShortUrl(link.shortUrl) })}
+            <Alert color="yellow" p="xs" role="none">
+              {t('web.links.keywordChanged', { oldShortUrl: link.shortUrl })}
             </Alert>
           ) : null}
         </div>
@@ -191,17 +179,25 @@ export function EditLinkDialog({
   link,
   opened,
   onClose,
+  returnFocus,
   onExited,
-  onSaved,
+  onNotFound,
 }: {
   link: LinkBody | undefined;
   opened: boolean;
   onClose: () => void;
-  onExited?: () => void;
-  onSaved?: (link: LinkBody) => void;
+  /** False when the opener is gone and the page moves focus itself. */
+  returnFocus: boolean;
+  onExited: () => void;
+  onNotFound: () => void;
 }) {
   return (
-    <Modal.Root opened={opened} onClose={onClose} onExitTransitionEnd={onExited}>
+    <Modal.Root
+      opened={opened}
+      onClose={onClose}
+      returnFocus={returnFocus}
+      onExitTransitionEnd={onExited}
+    >
       <Modal.Overlay />
       <Modal.Content>
         <Modal.Header>
@@ -209,7 +205,9 @@ export function EditLinkDialog({
           <Modal.CloseButton aria-label={t('web.close')} />
         </Modal.Header>
         <Modal.Body>
-          {link === undefined ? null : <EditForm link={link} onClose={onClose} onSaved={onSaved} />}
+          {link === undefined ? null : (
+            <EditForm key={link.id} link={link} onClose={onClose} onNotFound={onNotFound} />
+          )}
         </Modal.Body>
       </Modal.Content>
     </Modal.Root>
