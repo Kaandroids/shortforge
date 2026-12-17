@@ -2,7 +2,13 @@
 export { denyAll } from './auth.js';
 export type { ApiRouteConfig, AuthContext, Authenticate, RouteLimit } from './auth.js';
 export { registerApi, type ApiOptions } from './register.js';
-export { createAttemptLimit, type AttemptLimit } from './rate-limit.js';
+export {
+  ADDRESS_LIMIT,
+  API_LIMIT,
+  createAttemptLimit,
+  PUBLIC_LIMIT,
+  type AttemptLimit,
+} from './rate-limit.js';
 export { PUBLIC_ROUTES, type ApiFeature } from './route-rules.js';
 export {
   listResponseSchema,

@@ -34,7 +34,7 @@ export { createFrameworkErrors, type ErrorPages } from './http/errors.js';
 export { requestPath } from './http/security-headers.js';
 export { registerOperationsHttp, type OperationsHttpOptions } from './http/register.js';
 export { getSiteName } from './site.js';
-export { siteFeature, type CreateUser, type SiteFeatureDeps } from './routes.js';
+export { SETUP_LIMIT, siteFeature, type CreateUser, type SiteFeatureDeps } from './routes.js';
 export { createSetupGate, prepareSetupToken, tokenMatches, type SetupGate } from './setup.js';
 export { registerSetupRedirect, type SetupRedirectOptions } from './http/setup-redirect.js';
 export {
