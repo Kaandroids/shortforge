@@ -45,6 +45,21 @@ Set `TRUST_PROXY` in `.env` to the address of your reverse proxy, or to `none` w
 
 Back up the database with `docker compose exec db pg_dump -U shortforge shortforge > backup.sql` (use your `POSTGRES_USER` and `POSTGRES_DB`).
 
+## Using Shortforge
+
+Signed-in users create, edit and delete short links, and every user may edit and delete every link. Without a keyword, one is generated; `KEYWORD_LENGTH` sets its length. A long URL that already has a short link answers with that link, unless `ALLOW_DUPLICATE_URLS` is on. The words `admin`, `api`, `assets`, `healthz`, `livez`, `readyz`, `metrics`, `static`, `setup`, `robots.txt` and `favicon.ico`, and anything that starts with a dot, are never keywords. Each user, with sessions and API keys together, may create 60 links a minute.
+
+### API
+
+Create an API key on the Account screen, then call the link endpoints under `/api/v1`. A key needs no `Origin` header; a browser session does.
+
+```sh
+curl -H "Authorization: Bearer $SHORTFORGE_KEY" -H "Content-Type: application/json" \
+  -d '{"url":"https://example.com"}' https://short.example/api/v1/links
+```
+
+The answer is `201` with the new link, or `200` with the existing link when the URL already has one. Read, edit and delete a link by its id with `GET`, `PATCH` and `DELETE` on `/api/v1/links/{id}`; `GET /api/v1/links/expand?shortUrl=...` (or `?keyword=...`) finds a link from its short URL. The OpenAPI document is at `/api/v1/openapi.json`.
+
 ## Running behind a proxy
 
 The application learns a visitor's address from the `X-Forwarded-For` header, but only when the connection comes from a proxy listed in `TRUST_PROXY`. The address is used for rate limits and is never stored or logged.
