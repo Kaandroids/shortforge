@@ -47,7 +47,7 @@ The other values can stay as they are; `DATABASE_URL` in `.env` is used only for
 docker compose -f compose.yaml -f compose.caddy.yaml up -d
 ```
 
-Only Caddy listens publicly, on ports 80 and 443. The application listens on `127.0.0.1:3000`, on this machine only, and PostgreSQL is not published. `/admin` is the admin app and `GET /healthz` reports the version, the database state and the client address as the application sees it.
+Only Caddy listens publicly, on ports 80 and 443; the override leaves the application's own port unpublished, and PostgreSQL is never published. Without the override, the application listens on `127.0.0.1:3000`, on this machine only. `/admin` is the admin app and `GET /healthz` reports the version, the database state and the client address as the application sees it.
 
 Every later `docker compose up` and `docker compose pull` takes the same two `-f` options, or the application loses its proxy settings; `logs`, `exec`, `run`, `stop` and `start` work without them, as in the examples below. Without Caddy (for example behind a proxy you already run), leave out both `-f` options and `compose.caddy.yaml`, and set `TRUST_PROXY` (see [Running behind a proxy](#running-behind-a-proxy)).
 
@@ -65,7 +65,7 @@ The line is JSON with `"event":"setup.token"` and the token in its `token` field
 
 ## Configuration
 
-The application reads these eleven variables from its environment, and nothing else: there is no configuration file. Unset and empty both mean the default. A missing or invalid value stops the start with one message that names every faulty variable and never shows a value. In Compose, set them in `.env`; `compose.yaml` passes each one to the application.
+The application reads these eleven variables from its environment, and nothing else: there is no configuration file. Unset and empty both mean the default. A missing or invalid value stops the start with one message that names every faulty variable and never shows a value. In Compose, set them in `.env`; `compose.yaml` passes each one to the application, except `DATABASE_URL`, which it builds itself.
 
 <!-- configuration:start -->
 
@@ -85,7 +85,7 @@ The application reads these eleven variables from its environment, and nothing e
 
 <!-- configuration:end -->
 
-Compose itself reads these, from `.env`; the application never sees them:
+Compose itself reads these, from `.env` (`YOURLS_NETWORK` from the command line of an import); the application never sees them:
 
 <!-- compose-variables:start -->
 
@@ -215,7 +215,7 @@ Give the importer a database user with `SELECT` on the two tables `yourls_url` a
 - **The server's public key.** A MySQL account using `caching_sha2_password`, reached without TLS, may need the server's public key to send the password. The importer asks the server for it only for the local hosts above. A remote host without `ssl` that needs it stops the run with `The server asks for the password over an unencrypted connection to a remote host: use ssl=verify.`. A server that asks for the password in clear text gets nothing, and the run stops.
 - **Dry run first.** `--dry-run` runs every batch exactly as a real run and rolls it back, so its report shows the numbers the real run will give, but it takes about as long. It still uses up link ids: rolled-back rows consume their sequence values, so the ids of later links have a gap. The random keywords it shows for renamed links are not the ones the real run draws.
 - **Back up first.** Back up Shortforge before the real run (see [Backup and restore](#backup-and-restore)); restoring that backup is how you undo an import. Batches already committed stay when a run stops on an error or on Ctrl-C; run the same command again to continue, and links already imported are skipped.
-- **Report and audit.** The report is printed on stdout and lists skipped and renamed links by keyword. Each run that gets past its arguments writes one audit event `import.completed` on stderr, with the counts, whether it was a dry run and how it ended, and never a keyword, URL, host or database name; the command above appends it to `operator-audit.log`. Exit codes: 0 when the run finished (skipped links are reported, not an error), 1 when it stopped, 2 for wrong arguments, before anything is connected.
+- **Report and audit.** The report is printed on stdout and lists skipped and renamed links by keyword. Each run that gets past its arguments and the start-up checks writes one audit event `import.completed` on stderr, with the counts, whether it was a dry run and how it ended, and never a keyword, URL, host or database name; the command above appends it to `operator-audit.log`. Exit codes: 0 when the run finished (skipped links are reported, not an error), 1 when it stopped, 2 for wrong arguments, before anything is connected.
 - **Privacy.** The address, user agent and referrer of each YOURLS click are held in memory only while the click is converted into the same coarse fields a live click gets (see [Privacy and GDPR](#privacy-and-gdpr)); they are never stored, logged or printed. The YOURLS database and its backups still hold them: delete both once the move is done.
 
 ## Upgrade and rollback
