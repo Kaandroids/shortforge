@@ -3,11 +3,14 @@ import '@mantine/notifications/styles.css';
 import { MantineProvider } from '@mantine/core';
 import { Notifications } from '@mantine/notifications';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { StrictMode } from 'react';
+import { lazy, StrictMode, Suspense } from 'react';
 import { createRoot } from 'react-dom/client';
-import { BrowserRouter } from 'react-router';
-import { AppRoutes } from './app/App.js';
 import { cssVariablesResolver, theme } from './theme.js';
+
+// Two roots, one build: a visitor of `/abc+` loads the statistics chunk, not the admin screens.
+const AdminRoot = lazy(() => import('./app/AdminRoot.js'));
+const PublicStatsRoot = lazy(() => import('./stats/PublicStatsRoot.js'));
+const underAdmin = location.pathname === '/admin' || location.pathname.startsWith('/admin/');
 
 const queryClient = new QueryClient({
   defaultOptions: { queries: { retry: false } },
@@ -24,9 +27,7 @@ createRoot(container).render(
     >
       <Notifications position="top-right" />
       <QueryClientProvider client={queryClient}>
-        <BrowserRouter basename="/admin">
-          <AppRoutes />
-        </BrowserRouter>
+        <Suspense fallback={null}>{underAdmin ? <AdminRoot /> : <PublicStatsRoot />}</Suspense>
       </QueryClientProvider>
     </MantineProvider>
   </StrictMode>,

@@ -6,6 +6,8 @@ const policy = [
   "base-uri 'none'",
   "form-action 'self'",
   "object-src 'none'",
+  // No page of the application is meant to be framed, the public statistics page included.
+  "frame-ancestors 'none'",
 ].join('; ');
 
 /** The path of the request without its query string, percent-decoded; undefined when it cannot be decoded. */
@@ -18,19 +20,10 @@ export function requestPath(url: string): string | undefined {
   }
 }
 
-// A path that cannot be decoded gets the stricter policy too.
-function underAdmin(url: string): boolean {
-  const path = requestPath(url);
-  return path === undefined || path === '/admin' || path.startsWith('/admin/');
-}
-
-/** The headers of every response. `url` is the request's raw URL. */
-export function securityHeaders(
-  config: Pick<Config, 'publicUrl'>,
-  url: string,
-): Record<string, string> {
+/** The headers of every response. */
+export function securityHeaders(config: Pick<Config, 'publicUrl'>): Record<string, string> {
   const headers: Record<string, string> = {
-    'Content-Security-Policy': underAdmin(url) ? `${policy}; frame-ancestors 'none'` : policy,
+    'Content-Security-Policy': policy,
     'X-Content-Type-Options': 'nosniff',
     'Referrer-Policy': 'strict-origin-when-cross-origin',
   };
@@ -47,7 +40,7 @@ export function applyResponseHeaders(
   reply: { header(name: string, value: string): unknown },
 ): void {
   reply.header('X-Request-Id', request.id);
-  for (const [name, value] of Object.entries(securityHeaders(config, request.url))) {
+  for (const [name, value] of Object.entries(securityHeaders(config))) {
     reply.header(name, value);
   }
 }

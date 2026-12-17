@@ -319,19 +319,11 @@ describe('request id and headers', () => {
     expect(first.headers['x-request-id']).not.toBe(second.headers['x-request-id']);
   });
 
-  it('carry frame-ancestors only under /admin', async () => {
+  it('carry frame-ancestors on every response', async () => {
     const { app } = await build();
-    for (const [url, expected] of [
-      ['/admin', true],
-      ['/admin/color-scheme.js', true],
-      ['/admin/nope.png', true],
-      ['/nope', false],
-      ['/healthz', false],
-    ] as const) {
+    for (const url of ['/admin', '/admin/color-scheme.js', '/nope', '/healthz', '/%zz']) {
       const response = await app.inject({ method: 'GET', url });
-      expect(response.headers['content-security-policy']?.includes("frame-ancestors 'none'")).toBe(
-        expected,
-      );
+      expect(response.headers['content-security-policy'], url).toContain("frame-ancestors 'none'");
     }
   });
 
