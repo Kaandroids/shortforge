@@ -392,8 +392,8 @@ describe('a 401', () => {
     await act(async () => {
       await queryClient.invalidateQueries({ queryKey: ['me'] });
     });
-    const notice = await screen.findByRole('status');
-    expect(notice.textContent).toBe('Your session has ended. Sign in again.');
+    const notice = await screen.findByText('Your session has ended. Sign in again.');
+    expect(notice.closest('[role="status"]')).not.toBeNull();
     expect(location().path).toBe('/login?next=%2Ftools');
     expect(queryClient.getQueryData(['me'])).toBeUndefined();
   });
@@ -407,8 +407,9 @@ describe('sign out', () => {
     await user.click(await screen.findByRole('button', { name: 'alice' }));
     await user.click(await screen.findByRole('menuitem', { name: 'Sign out' }));
 
-    const notice = await screen.findByRole('status');
-    expect(notice.textContent).toBe('Logged out successfully');
+    // Wait for the notice itself: another status region may render first, still empty.
+    const notice = await screen.findByText('Logged out successfully');
+    expect(notice.closest('[role="status"]')).not.toBeNull();
     expect(location().path).toBe('/login');
     expect(count(calls, 'DELETE', '/session')).toBe(1);
     // Signing out must not look like a lost session: no second /me call and no next parameter.
@@ -424,7 +425,8 @@ describe('sign out', () => {
     renderWithProviders(<AppRoutes />);
     await user.click(await screen.findByRole('button', { name: 'alice' }));
     await user.click(await screen.findByRole('menuitem', { name: 'Sign out' }));
-    expect((await screen.findByRole('status')).textContent).toBe('Logged out successfully');
+    const notice = await screen.findByText('Logged out successfully');
+    expect(notice.closest('[role="status"]')).not.toBeNull();
     expect(location().path).toBe('/login');
     expect(count(calls, 'GET', '/me')).toBe(1);
   });
