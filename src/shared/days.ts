@@ -78,3 +78,36 @@ export function nextDayStart(date: string, timeZone: string): Date {
   if (match === null) throw new RangeError('a date is written YYYY-MM-DD');
   return dayStartOf(Number(match[1]), Number(match[2]), Number(match[3]) + 1, timeZone);
 }
+
+const pad = (value: number, width: number) => String(value).padStart(width, '0');
+
+/** The calendar day of `instant` in `timeZone`, written `YYYY-MM-DD`. */
+export function dayOf(instant: Date, timeZone: string): string {
+  const wall = new Date(wallClock(instant.getTime(), timeZone));
+  return `${pad(wall.getUTCFullYear(), 4)}-${pad(wall.getUTCMonth() + 1, 2)}-${pad(wall.getUTCDate(), 2)}`;
+}
+
+/** `date` (`YYYY-MM-DD`) moved by `n` days, which may be negative; a calendar step, free of zones. */
+export function addDays(date: string, n: number): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
+  if (match === null) throw new RangeError('a date is written YYYY-MM-DD');
+  const moved = new Date(0);
+  moved.setUTCFullYear(Number(match[1]), Number(match[2]) - 1, Number(match[3]) + n);
+  return `${pad(moved.getUTCFullYear(), 4)}-${pad(moved.getUTCMonth() + 1, 2)}-${pad(moved.getUTCDate(), 2)}`;
+}
+
+const HOUR_MS = 3_600_000;
+
+/**
+ * The start of the hour of `instant` on the wall clock of `timeZone`: the instant minus the
+ * minutes, seconds and milliseconds that the zone shows at it. Right for zones whose offset
+ * is not a whole hour.
+ */
+export function hourStart(instant: Date, timeZone: string): Date {
+  const ms = instant.getTime();
+  const millis = ((ms % 1000) + 1000) % 1000;
+  // The wall clock is read to the second, so the milliseconds are added back.
+  const wall = wallClock(ms, timeZone);
+  const sinceHour = ((wall % HOUR_MS) + HOUR_MS) % HOUR_MS;
+  return new Date(ms - sinceHour - millis);
+}
