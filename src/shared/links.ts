@@ -1,5 +1,6 @@
 import { z } from 'zod';
-import type { StringKey } from './strings.js';
+import { pagedQuerySchema, pagedResponseSchema } from './pagination.js';
+import { t, type StringKey } from './strings.js';
 
 // The link rules, used by createLink, by the routes and by the admin forms. Every check refuses;
 // nothing is rewritten, cut or cleaned except the title and the outer whitespace of the URL.
@@ -209,3 +210,63 @@ export const linkSchema = z
   .meta({ id: 'Link' });
 
 export type LinkBody = z.infer<typeof linkSchema>;
+
+export const LIST_FIELDS = ['all', 'keyword', 'url', 'title'] as const;
+export const LIST_SORTS = ['createdAt', 'keyword', 'url', 'title', 'clicks'] as const;
+export const LIST_ORDERS = ['asc', 'desc'] as const;
+export const CLICK_OPS = ['gt', 'lt'] as const;
+export const DATE_OPS = ['before', 'after', 'between'] as const;
+export const MAX_SEARCH_LENGTH = 200;
+export const MAX_WILDCARDS = 10;
+
+// The values are text because an empty value means "not given"; `parseListQuery` checks them and
+// names the field of each refusal. The metadata documents the allowed values.
+const optionalText = (description: string, values?: readonly string[]) =>
+  z
+    .string()
+    .max(MAX_SEARCH_LENGTH, { error: t('links.list.searchLength') })
+    .optional()
+    .describe(description)
+    .meta(values === undefined ? {} : { enum: [...values] });
+
+/** The query of `GET /links`, before `parseListQuery` has checked the combinations. */
+export const listQuerySchema = pagedQuerySchema.extend({
+  // Lengths count UTF-16 code units (the JSON Schema `maxLength` of the document says characters).
+  q: z
+    .string()
+    .max(MAX_SEARCH_LENGTH, { error: t('links.list.searchLength') })
+    .optional()
+    .describe(
+      'Search text, matched anywhere and without regard to case. `*` is a wildcard (at most 10); every other character is literal.',
+    ),
+  field: optionalText('Where to search. Default all.', LIST_FIELDS),
+  clicksOp: optionalText('Click filter: more than (gt) or fewer than (lt) `clicks`.', CLICK_OPS),
+  clicks: optionalText('A whole number of 0 or more, with `clicksOp`.'),
+  dateOp: optionalText(
+    'Date filter on the creation day, in the site time zone, with `dateFrom` and for between `dateTo`.',
+    DATE_OPS,
+  ),
+  dateFrom: optionalText('A day as YYYY-MM-DD.'),
+  dateTo: optionalText('The last day as YYYY-MM-DD, for between.'),
+  sort: optionalText('Sort column. Default createdAt.', LIST_SORTS),
+  order: optionalText(
+    'Sort order. Default desc for createdAt and clicks, asc for the others.',
+    LIST_ORDERS,
+  ),
+});
+
+export type ListQueryInput = z.infer<typeof listQuerySchema>;
+
+/** One page of links with the counters of the list header. */
+export const linkPageSchema = pagedResponseSchema(linkSchema, {
+  summary: z.object({
+    /** The number of links, ignoring the filters. */
+    allLinks: z.number().int(),
+    /** The sum of the click counts of all links, ignoring the filters. */
+    allClicks: z.number().int(),
+    /** The sum of the click counts of the matching links. */
+    matchedClicks: z.number().int(),
+  }),
+}).meta({ id: 'LinkPage' });
+
+export type LinkPageBody = z.infer<typeof linkPageSchema>;

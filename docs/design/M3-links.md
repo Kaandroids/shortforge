@@ -138,7 +138,7 @@ eslint.config.js                    issue 1: linksModule pattern and the schema 
 
 | Module | `index.ts` adds |
 |---|---|
-| `links` (new) | `createLinks`, `Links`, `LinksDeps`, `LinkRecord`, `LinkRefusal`, `RefusalCode`, `CreateLinkInput`, `CreateLinkContext`, `CreateLinkResult`, `findByKeyword`, `findByUrl`, `getLinkById`, `incrementClickCount`, `isKeywordAvailable`, `getLinkTotals`, `getLinksWithSameUrl`, `resolvePrefixShorten`, `shortUrlFor`, `fetchTitle`, `TitleFetcher`; and, moved, `registerAdminStatic`, `registerRootRedirect`, `shellFallback`, `isShellPath` |
+| `links` (new) | `createLinks`, `Links`, `LinksDeps`, `LinkRecord`, `LinkRefusal`, `RefusalCode`, `CreateLinkInput`, `CreateLinkContext`, `CreateLinkResult`, `findByKeyword`, `findByUrl`, `getLinkById`, `incrementClickCount`, `isKeywordAvailable`, `getLinkTotals`, `getLinksWithSameUrl`, `resolvePrefixShorten`, `shortUrlFor`, `TitleFetcher`; and, moved, `registerAdminStatic`, `registerRootRedirect`, `shellFallback`, `isShellPath` |
 | `accounts` | `usernamesById` |
 | `operations` | `DbTransaction`, `isUniqueViolation`; `AUDIT_FIELDS` gains two names |
 | `api` | `RouteLimit.bucket` (a field of an exported type) |
@@ -241,6 +241,8 @@ export interface Links {
   updateLink(id: number, patch: LinkPatch, context: AuditContext): Promise<LinkRecord>;
   deleteLink(id: number, context: AuditContext): Promise<void>;
   listLinks(query: ListQuery): Promise<LinkList>;
+  /** The guarded fetcher built once in createLinks (or the injected one); the title preview of M6 uses it. */
+  fetchTitle: TitleFetcher;
 }
 export function createLinks(deps: LinksDeps): Links;
 ```
@@ -286,7 +288,7 @@ export function normalizeUrl(trimmedValidUrl: string): string;
 
 The admin forms call `checkUrl` (with `publicUrl` from `GET /site`) and `checkKeyword` before sending, so the inline error and the server's error are the same text.
 
-**Own addresses** (`own-host.ts`, server only). `ownAddresses()` resolves the host of `PUBLIC_URL` with `dns.promises.Resolver` (A and AAAA; the title fetch of issue 2 reuses it) and keeps the answer for 5 minutes; a failed resolution gives `[]` and is retried at the next call. `createLink` and `updateLink` refuse an IP-literal URL host found in it as `short_url_loop`, an IPv4-mapped IPv6 literal being compared as the IPv4 address it carries, and the title fetch refuses such addresses (see below). An IP literal of `PUBLIC_URL` itself is in the list without resolution.
+**Own addresses** (`own-host.ts`, server only). `ownAddresses()` resolves the host of `PUBLIC_URL` with `dns.promises.Resolver` (A and AAAA; the title fetch of issue 2 reuses it) and keeps the answer for 5 minutes; a failed resolution gives `[]` and is retried at the next call: the own-address checks then fail open, which is accepted (an installation whose own host name does not resolve cannot be reached through it either). `createLink` and `updateLink` refuse an IP-literal URL host found in it as `short_url_loop`, an IPv4-mapped IPv6 literal being compared as the IPv4 address it carries, and the title fetch refuses such addresses (see below). An IP literal of `PUBLIC_URL` itself is in the list without resolution.
 
 **The refusal error.** `LinkRefusal extends ProblemError` (M2 decision 10: domain errors are `ProblemError`s with bare field names). It adds `readonly code: RefusalCode` and has slug `validation` (400), or `conflict` (409) for `keyword_taken` and `url_taken`, with `errors: [{ field, message }]`. Routes pass it through `prefixFields(error, 'body')`; the importer reads `code`. The 503 when no random keyword is found is a plain `problem.unavailable(t('links.noFreeKeyword'))`.
 
@@ -364,7 +366,6 @@ export function getLinkTotals(db: Db | DbTransaction): Promise<{ links: number; 
 export function getLinksWithSameUrl(db: Db, linkId: number): Promise<{ id: number; keyword: string }[]>; // issue 4
 export function resolvePrefixShorten(rawUrl: string): string | undefined;                              // issue 8
 export function shortUrlFor(publicUrl: string, keyword: string): string;                               // `${publicUrl}/${keyword}`
-export const fetchTitle: TitleFetcher;                                                                 // issue 2
 ```
 
 | Function | Behaviour |
@@ -388,14 +389,15 @@ export const fetchTitle: TitleFetcher;                                          
 export interface TitleFetcherOptions {           // fetch.ts; not exported from index.ts
   resolve?: (host: string, signal: AbortSignal) => Promise<string[]>;   // default resolveHost (resolve.ts)
   isPublicAddress?: (address: string) => boolean;                       // default the policy of addresses.ts
-  ownAddresses?: () => Promise<readonly string[]>;                      // default own-host.ts
+  ownAddresses: () => Promise<readonly string[]>;                       // required: the site's addresses (own-host.ts)
+  ports?: readonly number[];                     // test seam, default [80, 443]; lets a local server play a site
   timeoutMs?: number;                            // default 3000
   maxBytes?: number;                             // default 262144
   maxRedirects?: number;                         // default 3
   maxInFlight?: number;                          // default 8
 }
 export function createTitleFetcher(options?: TitleFetcherOptions): TitleFetcher;
-export const fetchTitle = createTitleFetcher();  // the only instance the application uses
+// No exported instance: it needs PUBLIC_URL's addresses. createLinks builds one and exposes it as Links.fetchTitle.
 ```
 
 The options are a test seam for unit and integration tests. No configuration reaches them: there is no environment variable, setting or proxy option for the fetch, and the config schema's key set is still the eleven names of M1.
@@ -410,11 +412,11 @@ The options are a test seam for unit and integration tests. No configuration rea
 3. **Pinned connection.** `http.request` or `https.request` built from the parsed parts (`protocol`, `hostname`, `port`, `path` = pathname and search, never the raw string), with `servername` the host name for TLS (so the certificate is checked and SNI sent for that name; omitted for an IP literal), `agent: false` (no pooled connection to another address), and a `lookup` function that answers the first checked address without asking DNS again. Node calls `lookup` with `{ all: true }` when it tries both families; the function answers that form too, with the checked address only. Headers: `User-Agent: Mozilla/5.0 (compatible; Shortforge)`, `Accept: text/html`, `Accept-Encoding: identity`; no cookie, no referrer, no credentials. Certificates are verified (the default). `maxHeaderSize` is 16 KB.
 4. **Redirects.** A 301, 302, 303, 307 or 308 with a `Location` is resolved against the current URL, and the response is destroyed. The target goes through steps 1 to 3 again before any request is made to it. The fourth redirect aborts the fetch.
 5. **Answer.** Only status 200 with the media type `text/html` (any case, parameters allowed) and no `Content-Encoding` other than `identity` is read; anything else answers `null`. Nothing is decompressed.
-6. **Body.** Reading stops at 262,144 raw bytes (also when the server sends more than its `Content-Length`); the socket is then destroyed and the bytes read so far are parsed.
+6. **Body.** Reading stops at 262,144 raw bytes (Node's parser stops at a declared `Content-Length`; the cap matters for close-delimited bodies, which have none); the socket is then destroyed and the bytes read so far are parsed.
 7. **Charset.** The `charset` of `Content-Type`, else a byte-order mark, else `<meta charset>` or `<meta http-equiv="content-type" content="…charset=…">` within the first 1,024 bytes (scanned as Latin-1), else UTF-8. A `utf-16` label found in a `meta` element counts as UTF-8, as the HTML standard says. Decoded with `new TextDecoder(label)`; an unknown label falls back to UTF-8.
-8. **Title, in linear time.** In the decoded text (lower-cased once for searching): `indexOf('<title')`, then the next `>`, then `indexOf('</title', after)`; without a closing tag there is no title. The text between is cut to 4,096 code units, then its character references are decoded with `entities`' `decodeHTML`, then `cleanTitle`, then cut to 1,000 code points; empty answers `null`. No regular expression runs over the page.
+8. **Title, in linear time.** In the decoded text (tags compared case-insensitively, one `<` at a time): `indexOf('<title')`, then the next `>`, then `indexOf('</title', after)`; without a closing tag there is no title. The text between is cut to 4,096 code units, then its character references are decoded with `entities`' `decodeHTML`, then `cleanTitle`, then cut to 1,000 code points; empty answers `null`. No regular expression runs over the page.
 
-Any error, timeout or refusal answers `null` and is logged at `debug` with only the reason (`refused-address`, `refused-port`, `busy`, `timeout`, `too-many-redirects`, `not-html`, `encoded`, `status`, `error`) and, for an error, its `code`; never the URL, the host, an address or a message. A failed fetch never fails the link.
+Any error, timeout or refusal answers `null` and is logged at `debug` with only the reason (`refused-address`, `refused-port`, `busy`, `timeout`, `too-many-redirects`, `not-html`, `encoded`, `status`, `refused-url` for credentials or a scheme other than http and https, `error`) and, for an error, its `code`; never the URL, the host, an address or a message. A failed fetch never fails the link.
 
 **Address policy** (`isPublicAddress`, `net.BlockList`). Default deny:
 - **IPv4** is public unless it lies in `0.0.0.0/8`, `10.0.0.0/8`, `100.64.0.0/10`, `127.0.0.0/8`, `169.254.0.0/16`, `172.16.0.0/12`, `192.0.0.0/24`, `192.0.2.0/24`, `192.31.196.0/24`, `192.52.193.0/24`, `192.88.99.0/24`, `192.168.0.0/16`, `192.175.48.0/24`, `198.18.0.0/15`, `198.51.100.0/24`, `203.0.113.0/24`, `224.0.0.0/4` or `240.0.0.0/4` (which holds `255.255.255.255`).
@@ -747,7 +749,7 @@ The levels are those of M1 and M2: unit (Vitest, no database), integration (Vite
 
 **Test seams.** Dependencies are injected; tests do not use `vi.spyOn` on named ES-module exports, which ES modules do not allow. Where a module function must be replaced, the test injects it or uses `vi.mock` of the module.
 - `createLinks({ db, config, fetchTitle, randomKeyword, ownAddresses })`. In tests `fetchTitle` defaults to `async () => null` (`linksApp` sets it); a test that needs it passes a recording fake that counts calls and answers a fixed title. A keyword generator that answers a fixed list forces collisions and the 503.
-- `createTitleFetcher({ resolve, isPublicAddress, ownAddresses, timeoutMs, maxBytes, maxInFlight })`: a stub resolver that answers fixed records and counts its calls; a classifier that also accepts `127.0.0.1`, so a local test server can play a public site. The production `fetchTitle` takes no options. `randomKeyword`'s use of `crypto.randomInt` is checked with `vi.mock('node:crypto')`.
+- `createTitleFetcher({ resolve, isPublicAddress, ownAddresses, ports, timeoutMs, maxBytes, maxInFlight })`: a stub resolver that answers fixed records and counts its calls; a classifier that also accepts `127.0.0.1`, so a local test server can play a public site. The production `fetchTitle` takes no options. `randomKeyword`'s use of `crypto.randomInt` is checked with `vi.mock('node:crypto')`.
 - `testConfig({ ALLOW_DUPLICATE_URLS: 'true', SITE_TIMEZONE: 'Europe/Berlin', KEYWORD_LENGTH: '1' })` for the setting-dependent cases.
 - **Locale.** Sort tests use ASCII data of one case (`alpha-1`, `beta-2`), so the result is the same in the `C` collation and in the `en_US.utf8` collation of the Compose PostgreSQL image; only the case-insensitive search tests use non-ASCII letters, and they assume a UTF-8 database, which the image creates.
 
