@@ -172,11 +172,11 @@ export const envSchema = z.object({
 
 type VariableName = keyof typeof envSchema.shape;
 
-/** The names of the eleven variables, for the check of the Compose file. */
-export const variableNames = Object.keys(envSchema.shape) as VariableName[];
+/** The names of the eleven variables, for the checks of the Compose file and the README. */
+export const VARIABLE_NAMES = Object.keys(envSchema.shape) as VariableName[];
 
 function isVariableName(name: unknown): name is VariableName {
-  return typeof name === 'string' && variableNames.some((known) => known === name);
+  return typeof name === 'string' && VARIABLE_NAMES.some((known) => known === name);
 }
 
 function deepFreeze<T extends object>(value: T): T {
@@ -189,7 +189,7 @@ function deepFreeze<T extends object>(value: T): T {
 /** Reads the eleven variables from `env`. The message never contains a value. */
 export function parseConfig(env: Record<string, string | undefined>): ConfigResult {
   const input: Record<string, string | undefined> = {};
-  for (const name of variableNames) input[name] = env[name];
+  for (const name of VARIABLE_NAMES) input[name] = env[name];
   const result = envSchema.safeParse(input);
 
   if (!result.success) {
@@ -198,13 +198,11 @@ export function parseConfig(env: Record<string, string | undefined>): ConfigResu
       const name = issue.path[0];
       if (isVariableName(name)) faulty.add(name);
     }
-    const issues = variableNames
-      .filter((name) => faulty.has(name))
-      .map((name) =>
-        (env[name] ?? '').trim() === ''
-          ? t('config.error.required', { name })
-          : t(`config.error.${name}` satisfies StringKey),
-      );
+    const issues = VARIABLE_NAMES.filter((name) => faulty.has(name)).map((name) =>
+      (env[name] ?? '').trim() === ''
+        ? t('config.error.required', { name })
+        : t(`config.error.${name}` satisfies StringKey),
+    );
     if (issues.length === 0) return { ok: false, message: t('config.error.unknown') };
     return { ok: false, message: t('config.error.summary', { issues: issues.join('; ') }) };
   }
