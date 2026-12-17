@@ -68,6 +68,8 @@ export interface SourceOptions {
 
 export const CLICK_PAGE_SIZE = 1000;
 const CONNECT_TIMEOUT_MS = 10_000;
+/** A statement that has sent nothing for this long ends the run (`PROTOCOL_SEQUENCE_TIMEOUT`). */
+export const QUERY_TIMEOUT_MS = 60_000;
 const prefixPattern = /^[A-Za-z0-9_]{0,64}$/;
 const charsetPattern = /^[a-z0-9]{1,32}$/;
 
@@ -135,12 +137,14 @@ export async function openYourlsSource(options: SourceOptions): Promise<YourlsSo
  */
 export async function openYourlsSourceForTest(
   options: SourceOptions,
+  queryTimeoutMs = QUERY_TIMEOUT_MS,
 ): Promise<{ source: YourlsSource; raw: (sql: string) => Promise<void> }> {
-  return openWithRaw(options);
+  return openWithRaw(options, queryTimeoutMs);
 }
 
 async function openWithRaw(
   options: SourceOptions,
+  queryTimeoutMs = QUERY_TIMEOUT_MS,
 ): Promise<{ source: YourlsSource; raw: (sql: string) => Promise<void> }> {
   const { target, prefix } = options;
   if (!prefixPattern.test(prefix)) throw new SourceError('INVALID_PREFIX');
@@ -197,13 +201,29 @@ async function openWithRaw(
     broken = wrap(error);
   });
 
+  // Statements still waiting for an answer: close() does not wait for them.
+  let pending = 0;
   const query = async (sql: string, values: unknown[] = []): Promise<Row[]> => {
     if (broken !== undefined) throw broken;
+    pending += 1;
     try {
-      const [rows] = await connection.query({ sql, values, rowsAsArray: true });
+      const [rows] = await connection.query({
+        sql,
+        values,
+        rowsAsArray: true,
+        timeout: queryTimeoutMs,
+      });
       return Array.isArray(rows) ? (rows as Row[]) : [];
     } catch (error) {
-      throw wrap(error);
+      const wrapped = wrap(error);
+      // After a timeout the server may still answer the statement: the connection is unusable.
+      if (wrapped.code === 'PROTOCOL_SEQUENCE_TIMEOUT') {
+        broken = wrapped;
+        connection.destroy();
+      }
+      throw wrapped;
+    } finally {
+      pending -= 1;
     }
   };
 
@@ -351,6 +371,12 @@ async function openWithRaw(
     },
 
     async close() {
+      // A statement still running (the run was interrupted while it waited) or a broken
+      // connection: end() would wait for it, so the connection is dropped at once.
+      if (pending > 0 || broken !== undefined) {
+        connection.destroy();
+        return;
+      }
       try {
         await connection.end();
       } catch {

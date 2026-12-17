@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { printable, safeCode } from './mapping.js';
+import {
+  baseClicks,
+  cutTitle,
+  parseYourlsTime,
+  printable,
+  safeCode,
+  SKIP_REASONS,
+  skipReasonOf,
+} from './mapping.js';
 
 describe('printable', () => {
   it('keeps letters, digits, underscore, hyphen and dot', () => {
@@ -33,4 +41,84 @@ describe('safeCode', () => {
       expect(safeCode(value)).toBe('unknown');
     },
   );
+});
+
+describe('baseClicks', () => {
+  it('is the counter minus the log rows, never below 0', () => {
+    expect(baseClicks(10, 7)).toBe(3);
+    expect(baseClicks(7, 7)).toBe(0);
+    expect(baseClicks(3, 5)).toBe(0);
+    expect(baseClicks(0, 0)).toBe(0);
+  });
+});
+
+describe('cutTitle', () => {
+  it('answers null for none and for an empty title', () => {
+    expect(cutTitle(null)).toBeNull();
+    expect(cutTitle('')).toBeNull();
+  });
+
+  it('keeps 999 and 1,000 code points and cuts 1,001 to 1,000', () => {
+    expect(cutTitle('a'.repeat(999))).toBe('a'.repeat(999));
+    expect(cutTitle('a'.repeat(1000))).toBe('a'.repeat(1000));
+    expect(cutTitle('a'.repeat(1001))).toBe('a'.repeat(1000));
+  });
+
+  it('counts code points and never cuts a surrogate pair in half', () => {
+    const pairs = '\u{1f600}'.repeat(1000);
+    expect(cutTitle(pairs)).toBe(pairs);
+    expect(cutTitle(`${pairs}\u{1f600}`)).toBe(pairs);
+    expect(cutTitle(`${'a'.repeat(999)}\u{1f600}\u{1f600}`)).toBe(`${'a'.repeat(999)}\u{1f600}`);
+  });
+});
+
+describe('parseYourlsTime', () => {
+  it('reads the text as UTC', () => {
+    expect(parseYourlsTime('2026-01-01 12:30:45').toISOString()).toBe('2026-01-01T12:30:45.000Z');
+    expect(parseYourlsTime('1969-12-31 23:59:59').toISOString()).toBe('1969-12-31T23:59:59.000Z');
+    expect(parseYourlsTime('2020-02-29 00:00:00').toISOString()).toBe('2020-02-29T00:00:00.000Z');
+  });
+
+  it.each(['0000-00-00 00:00:00', '', 'garbage', '2026-02-30 10:00:00', '2026-13-01 00:00:00'])(
+    'gives 1970-01-01T00:00:00Z for %j, every time',
+    (text) => {
+      expect(parseYourlsTime(text).toISOString()).toBe('1970-01-01T00:00:00.000Z');
+    },
+  );
+});
+
+describe('skipReasonOf', () => {
+  it.each([
+    ['existing', 'url_duplicate'],
+    ['url_scheme', 'url_scheme'],
+    ['url_invalid', 'url_invalid'],
+    ['url_too_long', 'url_too_long'],
+    ['short_url_loop', 'short_url_loop'],
+    ['keyword_invalid', 'keyword_invalid'],
+    ['keyword_reserved', 'keyword_reserved'],
+    ['keyword_taken', 'keyword_taken'],
+  ])('maps %s to %s', (answer, reason) => {
+    expect(skipReasonOf(answer)).toBe(reason);
+  });
+
+  it.each(['title_too_long', 'url_taken', 'already_imported', 'created', ''])(
+    'maps %j to nothing: an unexpected error',
+    (answer) => {
+      expect(skipReasonOf(answer)).toBeUndefined();
+    },
+  );
+
+  it('lists every reason of the report in order', () => {
+    expect(SKIP_REASONS).toEqual([
+      'already_imported',
+      'url_scheme',
+      'url_invalid',
+      'url_too_long',
+      'short_url_loop',
+      'keyword_invalid',
+      'keyword_reserved',
+      'keyword_taken',
+      'url_duplicate',
+    ]);
+  });
 });

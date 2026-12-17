@@ -213,6 +213,29 @@ describeEngines('YOURLS reader on $name', (engine) => {
       }
     });
 
+    it('ends a statement that takes longer than the query timeout with a SourceError, and drops the connection', async () => {
+      const reader = await openYourlsSourceForTest(optionsFor(fixture), 300);
+      const started = Date.now();
+      const error = await failure(reader.raw('SELECT SLEEP(5)'));
+      expect(Date.now() - started).toBeLessThan(3_000);
+      expect(error).toBeInstanceOf(SourceError);
+      expect((error as SourceError).code).toBe('PROTOCOL_SEQUENCE_TIMEOUT');
+      // The connection is not used again: the next call fails the same way, and close() is prompt.
+      const next = await failure(reader.source.countLinks());
+      expect((next as SourceError).code).toBe('PROTOCOL_SEQUENCE_TIMEOUT');
+      await reader.source.close();
+      expect(Date.now() - started).toBeLessThan(3_000);
+    });
+
+    it('closes at once while a statement is still running', async () => {
+      const reader = await openYourlsSourceForTest(optionsFor(fixture));
+      // The driver may never settle a statement of a dropped connection; nothing waits for it.
+      void failure(reader.raw('SELECT SLEEP(5)'));
+      const started = Date.now();
+      await reader.source.close();
+      expect(Date.now() - started).toBeLessThan(1_000);
+    });
+
     it('reads one consistent snapshot: rows added after the connection are not seen', async () => {
       const early = await openYourlsSource(optionsFor(fixture));
       await early.countLinks();

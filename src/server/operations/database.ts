@@ -174,6 +174,24 @@ export function getDb(): Db {
 }
 
 /**
+ * The SQLSTATE of the first PostgreSQL error (pg's `DatabaseError`) in the error or its causes, or
+ * undefined. Only a server error counts: a Node code such as `EPIPE` on another error is no SQLSTATE.
+ */
+export function sqlStateOf(err: unknown): string | undefined {
+  const seen = new Set<unknown>();
+  let current: unknown = err;
+  for (let depth = 0; depth < maxCauseDepth; depth++) {
+    if (typeof current !== 'object' || current === null || seen.has(current)) return undefined;
+    seen.add(current);
+    if (current instanceof pg.DatabaseError && typeof current.code === 'string') {
+      return current.code;
+    }
+    current = current instanceof Error ? current.cause : undefined;
+  }
+  return undefined;
+}
+
+/**
  * True when the error, or one of its causes, is a PostgreSQL query that ran over its time (the
  * statement timeout, 57014). Drizzle wraps the driver error,
  * so the cause chain is walked.
