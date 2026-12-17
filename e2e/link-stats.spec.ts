@@ -307,6 +307,9 @@ test('a link deleted while its statistics are open reads "This link does not exi
     { keyword: `${id}-gone`, url: `https://link-stats-${id}.example.test/gone` },
   ]);
   if (gone === undefined) throw new Error('not seeded');
+  // One click, so that the panel offers the range controls.
+  await click(playwright, gone.keyword);
+  await expectClickCount(playwright, SPEC, address, gone.id, 1);
   await openLink(page, gone);
   const api = await keyContext(playwright, SPEC, address);
   expect((await api.delete(`/api/v1/links/${gone.id}`)).status()).toBe(204);
