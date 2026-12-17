@@ -77,7 +77,7 @@ describe.skipIf(skipWithoutDatabase)('shortforge serve, started and stopped', ()
     const child = start(baseEnv);
     const port = await listening(child);
     const base = `http://127.0.0.1:${port}`;
-    expect((await fetch(`${base}/`, { redirect: 'manual' })).status).toBe(302);
+    expect((await fetch(`${base}/healthz`)).status).toBe(200);
 
     const slow = fetch(`${base}/slow`, { headers: { connection: 'close' } });
     await new Promise((resolve) => setTimeout(resolve, 300));

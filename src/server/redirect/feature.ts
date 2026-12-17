@@ -1,9 +1,10 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { createAttemptLimit } from '../api/index.js';
-import { findByKeyword } from '../links/index.js';
+import { findByKeyword, type AppFiles } from '../links/index.js';
 import { addressKey, type Config, type Db, type Logger } from '../operations/index.js';
 import type { Stats } from '../stats/index.js';
 import { createClickWriter, type ClickJob } from './click-writer.js';
+import { registerFixedRoutes } from './fixed.js';
 import { createPublicHandler, type FindByKeyword } from './handler.js';
 
 export interface RedirectDeps {
@@ -24,8 +25,8 @@ export interface RedirectDeps {
 export interface Redirect {
   /** For operations' not-found handler: every `GET` and `HEAD` outside `/admin` and `/api/`. */
   handlePublicPath: (request: FastifyRequest, reply: FastifyReply) => Promise<FastifyReply>;
-  /** The root `onResponse` hook that queues clicks, and the `onClose` drain. */
-  registerRoutes(app: FastifyInstance): void;
+  /** `/`, `/robots.txt`, `/favicon.ico`, the root `onResponse` hook that queues clicks, and the `onClose` drain. */
+  registerRoutes(app: FastifyInstance, options?: { appFiles?: AppFiles }): void;
   /** Test seam: resolves when no click is waiting or being written. */
   clicksIdle(): Promise<void>;
 }
@@ -84,7 +85,8 @@ export function createRedirect(deps: RedirectDeps): Redirect {
 
   return {
     handlePublicPath: handler.handle,
-    registerRoutes(app) {
+    registerRoutes(app, options = {}) {
+      registerFixedRoutes(app, { config: deps.config, appFiles: options.appFiles });
       app.addHook('onResponse', (request, reply, done) => {
         if (reply.statusCode === 302) queueClick(request);
         done();

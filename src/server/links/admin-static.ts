@@ -11,10 +11,21 @@ export function isShellPath(path: string): boolean {
   return !(path.startsWith('/admin/assets/') || staticFile.test(lastSegment));
 }
 
-/** `GET /` goes to the admin app until links takes over the admin shell. */
-export function registerRootRedirect(app: FastifyInstance): void {
-  app.get('/', async (_request, reply) => reply.redirect('/admin'));
+/** Sends a file of the built admin app, for the fixed answers of the redirect module. */
+export interface AppFiles {
+  /** Sends `file` with the given `Cache-Control`; fastify-static's own header is off. */
+  send(
+    reply: FastifyReply,
+    file: 'index.html' | 'favicon.ico',
+    cacheControl: string,
+  ): Promise<void>;
 }
+
+export const appFiles: AppFiles = {
+  async send(reply, file, cacheControl) {
+    await reply.header('Cache-Control', cacheControl).sendFile(file, { cacheControl: false });
+  },
+};
 
 /** Serves the built admin app under `/admin`. The files come from `webRoot`. */
 export async function registerAdminStatic(app: FastifyInstance, webRoot: string): Promise<void> {

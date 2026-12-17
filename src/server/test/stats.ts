@@ -68,6 +68,8 @@ export interface StatsAppDeps {
   /** Replaces the statistics bound by `createStats`, for a failing `recordClick`. */
   clicks?: Pick<Stats, 'deriveClickFields' | 'recordClick'>;
   countries?: CountryLookup;
+  /** The directory of the built admin app, as `AppOptions.webRoot`. */
+  webRoot?: string;
 }
 
 /**
@@ -103,6 +105,7 @@ export async function statsApp(
     authenticate: accounts.authenticate,
     features: [accounts.feature, links.feature, stats.feature],
     redirect,
+    webRoot: deps.webRoot,
   });
   await app.ready();
   return { app, lines, links, config, stats, redirect };
