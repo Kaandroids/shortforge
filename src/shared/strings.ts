@@ -131,6 +131,9 @@ export const catalogue = {
   'stats.countryDbMissing': 'country database not found: clicks are recorded without a country',
   'stats.countryDbInvalid':
     'country database could not be read: clicks are recorded without a country',
+  'stats.historicalDaysInvalid': 'historical days invalid: {reason}',
+  'stats.retentionDone': 'retention.done',
+  'stats.retentionOff': 'retention.off',
   'redirect.clickFailed': 'click.failed',
   'redirect.clickDropped': 'click.dropped',
   'redirect.lookupSlow': 'redirect.lookupSlow',
