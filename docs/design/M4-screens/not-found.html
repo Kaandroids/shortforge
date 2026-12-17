@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mockup: 404 and 503 pages (M4)</title>
+<style>
+/* The mockup frame only. Each frame below shows the page exactly as the server sends it:
+   one self-contained document, an inline style, no script, no image. */
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;background:#fff}
+.mock-caption{background:#212529;color:#fff;font-size:13px;padding:8px 16px}.mock-caption code{background:#343a40;color:#fff;font-size:12px;padding:1px 5px;border-radius:3px}
+.frame{border:1px solid #dee2e6;border-radius:8px;overflow:hidden;margin:16px}
+.frame>.label{font-size:12px;font-weight:600;color:#495057;background:#f1f3f5;padding:6px 12px;border-bottom:1px solid #dee2e6;text-transform:uppercase;letter-spacing:.03em}
+.states{display:grid;grid-template-columns:repeat(auto-fill,minmax(460px,1fr))}
+/* The page's own style, as rendered by pages.ts (light; the dark variant follows prefers-color-scheme). */
+.page{font-family:system-ui,sans-serif;min-height:360px;display:grid;place-items:center;background:#f8f9fa;color:#1c1f23}
+.page main{max-width:28rem;padding:2rem;text-align:center}
+.page h1{font-size:1.5rem;margin:0 0 .5rem}
+.page p{color:#495057;line-height:1.5;margin:0 0 1rem}
+.page a{color:#1971c2}
+.page .code{font-size:4rem;font-weight:700;color:#868e96;margin:0;line-height:1.1}
+.page code{background:#e9ecef;padding:.1rem .3rem;border-radius:3px;font-size:.85rem}
+.page.dark{background:#1a1b1e;color:#e9ecef}.page.dark p{color:#c1c2c5}.page.dark a{color:#74c0fc}.page.dark .code{color:#909296}.page.dark code{background:#2c2e33;color:#e9ecef}
+pre{font-size:12px;background:#f8f9fa;margin:0;padding:12px;overflow:auto;border-top:1px solid #dee2e6}
+</style>
+</head>
+<body>
+<div class="mock-caption"><b>Mockup: 404 and 503 pages</b> · server HTML from <code>redirect/pages.ts</code> · issue 7 (#57) · follows the not-found prototype · status 404 or 503, <code>Cache-Control: no-store</code>, the M1 security headers. Not functional.</div>
+
+<div class="frame">
+  <div class="label">404 page · unknown keyword, malformed path, reserved name, /abc+ when hidden or unknown, any other 404 outside /api</div>
+  <div class="page"><main>
+    <p class="code" aria-hidden="true">404</p>
+    <h1>Link not found</h1>
+    <p>This short link does not exist, or it was removed. Check the address and try again.</p>
+    <p><a href="/">Go to the home page</a></p>
+  </main></div>
+  <pre>HTTP/1.1 404 Not Found
+Content-Type: text/html; charset=utf-8
+Cache-Control: no-store
+X-Request-Id: 0f6b2d0e-5c1a-4e0b-9a63-0c7d1b5e2f44   (in the header only: the body is the same bytes for every 404)
+Content-Security-Policy: default-src 'self'; style-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'self'; object-src 'none'; frame-ancestors 'none'</pre>
+</div>
+
+<div class="states">
+  <div class="frame"><div class="label">404 page, dark colour scheme</div>
+    <div class="page dark"><main>
+      <p class="code" aria-hidden="true">404</p>
+      <h1>Link not found</h1>
+      <p>This short link does not exist, or it was removed. Check the address and try again.</p>
+      <p><a href="/">Go to the home page</a></p>
+    </main></div></div>
+
+  <div class="frame"><div class="label">503 page · the database cannot be reached, or the lookup took over 3 seconds</div>
+    <div class="page"><main>
+      <h1>Temporarily unavailable</h1>
+      <p>This page cannot be shown right now. Try again in a few minutes.</p>
+      <p>Request id: <code>3a9e4c71-2b6d-4f08-8e15-d0c2a7b94f63</code></p>
+    </main></div></div>
+</div>
+</body>
+</html>
