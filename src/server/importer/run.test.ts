@@ -1,10 +1,16 @@
-import { describe, expect, it, vi } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { createLogger, setLogger } from '../operations/index.js';
 import { runImportCommand, type ImportDeps, type ImportIo } from './index.js';
 import { SourceError, type SchemaProblem, type YourlsSource } from './source.js';
 
 vi.mock('../accounts/index.js', () => ({
   findUserByUsername: () => Promise.resolve({ id: 'u1', username: 'alice' }),
+  OPERATOR: { id: 'operator', username: 'operator' },
 }));
+
+beforeAll(() => {
+  setLogger(createLogger('error', { write: () => undefined }));
+});
 
 function setup(env: Record<string, string | undefined> = {}) {
   const out: string[] = [];
