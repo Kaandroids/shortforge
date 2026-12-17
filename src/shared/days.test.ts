@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { dayStart, nextDayStart } from './days.js';
+import { addDays, dayOf, dayStart, hourStart, nextDayStart } from './days.js';
 
 const iso = (date: Date) => date.toISOString();
 
@@ -73,5 +73,72 @@ describe('dayStart', () => {
   it('rolls the next day over a month and a year end', () => {
     expect(iso(nextDayStart('2026-12-31', 'UTC'))).toBe('2027-01-01T00:00:00.000Z');
     expect(iso(nextDayStart('2024-02-28', 'UTC'))).toBe('2024-02-29T00:00:00.000Z');
+  });
+});
+
+describe('dayOf', () => {
+  it('reads the day of the instant in the zone', () => {
+    const instant = new Date('2026-01-15T23:30:00Z');
+    expect(dayOf(instant, 'UTC')).toBe('2026-01-15');
+    expect(dayOf(instant, 'Europe/Berlin')).toBe('2026-01-16');
+    expect(dayOf(instant, 'Asia/Kolkata')).toBe('2026-01-16');
+    expect(dayOf(instant, 'America/New_York')).toBe('2026-01-15');
+  });
+
+  it('is right around both daylight-saving changes of Europe/Berlin', () => {
+    expect(dayOf(new Date('2026-03-28T23:30:00Z'), 'Europe/Berlin')).toBe('2026-03-29');
+    expect(dayOf(new Date('2026-03-29T21:59:59Z'), 'Europe/Berlin')).toBe('2026-03-29');
+    expect(dayOf(new Date('2026-03-29T22:00:00Z'), 'Europe/Berlin')).toBe('2026-03-30');
+    expect(dayOf(new Date('2026-10-24T22:00:00Z'), 'Europe/Berlin')).toBe('2026-10-25');
+    expect(dayOf(new Date('2026-10-25T22:59:59Z'), 'Europe/Berlin')).toBe('2026-10-25');
+    expect(dayOf(new Date('2026-10-25T23:00:00Z'), 'Europe/Berlin')).toBe('2026-10-26');
+  });
+
+  it('agrees with dayStart on the first instant of a day', () => {
+    const zone = 'Asia/Kolkata';
+    const start = dayStart('2026-06-01', zone);
+    expect(dayOf(start, zone)).toBe('2026-06-01');
+    expect(dayOf(new Date(start.getTime() - 1), zone)).toBe('2026-05-31');
+  });
+});
+
+describe('addDays', () => {
+  it('steps over month, year and leap-day boundaries in both directions', () => {
+    expect(addDays('2026-01-31', 1)).toBe('2026-02-01');
+    expect(addDays('2026-03-01', -1)).toBe('2026-02-28');
+    expect(addDays('2028-03-01', -1)).toBe('2028-02-29');
+    expect(addDays('2026-12-31', 1)).toBe('2027-01-01');
+    expect(addDays('2026-06-15', 0)).toBe('2026-06-15');
+    expect(addDays('2026-06-15', -29)).toBe('2026-05-17');
+  });
+
+  it('refuses a text that is not a date', () => {
+    expect(() => addDays('2026-6-1', 1)).toThrow(RangeError);
+  });
+});
+
+describe('hourStart', () => {
+  it('cuts at the hour of the zone', () => {
+    const instant = new Date('2026-06-01T10:47:12.345Z');
+    expect(iso(hourStart(instant, 'UTC'))).toBe('2026-06-01T10:00:00.000Z');
+    expect(iso(hourStart(instant, 'Europe/Berlin'))).toBe('2026-06-01T10:00:00.000Z');
+  });
+
+  it('cuts at the half hour of a zone with a half-hour offset', () => {
+    const instant = new Date('2026-06-01T10:47:12.345Z');
+    // Asia/Kolkata is UTC+05:30: 16:17 there, so its hour began at 10:30Z.
+    expect(iso(hourStart(instant, 'Asia/Kolkata'))).toBe('2026-06-01T10:30:00.000Z');
+  });
+
+  it('keeps hours of 3,600 seconds on the days that the clocks change', () => {
+    expect(iso(hourStart(new Date('2026-03-29T01:30:00Z'), 'Europe/Berlin'))).toBe(
+      '2026-03-29T01:00:00.000Z',
+    );
+    expect(iso(hourStart(new Date('2026-10-25T00:59:59.999Z'), 'Europe/Berlin'))).toBe(
+      '2026-10-25T00:00:00.000Z',
+    );
+    expect(iso(hourStart(new Date('2026-10-25T01:10:00Z'), 'Europe/Berlin'))).toBe(
+      '2026-10-25T01:00:00.000Z',
+    );
   });
 });

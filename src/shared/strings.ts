@@ -127,6 +127,10 @@ export const catalogue = {
   'links.list.dateOp': 'Choose before, after or between',
   'links.list.dateOrder': 'The end date is before the start date',
   'links.list.choice': 'Use one of: {values}',
+  'stats.clickFieldsInvalid': 'click fields invalid: {fields}',
+  'stats.countryDbMissing': 'country database not found: clicks are recorded without a country',
+  'stats.countryDbInvalid':
+    'country database could not be read: clicks are recorded without a country',
   'setup.tokenInvalid': 'Setup token invalid',
   'setup.tokenInvalidDetail':
     'Use the token from the server log, or restart the container to get a new one.',

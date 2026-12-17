@@ -12,7 +12,7 @@ import { problem, type FieldError } from '../../shared/problem.js';
 import { t } from '../../shared/strings.js';
 import { usernamesById } from '../accounts/index.js';
 import { getLogger, type Db, type DbTransaction } from '../operations/index.js';
-import { dayStart, nextDayStart } from './days.js';
+import { dayStart, nextDayStart } from '../../shared/days.js';
 import { toRecord, type LinkRecord } from './record.js';
 import { links } from './schema.js';
 

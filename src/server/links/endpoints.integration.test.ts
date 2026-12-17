@@ -707,10 +707,44 @@ describe.skipIf(skipWithoutDatabase)('the link endpoints against PostgreSQL', ()
     });
   });
 
-  // These activate when the statistics tables exist (M4).
   describe('click history', () => {
-    it.todo('follows a rename: the rows of click_events and click_daily keep the link id');
-    it.todo('DELETE removes the click events and the daily counts of the link by cascade');
+    /** Two events and two daily counts for the link, written straight into the tables. */
+    async function seedClicks(linkId: number) {
+      await db.execute(sql`
+        INSERT INTO click_events (link_id, occurred_at, country, device)
+        VALUES (${linkId}, '2026-03-10T10:00:00Z', 'GB', 'desktop'),
+               (${linkId}, '2026-03-11T10:00:00Z', NULL, NULL)`);
+      await db.execute(sql`
+        INSERT INTO click_daily (link_id, day, count)
+        VALUES (${linkId}, '2026-03-10', 1), (${linkId}, '2026-03-11', 1)`);
+    }
+    const clickRows = async (linkId: number) => ({
+      events: (await db.execute(sql`SELECT 1 FROM click_events WHERE link_id = ${linkId}`)).rows
+        .length,
+      days: (await db.execute(sql`SELECT 1 FROM click_daily WHERE link_id = ${linkId}`)).rows
+        .length,
+    });
+
+    it('follows a rename: the rows of click_events and click_daily keep the link id', async () => {
+      const link = await seed(ann, { keyword: 'before' });
+      await seedClicks(link.id);
+      expectContract(
+        await send('PATCH', `/links/${link.id}`, session(ann), { keyword: 'after' }),
+        200,
+        linkSchema,
+      );
+      expect(await clickRows(link.id)).toEqual({ events: 2, days: 2 });
+    });
+
+    it('DELETE removes the click events and the daily counts of the link by cascade', async () => {
+      const link = await seed(ann);
+      const other = await seed(bob);
+      await seedClicks(link.id);
+      await seedClicks(other.id);
+      expectContract(await send('DELETE', `/links/${link.id}`, session(ann)), 204);
+      expect(await clickRows(link.id)).toEqual({ events: 0, days: 0 });
+      expect(await clickRows(other.id)).toEqual({ events: 2, days: 2 });
+    });
   });
 
   describe('GET /links/expand', () => {
