@@ -387,5 +387,104 @@ describe('the README', () => {
   it('has the Moving from YOURLS section, linked from the importer and the Compose variables', () => {
     expect(section('Moving from YOURLS')).toContain('(docs/yourls-api-mapping.md)');
     expect(readme.split('](#moving-from-yourls)').length - 1).toBeGreaterThanOrEqual(2);
+    expect(section('Operator commands')).toContain('](#moving-from-yourls)');
+  });
+});
+
+describe('the Moving from YOURLS section', () => {
+  const moving = section('Moving from YOURLS');
+
+  it('walks through the seven steps in order', () => {
+    expect([...moving.matchAll(/^### (.+)$/gm)].map((match) => match[1])).toEqual([
+      '1. Before',
+      '2. Reaching the YOURLS database',
+      '3. Passing the connection',
+      '4. Dry run, then the real run',
+      '5. API calls',
+      '6. Bundled YOURLS plugins',
+      '7. After',
+    ]);
+  });
+
+  it.each([
+    ['before', ['1.8 or later', 'Back up both databases', 'undo the import']],
+    [
+      'reaching the database',
+      [
+        'compose.import-network.yaml',
+        'YOURLS_NETWORK',
+        'docker network ls',
+        'host.docker.internal',
+        'ssh -N -L 172.17.0.1:3307:127.0.0.1:3306',
+        'GRANT SELECT ON yourls.yourls_url',
+        'GRANT SELECT ON yourls.yourls_log',
+        'MYSQL_HISTFILE=/dev/null',
+        'ssl=verify',
+        'ssl=required',
+        'not encrypted',
+      ],
+    ],
+    [
+      'passing the URL',
+      ['read -rs YOURLS_MYSQL_PASSWORD', '-e YOURLS_MYSQL_URL -e YOURLS_MYSQL_PASSWORD'],
+    ],
+    [
+      'dry run and real run',
+      [
+        '--dry-run',
+        '--on-conflict rename',
+        'url_duplicate',
+        'ALLOW_DUPLICATE_URLS=true',
+        '#fragment',
+        'url_scheme',
+        'short_url_loop',
+        'Orphan clicks',
+        'run the same command again',
+        'import.completed',
+      ],
+    ],
+    [
+      'plugins',
+      [
+        'Allow Hyphens in Short URLs',
+        'Random ShortURLs',
+        'Sample Admin Page',
+        'Sample Plugin',
+        'YOURLS Toolbar',
+        'Random Backgrounds',
+        'third-party plugins do not work',
+      ],
+    ],
+    ['after', ['`302`', '`301`', '`/abc+`', 'renamed keyword', 'Delete the YOURLS database']],
+  ])('covers %s', (_, facts) => {
+    for (const fact of facts) expect(moving, fact).toContain(fact);
+  });
+
+  it('downloads exactly the import overlays that ship, checked against SHA256SUMS', () => {
+    const files = /for f in ([^;]+); do/.exec(moving)?.[1]?.split(' ');
+    const overlays = readdirSync(root).filter((file) =>
+      /^compose\.import[a-z-]*\.yaml$/.test(file),
+    );
+    expect(files?.[0]).toBe('SHA256SUMS');
+    expect(files?.slice(1).sort()).toEqual(overlays.sort());
+    expect(moving).toContain('sha256sum -c --ignore-missing SHA256SUMS');
+    // Every Compose file a command names exists.
+    for (const match of readme.matchAll(/-f (compose[a-z.-]*\.yaml)/g)) {
+      expect(readdirSync(root), match[1]).toContain(match[1]);
+    }
+  });
+
+  it('sets YOURLS_NETWORK, the variable the network overlay reads, whenever it uses that overlay', () => {
+    expect(read('compose.import-network.yaml')).toContain('${YOURLS_NETWORK:?');
+    const runs = shellCommands().filter(
+      (line) => line.includes('docker compose') && line.includes('compose.import-network.yaml'),
+    );
+    expect(runs.length).toBeGreaterThan(0);
+    for (const line of runs) expect(line).toMatch(/^YOURLS_NETWORK=\S+ docker compose /);
+    for (const line of shellCommands().filter(
+      (l) => l.includes('docker compose') && l.includes('compose.import.yaml'),
+    )) {
+      expect(line).not.toContain('YOURLS_NETWORK');
+    }
   });
 });

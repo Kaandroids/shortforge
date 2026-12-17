@@ -155,12 +155,12 @@ The Compose files run with least privilege ([ADR 0029](docs/adr/0029-least-privi
 
 The image runs `shortforge` with a command. `serve` is the default; the others run once and stop. Run them in a one-off container of the Compose stack, with `-T` when you pipe input:
 
-| Command                                           | What it does                                                                                                                                          | Exit codes                                                                          |
-| ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
-| `migrate`                                         | Applies the pending database migrations (the server does this at start too) and prints the name of each one on stdout, or `Nothing to apply`          | 0 done, 1 failed                                                                    |
-| `user:reset-password USERNAME [--password-stdin]` | Sets a new password, ends every session of the user and keeps their API keys                                                                          | 0 done, 1 failed (unknown user, password refused), 2 wrong arguments or no terminal |
-| `import-yourls ARGS`                              | Imports links and clicks from a YOURLS database; everything after the name goes to the importer (see [Importing from YOURLS](#importing-from-yourls)) | 0 done, 1 failed, 2 wrong arguments                                                 |
-| `help`                                            | Prints the usage on stdout                                                                                                                            | 0                                                                                   |
+| Command                                           | What it does                                                                                                                                                                                        | Exit codes                                                                          |
+| ------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| `migrate`                                         | Applies the pending database migrations (the server does this at start too) and prints the name of each one on stdout, or `Nothing to apply`                                                        | 0 done, 1 failed                                                                    |
+| `user:reset-password USERNAME [--password-stdin]` | Sets a new password, ends every session of the user and keeps their API keys                                                                                                                        | 0 done, 1 failed (unknown user, password refused), 2 wrong arguments or no terminal |
+| `import-yourls ARGS`                              | Imports links and clicks from a YOURLS database; everything after the name goes to the importer (see [Importing from YOURLS](#importing-from-yourls) and [Moving from YOURLS](#moving-from-yourls)) | 0 done, 1 failed, 2 wrong arguments                                                 |
+| `help`                                            | Prints the usage on stdout                                                                                                                                                                          | 0                                                                                   |
 
 An unknown command, or extra arguments to `serve`, `migrate` or `help`, print the usage on stderr and exit with 2.
 
@@ -381,7 +381,128 @@ Shortforge is built to record as little as it can ([ADR 0008](docs/adr/0008-priv
 
 ## Moving from YOURLS
 
-_The step-by-step guide to a whole move belongs here. Until it is written, see [Importing from YOURLS](#importing-from-yourls) for the command and [the mapping from the YOURLS API](docs/yourls-api-mapping.md) for your API calls._
+This is the whole move from a YOURLS installation to Shortforge, in seven steps. [Importing from YOURLS](#importing-from-yourls) describes the command itself and its arguments.
+
+### 1. Before
+
+- Upgrade YOURLS to 1.8 or later (1.9 and 1.10 are supported, on MySQL or MariaDB): the importer needs the `title` column and the case-sensitive keyword column of those versions, and stops with a message naming what is missing otherwise.
+- Run Shortforge once (see [Quick start](#quick-start)) and create, through the setup or the Users screen, the user who will own every imported link. The import never creates users.
+- Back up both databases: YOURLS as you usually do, and Shortforge as in [Backup and restore](#backup-and-restore). The Shortforge backup taken now is the way to undo the import: restoring it returns Shortforge to the state before.
+- Import before you point the short domain to Shortforge and announce the switch: the import may run while Shortforge serves, but a user who creates the same long URL during a batch waits for it.
+
+### 2. Reaching the YOURLS database
+
+The importer runs in a one-off container of the Shortforge stack, so the YOURLS database must be reachable from that container. Two override files of the release make that possible; download them next to `compose.yaml`, in the same folder and the same way as the files of the quick start, and check them against the same `SHA256SUMS`:
+
+```sh
+v=1.0.0
+base="https://github.com/kaandroids/shortforge/releases/download/v$v"
+for f in SHA256SUMS compose.import.yaml compose.import-network.yaml; do
+  curl --proto '=https' -fsSLO "$base/$f"
+done
+sha256sum -c --ignore-missing SHA256SUMS
+```
+
+`sha256sum` must print `OK` for both override files. Then pick the case that fits:
+
+| Where the YOURLS database runs                             | Override                                                                                                                                                   | Host in the URL                                                                                                                |
+| ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| In Docker on this machine                                  | `compose.import-network.yaml`, with `YOURLS_NETWORK` set to the database's Docker network (find it with `docker network ls`, for example `yourls_default`) | The database's service or container name, such as `yourls-db`                                                                  |
+| On this machine, outside Docker or with its port published | `compose.import.yaml`                                                                                                                                      | `host.docker.internal` (the Docker bridge address of this machine, usually `172.17.0.1`), with the port MySQL listens on there |
+| On another machine, through an SSH tunnel                  | `compose.import.yaml`, with the tunnel bound to the Docker bridge: `ssh -N -L 172.17.0.1:3307:127.0.0.1:3306 yourls-host`                                  | `host.docker.internal:3307`                                                                                                    |
+| On another machine, without a tunnel                       | none                                                                                                                                                       | Its domain name, with `?ssl=verify` (and `ssl-ca` for your own authority, see [Importing from YOURLS](#importing-from-yourls)) |
+
+A MySQL server listening on the Docker bridge, or a tunnel bound to it, is reachable from every container of this machine: bind it only for the import, close it afterwards, and keep the host's firewall closed for that port.
+
+**Encryption.** Without `ssl` in the URL the connection is not encrypted. That is safe only on the same machine, on a Docker network or through an SSH tunnel, and the importer then lets the server send its public key (which MySQL 8 needs for `caching_sha2_password` without TLS) only when every address the host resolves to is a loopback or private address. A remote database needs `ssl=verify`. `ssl=required` encrypts without checking the certificate and is accepted only for a host whose every address is loopback or private.
+
+**A reader that may only read.** Create a database user with `SELECT` on the two tables the importer reads and nothing else. In the YOURLS database's client, started as an administrator with `MYSQL_HISTFILE=/dev/null` so that the statements are not kept in its history, with a password you generate with `openssl rand -hex 32` and type at the prompt (and your own table prefix if it is not `yourls_`):
+
+```sql
+CREATE USER 'yourls_reader'@'%' IDENTIFIED BY 'the-generated-password';
+GRANT SELECT ON yourls.yourls_url TO 'yourls_reader'@'%';
+GRANT SELECT ON yourls.yourls_log TO 'yourls_reader'@'%';
+```
+
+Narrow `'%'` to the addresses the import comes from if you can, and drop the user (`DROP USER 'yourls_reader'@'%';`) once the move is done. The options table and the YOURLS users are never read.
+
+### 3. Passing the connection
+
+Type the reader's password without echo into your shell, export it and the URL, and pass both to the container by name with `-e`, so that no value is on a command line, in the process list or in the shell history; unset both after the run. The URL never holds the password: the importer refuses one. For a database on a Docker network of this machine:
+
+```sh
+umask 077
+touch operator-audit.log
+read -rs YOURLS_MYSQL_PASSWORD && export YOURLS_MYSQL_PASSWORD
+export YOURLS_MYSQL_URL='mysql://yourls_reader@yourls-db/yourls'
+YOURLS_NETWORK=yourls_default docker compose -f compose.yaml -f compose.import-network.yaml \
+  run --rm -T -e YOURLS_MYSQL_URL -e YOURLS_MYSQL_PASSWORD shortforge import-yourls --owner alice --dry-run \
+  2> >(tee -a operator-audit.log >&2)
+```
+
+For a database on this machine or behind a tunnel, use `-f compose.yaml -f compose.import.yaml` without `YOURLS_NETWORK`, and `host.docker.internal` as the host:
+
+```sh
+export YOURLS_MYSQL_URL='mysql://yourls_reader@host.docker.internal:3307/yourls'
+docker compose -f compose.yaml -f compose.import.yaml \
+  run --rm -T -e YOURLS_MYSQL_URL -e YOURLS_MYSQL_PASSWORD shortforge import-yourls --owner alice --dry-run \
+  2> >(tee -a operator-audit.log >&2)
+```
+
+When the move is done:
+
+```sh
+unset YOURLS_MYSQL_PASSWORD YOURLS_MYSQL_URL
+```
+
+### 4. Dry run, then the real run
+
+Run the command first with `--dry-run`, as above. The dry run runs every batch exactly as the real run and rolls it back, so it writes nothing, but it takes about as long. Its report shows the numbers the real run will give:
+
+```text
+YOURLS import report (dry run: nothing was written)
+Links read                        1,204
+Links imported                    1,187   (of which renamed: 3)
+Links skipped                        17   url_scheme 2, keyword_reserved 1, url_duplicate 14
+Clicks imported as events        48,210
+Clicks folded into daily counts 121,930
+Clicks only in link totals          205
+Clicks of skipped links             340
+Orphan clicks                        88
+Totals raised above YOURLS       1 link
+Duration                        00:03:12
+```
+
+- **Links skipped** lists the reasons. After the table, the report lists each skipped link by keyword with its reason, each renamed link as `old -> new`, and each link whose total was raised (at most 1,000 lines of each).
+- **Keywords that cannot be used here** (`keyword_reserved`, such as `admin`; `keyword_invalid`, such as a keyword with a dot or a space; `keyword_taken` by a link already in Shortforge) are skipped by default. With `--on-conflict rename` they get a new random keyword instead, after every other link has kept its own, and the report lists them as `old -> new`. The random keywords of a dry run are not the ones the real run draws.
+- **`url_duplicate`**: a link whose normalised long URL (path, query and fragment included) is already a link in Shortforge, or was imported a moment before under another keyword. If YOURLS held the same URL under several keywords and you want to keep them all, set `ALLOW_DUPLICATE_URLS=true` in `.env` before importing (the import container reads it from there); you can turn it off again afterwards, because existing duplicates stay and only new links are judged. YOURLS links whose URLs differ only by `#fragment` are different links here and are all imported.
+- **`url_scheme`** links (`ftp:`, `mailto:` and other schemes than `http` and `https`) are not imported, on purpose. **`url_invalid`** and **`url_too_long`** (over 2,048 characters) are not imported either, and **`short_url_loop`** is a long URL on the Shortforge domain itself, which would send visitors in a circle.
+- **Clicks** inside the retention period (`CLICK_RETENTION_DAYS`, 180 days by default) become click events with the same coarse fields as a live click; older clicks become daily counts only, cut into days in `SITE_TIMEZONE`. Clicks that YOURLS counted without a log row stay in the link's total only. Clicks of skipped links are not imported. **Orphan clicks** are log rows whose keyword matches no link exactly (deleted or renamed links, or another case); they are counted, not imported.
+- **Totals.** Each imported link's total equals the YOURLS click counter; when the log holds more clicks than the counter, the total is raised to the number of logged clicks and the link is listed.
+
+When the dry run looks right, back up Shortforge again if anything changed since step 1, and run the same command without `--dry-run`. A run that stops on an error or on Ctrl-C keeps the batches it committed: run the same command again and it continues, skipping what is there as `already_imported`. Each run appends one `import.completed` audit line, with its counts and how it ended, to `operator-audit.log`.
+
+### 5. API calls
+
+Scripts that called the YOURLS API need the Shortforge API instead: [the mapping from the YOURLS API](docs/yourls-api-mapping.md) lists each YOURLS call with its Shortforge equivalent and the differences.
+
+### 6. Bundled YOURLS plugins
+
+Shortforge has no plugin system ([ADR 0014](docs/adr/0014-no-plugin-system-or-custom-pages.md)); third-party plugins do not work, and data plugins kept in the options table is not imported.
+
+- **Allow Hyphens in Short URLs**: not needed; hyphens and underscores are always allowed in keywords.
+- **Random ShortURLs**: built in; a link created without a keyword always gets a random keyword of lowercase letters and digits, `KEYWORD_LENGTH` characters long (6 by default, not 5).
+- **Sample Admin Page**, **Sample Plugin**, **YOURLS Toolbar** and **Random Backgrounds**: no equivalent.
+
+### 7. After
+
+- Point the short domain to Shortforge. Imported keywords keep their YOURLS values, sequential ones too, so their short URLs keep working; new links get random keywords ([ADR 0018](docs/adr/0018-random-generated-keywords.md)).
+- A renamed keyword breaks its old short URL: the report lists every `old -> new`.
+- `/abc+` still shows the statistics of `abc`.
+- Redirects answer `302`, not the `301` of YOURLS, so browsers do not keep them and changes take effect at once ([ADR 0007](docs/adr/0007-redirect-and-click-recording.md)).
+- Clicks older than `CLICK_RETENTION_DAYS` exist as daily counts only.
+- Not imported: users and passwords, API signatures, options and plugin data, the address of each link's creator, the visitor address, full user agent and full referrer of each click (only the coarse fields are kept), skipped links and their clicks, and orphan clicks.
+- Delete the YOURLS database, the reader user and their backups once the switch is done: they still hold every visitor address (see [Privacy and GDPR](#privacy-and-gdpr)).
 
 ## Development
 
