@@ -58,13 +58,25 @@ function homepageOf(homepage: string | undefined, name: string): string {
   return parsed.success ? parsed.data : npmPage(name);
 }
 
+/** The DB-IP country database as a list entry; `date` marks it for the About screen. */
+export function countryDbComponent(month: string): Component {
+  return {
+    name: 'DB-IP IP to Country Lite',
+    version: month,
+    licence: 'CC BY 4.0',
+    url: 'https://db-ip.com',
+    date: month,
+  };
+}
+
 /**
  * Turns the output of `pnpm licenses list --prod --json` (packages grouped by licence) into one
- * entry per package and version, sorted by name and then version. Throws for any other shape.
+ * entry per package and version, sorted by name and then version, with the `extra` entries (the
+ * geolocation database) among them. Throws for any other shape.
  */
-export function toThirdParty(licencesJson: unknown): Component[] {
+export function toThirdParty(licencesJson: unknown, extra: readonly Component[] = []): Component[] {
   const groups = licencesSchema.parse(licencesJson);
-  const entries: Component[] = [];
+  const entries: Component[] = [...extra];
   for (const [group, packages] of Object.entries(groups)) {
     for (const pkg of packages) {
       for (const version of pkg.versions) {
