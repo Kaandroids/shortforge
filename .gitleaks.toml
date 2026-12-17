@@ -1,0 +1,7 @@
+# Gitleaks configuration: the default rules, plus one allowed path.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Self-signed certificate of the TLS test fixture (host site.test); it protects nothing"
+paths = ['''(^|/)src/server/test/tls/site\.test\.key$''']

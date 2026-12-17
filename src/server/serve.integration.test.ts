@@ -274,7 +274,11 @@ describe.skipIf(skipWithoutDatabase)('shortforge serve, started and stopped', ()
     const secret = 'unreachable-secret-probe';
     const url = ['postgres', '://', 'u', ':', secret, '@', '127.0.0.1:1/none'].join('');
     const child = start({ ...baseEnv, DATABASE_URL: url });
-    await new Promise((resolve) => setTimeout(resolve, 1500));
+    // Wait for the first failed attempt (a slow runner may take longer to start the child).
+    for (let waited = 0; waited < 15_000; waited += 100) {
+      if (child.stdout().includes('database not reachable (attempt 1 of 10)')) break;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
     expect(child.stdout()).toContain('database not reachable (attempt 1 of 10)');
     child.process.kill('SIGTERM');
     const exit = await child.exited;
