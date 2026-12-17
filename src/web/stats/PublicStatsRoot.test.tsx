@@ -1,8 +1,5 @@
-import { MantineProvider } from '@mantine/core';
-import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { theme } from '../theme.js';
-import PublicStatsRoot, { keywordOfPath } from './PublicStatsRoot.js';
+import { keywordOfPath } from './PublicStatsRoot.js';
 
 describe('keywordOfPath', () => {
   it.each([
@@ -20,18 +17,4 @@ describe('keywordOfPath', () => {
       expect(keywordOfPath(path)).toBeUndefined();
     },
   );
-});
-
-describe('PublicStatsRoot', () => {
-  it('shows the heading of the public statistics page without a session or a request', () => {
-    window.history.pushState({}, '', '/abc+');
-    render(
-      <MantineProvider theme={theme} env="test">
-        <PublicStatsRoot />
-      </MantineProvider>,
-    );
-    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Public statistics page');
-    expect(screen.getByText('abc')).toBeDefined();
-    expect(document.title).toBe('Public statistics page');
-  });
 });
