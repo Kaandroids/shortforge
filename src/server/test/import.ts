@@ -21,6 +21,8 @@ export interface ImportDepsOptions {
   wrapLinks?: (links: Links) => Pick<Links, 'createLink'>;
   now?: () => Date;
   afterBatch?: ImportDeps['afterBatch'];
+  /** Wraps or replaces the YOURLS source, for tests that force a source failure. */
+  openSource?: ImportDeps['openSource'];
 }
 
 /**
@@ -43,6 +45,7 @@ export function importDeps(options: ImportDepsOptions): ImportDeps {
     stats: createStats({ db: options.db, config: options.config, log: options.log }),
     now: options.now ?? (() => new Date('2026-12-17T12:00:00Z')),
     ...(options.afterBatch === undefined ? {} : { afterBatch: options.afterBatch }),
+    ...(options.openSource === undefined ? {} : { openSource: options.openSource }),
   };
 }
 

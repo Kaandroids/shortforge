@@ -5,6 +5,7 @@ import { findByKeyword, findByUrl, LinkRefusal } from '../links/index.js';
 import {
   audit,
   isDatabaseUnavailable,
+  sqlStateOf,
   type AuditActor,
   type DbTransaction,
 } from '../operations/index.js';
@@ -71,10 +72,12 @@ class Interrupted extends Error {}
 /** Thrown at the end of a dry-run batch so that its transaction is rolled back. */
 class DryRunRollback extends Error {}
 
-const sqlStatePattern = /^[0-9A-Z]{5}$/;
-
-/** A short, safe code and the audit code for an unexpected error. */
-function describeFailure(error: unknown): { code: string; errorCode: ErrorCode } {
+/**
+ * A short, safe code and the audit code for an unexpected error: a `SourceError` is `source`; a
+ * PostgreSQL error (pg's `DatabaseError`, its SQLSTATE) or an unreachable database is `database`;
+ * anything else, a Node code such as `EPIPE` included, is `unexpected`.
+ */
+export function describeFailure(error: unknown): { code: string; errorCode: ErrorCode } {
   let current: unknown = error;
   let code: string | undefined;
   for (let depth = 0; depth < 10 && typeof current === 'object' && current !== null; depth++) {
@@ -83,10 +86,10 @@ function describeFailure(error: unknown): { code: string; errorCode: ErrorCode }
     if (code === undefined && typeof own === 'string') code = own;
     current = (current as { cause?: unknown }).cause;
   }
+  const sqlState = sqlStateOf(error);
+  if (sqlState !== undefined) return { code: safeCode(sqlState), errorCode: 'database' };
   const safe = safeCode(code);
-  if (isDatabaseUnavailable(error) || (code !== undefined && sqlStatePattern.test(code))) {
-    return { code: safe, errorCode: 'database' };
-  }
+  if (isDatabaseUnavailable(error)) return { code: safe, errorCode: 'database' };
   const name = error instanceof Error ? error.constructor.name : '';
   const named = /^[A-Za-z0-9_]{1,64}$/.test(name) ? name : 'unknown';
   return { code: safe === 'unknown' ? named : safe, errorCode: 'unexpected' };
@@ -107,6 +110,8 @@ interface RunState {
   ledger: DryRunLedger;
   /** YOURLS keywords that could not be used; handled in the rename pass. */
   renameKeywords: string[];
+  /** Ids of the links this run created in committed batches: never "imported earlier". */
+  createdIds: Set<number>;
   batches: number;
 }
 
@@ -115,10 +120,31 @@ interface BatchResult {
   totals: ImportTotals;
   renameKeywords: string[];
   ledger: { keyword: string; normalized: string }[];
+  createdIds: number[];
 }
 
 function checkAborted(state: RunState): void {
   if (state.io.signal?.aborted === true) throw new Interrupted();
+}
+
+/**
+ * A call to the YOURLS source raced against the signal, so that a signal during a long statement
+ * rolls the open batch back at once; the source drops its connection when it is closed.
+ */
+async function fromSource<T>(
+  state: RunState,
+  call: (source: YourlsSource) => Promise<T>,
+): Promise<T> {
+  checkAborted(state);
+  const signal = state.io.signal;
+  if (signal === undefined) return call(state.source);
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = (): void => reject(new Interrupted());
+    signal.addEventListener('abort', onAbort, { once: true });
+    call(state.source)
+      .then(resolve, reject)
+      .finally(() => signal.removeEventListener('abort', onAbort));
+  });
 }
 
 function skip(result: BatchResult, link: YourlsLink, reason: SkipReason): void {
@@ -145,17 +171,24 @@ async function keywordProblem(
   return state.ledger.hasKeyword(keyword) ? 'keyword_taken' : undefined;
 }
 
-/** True when a link of the owner has this URL and creation time: the renamed result of an earlier run. */
+/**
+ * True when a link of the owner has this URL and creation time: the renamed result of an earlier
+ * run. Links created by this run (also in the open batch) are left out.
+ */
 async function importedEarlierRenamed(
   state: RunState,
   tx: DbTransaction,
+  result: BatchResult,
   url: string,
   createdAt: Date,
 ): Promise<boolean> {
   const same = await findByUrl(tx, url);
   return same.some(
     (entry) =>
-      entry.createdBy === state.owner.id && entry.createdAt.getTime() === createdAt.getTime(),
+      entry.createdBy === state.owner.id &&
+      entry.createdAt.getTime() === createdAt.getTime() &&
+      !state.createdIds.has(entry.id) &&
+      !result.createdIds.includes(entry.id),
   );
 }
 
@@ -180,7 +213,7 @@ async function importLink(
     const problem = await keywordProblem(state, tx, keyword, url);
     if (problem === 'already_imported') return skip(result, link, problem);
     if (problem !== undefined) {
-      if (await importedEarlierRenamed(state, tx, url, createdAt)) {
+      if (await importedEarlierRenamed(state, tx, result, url, createdAt)) {
         return skip(result, link, 'already_imported');
       }
       if (args.onConflict === 'rename') {
@@ -202,7 +235,7 @@ async function importLink(
     return skip(result, link, 'url_duplicate');
   }
 
-  const rows = await state.source.countClicks(link.keyword);
+  const rows = await fromSource(state, (source) => source.countClicks(link.keyword));
   const base = baseClicks(link.clicks, rows);
   let created;
   try {
@@ -232,6 +265,7 @@ async function importLink(
   }
 
   result.totals.linksImported += 1;
+  result.createdIds.push(created.id);
   if (rename) {
     result.totals.linksRenamed += 1;
     addToList(result.totals.renamedList, { from: link.keyword, to: created.keyword });
@@ -264,12 +298,19 @@ async function runBatch(
   rename: boolean,
 ): Promise<void> {
   checkAborted(state);
-  const result: BatchResult = { totals: emptyTotals(), renameKeywords: [], ledger: [] };
+  const result: BatchResult = {
+    totals: emptyTotals(),
+    renameKeywords: [],
+    ledger: [],
+    createdIds: [],
+  };
   await inBatch(state, async (tx) => {
     for (const link of links) await importLink(state, tx, link, result, rename);
   });
   mergeTotals(state.totals, result.totals);
   state.renameKeywords.push(...result.renameKeywords);
+  // A dry run's rows are rolled back: their ids are never found again.
+  if (!state.args.dryRun) for (const id of result.createdIds) state.createdIds.add(id);
   if (state.args.dryRun) {
     for (const entry of result.ledger) state.ledger.add(entry.keyword, entry.normalized);
   }
@@ -281,7 +322,9 @@ async function firstPass(state: RunState, total: number): Promise<void> {
   let after: string | undefined;
   for (;;) {
     checkAborted(state);
-    const links = await state.source.readLinks(after, state.args.batchSize);
+    const links = await fromSource(state, (source) =>
+      source.readLinks(after, state.args.batchSize),
+    );
     if (links.length === 0) return;
     await runBatch(state, links, false);
     state.io.stderr.write(`${formatProgress(state.batches, total, state.totals)}\n`);
@@ -296,8 +339,10 @@ async function renamePass(state: RunState): Promise<void> {
     checkAborted(state);
     const links: YourlsLink[] = [];
     for (const keyword of keywords.slice(start, start + state.args.batchSize)) {
-      const link = await state.source.readLink(keyword);
-      if (link !== undefined) links.push(link);
+      const link = await fromSource(state, (source) => source.readLink(keyword));
+      // The snapshot answered this keyword in the first pass: it cannot be gone.
+      if (link === undefined) throw new Error('rename pass: keyword not found in the snapshot');
+      links.push(link);
     }
     await runBatch(state, links, true);
     const done = Math.min(start + state.args.batchSize, keywords.length);
@@ -386,12 +431,13 @@ async function importFrom(
       totals,
       ledger: new DryRunLedger(),
       renameKeywords: [],
+      createdIds: new Set(),
       batches: 0,
     };
-    const total = await source.countLinks();
+    const total = await fromSource(state, (yourls) => yourls.countLinks());
     await firstPass(state, total);
     if (args.onConflict === 'rename') await renamePass(state);
-    totals.clicksOrphan = await source.countOrphans();
+    totals.clicksOrphan = await fromSource(state, (yourls) => yourls.countOrphans());
     report(false);
     writeAudit(actor, 'completed');
     return 0;

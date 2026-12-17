@@ -15,6 +15,8 @@ import {
 } from '../test/yourls.js';
 import { createLinks } from '../links/index.js';
 import { runMigrations, setLogger, type Config } from '../operations/index.js';
+import type { ImportDeps } from './index.js';
+import { openYourlsSource, SourceError, type YourlsSource } from './source.js';
 
 type LinkRow = {
   keyword: string;
@@ -30,6 +32,24 @@ function figure(report: string, label: string): number {
   const found = new RegExp(`^${label}\\s+([\\d,]+)`, 'm').exec(report);
   if (found?.[1] === undefined) throw new Error(`no line ${label}`);
   return Number(found[1].replaceAll(',', ''));
+}
+
+/**
+ * Opens the real source and replaces its `countClicks` once `armed()` is true: the test decides
+ * what the statement does then.
+ */
+function sourceWithCountClicks(
+  armed: () => boolean,
+  replacement: () => Promise<number>,
+): NonNullable<ImportDeps['openSource']> {
+  return async (options) => {
+    const real = await openYourlsSource(options);
+    const wrapped: YourlsSource = {
+      ...real,
+      countClicks: (keyword) => (armed() ? replacement() : real.countClicks(keyword)),
+    };
+    return wrapped;
+  };
 }
 
 /** The report's count lines, without the duration. */
@@ -64,6 +84,7 @@ describeEngines(
         wrapLinks?: Parameters<typeof importDeps>[0]['wrapLinks'];
         afterBatch?: (batch: number) => Promise<void>;
         signal?: AbortSignal;
+        openSource?: ImportDeps['openSource'];
       } = {},
     ): Promise<ImportRun> =>
       runImportForTest(
@@ -75,6 +96,7 @@ describeEngines(
           ...(options.randomKeyword === undefined ? {} : { randomKeyword: options.randomKeyword }),
           ...(options.wrapLinks === undefined ? {} : { wrapLinks: options.wrapLinks }),
           ...(options.afterBatch === undefined ? {} : { afterBatch: options.afterBatch }),
+          ...(options.openSource === undefined ? {} : { openSource: options.openSource }),
         }),
         env(),
         options.signal,
@@ -309,6 +331,123 @@ describeEngines(
       expect(dry.stdout).toContain('dup2  url_duplicate');
     });
 
+    it.each([3, 2])(
+      'a dry run with rename and batch size %i, whose renames span batches, prints the numbers of the real run',
+      async (size) => {
+        const args = ['--on-conflict', 'rename', '--batch-size', String(size)];
+        const before = await snapshot();
+        const dry = await run(['--dry-run', ...args]);
+        expect(dry.code).toBe(0);
+        expect(await snapshot()).toEqual(before);
+        const real = await run(args);
+        expect(real.code).toBe(0);
+        expect(countLines(dry.stdout)).toEqual(countLines(real.stdout));
+        expect(dry.stdout).toMatch(/^Links imported\s+14 {3}\(of which renamed: 3\)$/m);
+        const renamedFrom = (report: string) =>
+          [...report.matchAll(/^ {2}(\S+) -> \S+$/gm)].map((m) => m[1]).sort();
+        expect(renamedFrom(dry.stdout)).toEqual(['admin', 'bad.kw', 'taken']);
+        expect(renamedFrom(real.stdout)).toEqual(renamedFrom(dry.stdout));
+        // In keyword order admin, bad.kw and taken lie in different batches of the first pass;
+        // with batch size 2 the rename pass has two batches too.
+        expect(dry.stderr).toBe(real.stderr);
+        expect(dry.stderr.match(/^Batch /gm)).toHaveLength(Math.ceil(20 / size));
+        expect(dry.stderr).toContain(`Renaming: ${String(Math.min(size, 3))} of 3.\n`);
+        expect(dry.stderr).toContain('Renaming: 3 of 3.\n');
+      },
+    );
+
+    it('a link that needs a rename is not taken for one imported earlier when this run created its twin', async () => {
+      const own = await createYourlsFixture(engine, {
+        links: [
+          { keyword: 'aaa', url: 'https://example.test/twin' },
+          { keyword: 'admin', url: 'https://example.test/twin' },
+        ],
+      });
+      try {
+        const config = configOf({ ALLOW_DUPLICATE_URLS: 'true' });
+        const once = () =>
+          runImportForTest(
+            ['--owner', ownerName, '--on-conflict', 'rename'],
+            importDeps({ db: testDb.database.db, config, log: captured.logger }),
+            { YOURLS_MYSQL_URL: own.url, YOURLS_MYSQL_PASSWORD: own.password },
+          );
+        const first = await once();
+        expect(first.code).toBe(0);
+        expect(first.stdout).toMatch(/^Links imported\s+2 {3}\(of which renamed: 1\)$/m);
+        expect(first.stdout).not.toContain('already_imported');
+        const rows = (await snapshot()).filter((row) => row.url === 'https://example.test/twin');
+        expect(rows).toHaveLength(2);
+        // Links of an earlier run are still recognised.
+        const second = await once();
+        expect(figure(second.stdout, 'Links imported')).toBe(0);
+        expect(second.stdout).toMatch(/^Links skipped\s+2 {3}already_imported 2$/m);
+      } finally {
+        await own.drop();
+      }
+    });
+
+    it('a source error in batch 2 keeps batch 1, prints the report so far, exits 1 with the code source', async () => {
+      let batches = 0;
+      const failing = await run(['--batch-size', '5'], {
+        afterBatch: (batch) => {
+          batches = batch;
+          return Promise.resolve();
+        },
+        openSource: sourceWithCountClicks(
+          () => batches >= 1,
+          () => Promise.reject(new SourceError('PROTOCOL_SEQUENCE_TIMEOUT')),
+        ),
+      });
+      expect(failing.code).toBe(1);
+      expect(failing.stderr).toContain(
+        'The import stopped on an error (PROTOCOL_SEQUENCE_TIMEOUT). Batches already committed are kept: run the same command again to continue.',
+      );
+      expect(failing.stdout).toContain(
+        'Stopped early: the numbers cover the batches committed so far.',
+      );
+      expect(figure(failing.stdout, 'Links read')).toBe(5);
+      expect(figure(failing.stdout, 'Links imported')).toBe(3);
+      // Batch 1 stays committed; nothing of batch 2 is kept.
+      expect(await keywords()).toHaveLength(1 + 3);
+      expect(audits()).toHaveLength(1);
+      expect(audits()[0]).toMatchObject({
+        status: 'failed',
+        errorCode: 'source',
+        linksRead: 5,
+        linksImported: 3,
+      });
+      const resumed = await run(['--batch-size', '5']);
+      expect(resumed.code).toBe(0);
+      expect(resumed.stdout).toMatch(/^Links skipped\s+\d+ {3}already_imported 3,/m);
+    });
+
+    it('a signal while a source statement is running rolls the open batch back at once', async () => {
+      const controller = new AbortController();
+      let batches = 0;
+      const started = Date.now();
+      const result = await run(['--batch-size', '5'], {
+        signal: controller.signal,
+        afterBatch: (batch) => {
+          batches = batch;
+          return Promise.resolve();
+        },
+        openSource: sourceWithCountClicks(
+          () => batches >= 1,
+          // A statement that does not answer; the signal comes while it waits.
+          () => {
+            setTimeout(() => controller.abort(), 20);
+            return new Promise<number>(() => undefined);
+          },
+        ),
+      });
+      expect(Date.now() - started).toBeLessThan(10_000);
+      expect(result.code).toBe(1);
+      expect(result.stderr).toContain('The import was stopped.');
+      expect(figure(result.stdout, 'Links read')).toBe(5);
+      expect(await keywords()).toHaveLength(1 + 3);
+      expect(audits()[0]).toMatchObject({ status: 'interrupted', errorCode: 'interrupted' });
+    });
+
     it('a failure in batch 2 keeps batch 1, prints the report so far, exits 1; a re-run gives the data of an uninterrupted run', async () => {
       let calls = 0;
       const failing = await run(['--batch-size', '5'], {
@@ -463,15 +602,21 @@ describeEngines(
   'a large import holds no lock beyond its batch on $name',
   (engine) => {
     let testDb: TestDatabase;
-    let fixture: YourlsFixture;
+    let large: YourlsFixture;
+    let small: YourlsFixture;
     let ownerName: string;
     const captured = captureLogger();
-    const COUNT = 600;
+    // The dry run reads more links than PostgreSQL's lock table holds with its defaults
+    // (max_locks_per_transaction 64 x max_connections 100 = 6,400): one transaction for the
+    // whole dry run would run out of shared memory. A real run commits each batch; it reads
+    // fewer links to keep the suite short.
+    const COUNTS = { dry: 7_000, real: 600 };
 
-    const links: FixtureLink[] = Array.from({ length: COUNT }, (_, index) => ({
-      keyword: `k${String(index).padStart(4, '0')}`,
-      url: `https://example.test/bulk/${index}`,
-    }));
+    const bulk = (count: number): FixtureLink[] =>
+      Array.from({ length: count }, (_, index) => ({
+        keyword: `k${String(index).padStart(4, '0')}`,
+        url: `https://example.test/bulk/${index}`,
+      }));
 
     beforeAll(async () => {
       testDb = await createTestDatabase();
@@ -479,10 +624,12 @@ describeEngines(
       await runMigrations(testDb.database.pool, { log: captured.logger });
       ownerName = (await createTestUser(testDb.database.db, { passwords: fakePasswords() }))
         .username;
-      fixture = await createYourlsFixture(engine, { links });
+      large = await createYourlsFixture(engine, { links: bulk(COUNTS.dry) });
+      small = await createYourlsFixture(engine, { links: bulk(COUNTS.real) });
     });
     afterAll(async () => {
-      await fixture?.drop();
+      await large?.drop();
+      await small?.drop();
       await testDb?.drop();
     });
 
@@ -498,6 +645,8 @@ describeEngines(
     it.each([true, false])(
       'with %s as dry run, at most one batch of locks is held and none after a batch',
       async (dryRun) => {
+        const fixture = dryRun ? large : small;
+        const count = dryRun ? COUNTS.dry : COUNTS.real;
         let peak = 0;
         const afterBatch = async (): Promise<void> => {
           expect(await advisoryLocks()).toBe(0);
@@ -523,15 +672,15 @@ describeEngines(
           { YOURLS_MYSQL_URL: fixture.url, YOURLS_MYSQL_PASSWORD: fixture.password },
         );
         expect(result.code).toBe(0);
-        expect(figure(result.stdout, 'Links imported')).toBe(COUNT);
+        expect(figure(result.stdout, 'Links imported')).toBe(count);
         expect(peak).toBeGreaterThan(0);
         expect(peak).toBeLessThanOrEqual(100);
         const stored = (await testDb.database.db.execute(sql`SELECT count(*)::int AS n FROM links`))
           .rows[0] as { n: number };
-        expect(stored.n).toBe(dryRun ? 0 : COUNT);
+        expect(stored.n).toBe(dryRun ? 0 : count);
         await testDb.database.db.execute(sql`TRUNCATE links RESTART IDENTITY CASCADE`);
       },
-      60_000,
+      120_000,
     );
   },
   skipWithoutDatabase,
