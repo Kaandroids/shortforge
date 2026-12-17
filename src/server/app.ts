@@ -56,7 +56,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     genReqId: () => randomUUID(),
     requestIdHeader: false,
     trustProxy: config.trustProxy.length === 0 ? false : [...config.trustProxy],
-    frameworkErrors: createFrameworkErrors(config),
+    frameworkErrors: createFrameworkErrors(config, options.redirect?.pages),
   });
 
   const { webRoot } = options;
@@ -67,6 +67,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     version: options.version,
     shellFallback: serveAdmin ? shellFallback : undefined,
     publicPaths: options.redirect?.handlePublicPath,
+    pages: options.redirect?.pages,
   });
   if (options.setupRequired !== undefined) {
     registerSetupRedirect(app, { setupRequired: options.setupRequired, isShellPath });

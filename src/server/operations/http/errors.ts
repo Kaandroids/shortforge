@@ -50,7 +50,24 @@ function classify(error: unknown): Outcome {
   return { error: new ProblemError('server-error'), unexpected: true };
 }
 
-function send(request: FastifyRequest, reply: FastifyReply, error: ProblemError): FastifyReply {
+/** The HTML 404 and 503 pages of a module that gives its own design; the others stay generic. */
+export interface ErrorPages {
+  notFound(): string;
+  unavailable(requestId: string): string;
+}
+
+function htmlPage(status: number, requestId: string, pages: ErrorPages | undefined): string {
+  if (pages !== undefined && status === 404) return pages.notFound();
+  if (pages !== undefined && status === 503) return pages.unavailable(requestId);
+  return renderErrorPage(status, requestId);
+}
+
+function send(
+  request: FastifyRequest,
+  reply: FastifyReply,
+  error: ProblemError,
+  pages: ErrorPages | undefined,
+): FastifyReply {
   for (const [name, value] of Object.entries(error.headers)) reply.header(name, value);
   reply.code(error.status);
   if (wantsProblem(request.url)) {
@@ -59,7 +76,11 @@ function send(request: FastifyRequest, reply: FastifyReply, error: ProblemError)
     if (body.errors?.length === 0) delete body.errors;
     return reply.type('application/problem+json; charset=utf-8').send(JSON.stringify(body));
   }
-  return reply.type('text/html; charset=utf-8').send(renderErrorPage(error.status, request.id));
+  // An error page is for one visitor at one moment and is never reused.
+  return reply
+    .header('Cache-Control', 'no-store')
+    .type('text/html; charset=utf-8')
+    .send(htmlPage(error.status, request.id, pages));
 }
 
 /**
@@ -70,11 +91,12 @@ export function respondWithError(
   request: FastifyRequest,
   reply: FastifyReply,
   error: unknown,
+  pages?: ErrorPages,
 ): FastifyReply {
   const outcome = classify(error);
   if (outcome.unexpected) request.log.error({ err: error }, t('logger.requestFailed'));
   try {
-    return send(request, reply, outcome.error);
+    return send(request, reply, outcome.error, pages);
   } catch (failure) {
     // The answer itself failed. Say nothing about why: a fixed text, and the cause in the log.
     request.log.error({ err: failure }, t('logger.errorHandlerFailed'));
@@ -84,13 +106,11 @@ export function respondWithError(
   }
 }
 
-/** The root error handler. */
-export function errorHandler(
-  error: unknown,
-  request: FastifyRequest,
-  reply: FastifyReply,
-): FastifyReply {
-  return respondWithError(request, reply, error);
+/** The root error handler; with `pages` the HTML 404 and 503 use them. */
+export function createErrorHandler(
+  pages?: ErrorPages,
+): (error: unknown, request: FastifyRequest, reply: FastifyReply) => FastifyReply {
+  return (error, request, reply) => respondWithError(request, reply, error, pages);
 }
 
 export interface NotFoundOptions {
@@ -101,6 +121,8 @@ export interface NotFoundOptions {
    * links. There is no wildcard route, so the API's own 404 and 405 answers stay Problems.
    */
   publicPaths?: ((request: FastifyRequest, reply: FastifyReply) => Promise<unknown>) | undefined;
+  /** The designed HTML 404 and 503 pages. */
+  pages?: ErrorPages | undefined;
 }
 
 function isAdminPath(url: string): boolean {
@@ -123,11 +145,11 @@ export function createNotFoundHandler(
         await options.publicPaths(request, reply);
         return reply;
       } catch (err) {
-        return respondWithError(request, reply, err);
+        return respondWithError(request, reply, err, options.pages);
       }
     }
     // The form follows the path: Problem Details under /api/, the generic page elsewhere.
-    return respondWithError(request, reply, problem.notFound());
+    return respondWithError(request, reply, problem.notFound(), options.pages);
   };
 }
 
@@ -138,12 +160,20 @@ export function createNotFoundHandler(
  */
 export function createFrameworkErrors(
   config: Pick<Config, 'publicUrl'>,
+  pages?: ErrorPages,
 ): (error: FastifyError, request: FastifyRequest, reply: FastifyReply) => void {
   return (error, request, reply) => {
     applyResponseHeaders(config, request, reply);
     // An answer of the API is for one caller and not to be reused, as in the API scope.
     if (pathOf(request.url).startsWith('/api/')) void reply.header('Cache-Control', 'no-store');
-    respondWithError(request, reply, error);
+    // With pages, a malformed percent-encoding outside the API looks like any other unknown path.
+    const malformedPath = error.code === 'FST_ERR_BAD_URL' && !wantsProblem(request.url);
+    respondWithError(
+      request,
+      reply,
+      pages !== undefined && malformedPath ? problem.notFound() : error,
+      pages,
+    );
     loggedRequests.add(request);
     logRequest({
       request: { method: request.method, is404: true, routeOptions: {}, log: request.log },

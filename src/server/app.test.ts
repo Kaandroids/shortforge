@@ -503,12 +503,13 @@ describe('bad URLs', () => {
     expect(lines[0]).toMatchObject({ msg: 'request', requestId: id, route: null, status: 400 });
   });
 
-  it('sends no-store with the answer to a bad URL under /api/ and not elsewhere', async () => {
+  it('sends no-store with the answer to a bad URL under /api/ and on the page elsewhere', async () => {
     const { app } = await build();
     const api = await app.inject({ method: 'GET', url: '/api/v1/%zz' });
     expect(api.headers['cache-control']).toBe('no-store');
     const page = await app.inject({ method: 'GET', url: '/%zz' });
-    expect(page.headers['cache-control']).toBeUndefined();
+    // The generic HTML error pages carry it too.
+    expect(page.headers['cache-control']).toBe('no-store');
   });
 
   it('gives /admin/%zz the admin policy', async () => {
