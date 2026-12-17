@@ -117,7 +117,9 @@ test.describe('the shell, signed in', () => {
     await expect(page.getByRole('menu')).toBeVisible();
     await expect(page.getByText(`Signed in as ${adminUsername}`)).toBeVisible();
     await expect(page.getByRole('menuitem', { name: 'Sign out' })).toBeVisible();
-    // Focus is inside the menu: the arrow keys move between its items.
+    // The menu moves focus to its first item a moment after it opens. The arrow key is sent only
+    // once that has happened, or it would move focus from the wrong place.
+    await expect(page.getByRole('menuitem', { name: 'Account' })).toBeFocused();
     await page.keyboard.press('ArrowDown');
     await expect(page.getByRole('menuitem', { name: 'Sign out' })).toBeFocused();
     await page.keyboard.press('Escape');

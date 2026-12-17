@@ -9,7 +9,7 @@ import {
   UnstyledButton,
   VisuallyHidden,
 } from '@mantine/core';
-import { Link } from 'react-router';
+import { Link, useLocation } from 'react-router';
 import { formatCount } from '../../shared/format.js';
 import type { LinkBody } from '../../shared/links.js';
 import { t, type StringKey } from '../../shared/strings.js';
@@ -95,6 +95,8 @@ export function LinkTable({
   onDelete: (link: LinkBody) => void;
 }) {
   const formatDate = useFormatDate();
+  // The detail page leads back to the list as it was left.
+  const from = { listSearch: useLocation().search };
   return (
     <Table.ScrollContainer minWidth={760}>
       <Table
@@ -144,7 +146,13 @@ export function LinkTable({
             return (
               <Table.Tr key={link.id}>
                 <Table.Td>
-                  <Anchor component={Link} to={`/links/${link.id}`} truncate="end" display="block">
+                  <Anchor
+                    component={Link}
+                    to={`/links/${link.id}`}
+                    state={from}
+                    truncate="end"
+                    display="block"
+                  >
                     {displayShortUrl(link.shortUrl)}
                   </Anchor>
                 </Table.Td>
@@ -179,6 +187,7 @@ export function LinkTable({
                     <Button
                       component={Link}
                       to={`/links/${link.id}#stats`}
+                      state={from}
                       variant="default"
                       size="compact-sm"
                       aria-label={t('web.links.statsFor', { keyword: link.keyword })}
@@ -188,6 +197,7 @@ export function LinkTable({
                     <Button
                       component={Link}
                       to={`/links/${link.id}#share`}
+                      state={from}
                       variant="default"
                       size="compact-sm"
                       aria-label={t('web.links.shareFor', { keyword: link.keyword })}

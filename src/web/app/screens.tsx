@@ -3,6 +3,7 @@ import { matchPath } from 'react-router';
 import type { StringKey } from '../../shared/strings.js';
 import { AccountPage } from '../accounts/AccountPage.js';
 import { LoginPage } from '../accounts/LoginPage.js';
+import { LinkDetailPage } from '../links/LinkDetailPage.js';
 import { LinksPage } from '../links/LinksPage.js';
 import { ToolsPage } from '../links/ToolsPage.js';
 import { AboutPage } from '../operations/AboutPage.js';
@@ -56,6 +57,7 @@ export const screens: ScreenDef[] = [
     layout: 'shell',
     nav: { label: 'web.nav.about', order: 50 },
   },
+  { path: '/links/:id', element: <LinkDetailPage />, layout: 'shell', section: '/' },
   { path: '/login', element: <LoginPage />, layout: 'public' },
   { path: '/setup', element: <SetupPage />, layout: 'public' },
 ];
