@@ -8,7 +8,7 @@ import { problemSchema } from '../../shared/problem.js';
  * `application/problem+json` for an error) and the body against the schema, which is the Problem
  * schema for an error. A 204 has no body and no content type. Returns the parsed body.
  */
-export function expectContract<T extends z.ZodType>(
+export function expectContract<T extends z.ZodType = typeof problemSchema>(
   response: LightMyRequestResponse,
   status: number,
   schema?: T,
