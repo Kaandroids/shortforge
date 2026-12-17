@@ -69,7 +69,7 @@ describe('api', () => {
     expect(error.fieldErrors()).toEqual({
       username: 'Too short',
       password: 'Too weak',
-      'query.page': 'Not a number',
+      page: 'Not a number',
     });
   });
 

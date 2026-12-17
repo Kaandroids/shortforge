@@ -1,4 +1,5 @@
 import type { ReactElement } from 'react';
+import { matchPath } from 'react-router';
 import type { StringKey } from '../../shared/strings.js';
 import { AccountPage } from '../accounts/AccountPage.js';
 import { LoginPage } from '../accounts/LoginPage.js';
@@ -17,6 +18,11 @@ export interface ScreenDef {
   layout: 'shell' | 'public';
   /** Present: the screen has a navigation entry, in ascending `order`. */
   nav?: { label: StringKey; order: number };
+  /**
+   * The path of the navigation entry that is active while this screen is shown, for a screen
+   * that belongs under another entry (`/links/:id` under Links). Default: the screen's own path.
+   */
+  section?: string;
 }
 
 export const screens: ScreenDef[] = [
@@ -65,4 +71,16 @@ export function navEntries(defs: readonly ScreenDef[]): NavEntry[] {
   return defs
     .flatMap((def) => (def.layout === 'shell' && def.nav ? [{ path: def.path, ...def.nav }] : []))
     .sort((a, b) => a.order - b.order);
+}
+
+/**
+ * The path of the navigation entry that is active at `pathname`: the screen of the registry that
+ * matches the path gives its `section`, or else its own path.
+ */
+export function activeEntryPath(defs: readonly ScreenDef[], pathname: string): string | undefined {
+  for (const def of defs) {
+    if (def.layout !== 'shell') continue;
+    if (matchPath({ path: def.path, end: true }, pathname) !== null) return def.section ?? def.path;
+  }
+  return undefined;
 }

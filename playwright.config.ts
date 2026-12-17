@@ -32,9 +32,18 @@ export default defineConfig({
     },
     {
       name: 'chromium',
-      testIgnore: ['setup.spec.ts', 'auth.setup.ts', 'about.spec.ts'],
+      testIgnore: ['setup.spec.ts', 'auth.setup.ts', 'about.spec.ts', 'links-counters.spec.ts'],
       dependencies: ['auth'],
       // Several specs type or hold credentials; a trace would record them.
+      use: { ...devices['Desktop Chrome'], trace: 'off' },
+    },
+    // The overall totals of the link list change with every link any spec creates or deletes: this
+    // spec runs alone, after all the others that touch links.
+    {
+      name: 'links-serial',
+      testMatch: 'links-counters.spec.ts',
+      fullyParallel: false,
+      dependencies: ['auth', 'chromium'],
       use: { ...devices['Desktop Chrome'], trace: 'off' },
     },
     // Changes the site name, which the other specs read: it runs after all of them.

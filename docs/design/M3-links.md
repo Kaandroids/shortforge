@@ -622,6 +622,10 @@ Routes are relative to the router's basename `/admin`. Each mockup is a self-con
 - Rows show the date in the site time zone as "Nov 28, 2026" (the M2 date format), not `2026-11-28`.
 - The share links read "Share with Twitter" and "Share with Facebook", and open in a new tab with `rel="noopener noreferrer"`.
 - The detail page shows the punycode form of a Unicode host.
+- `PageHeading` moves focus to the `h1` only when the path changes, not when the query string changes, so a sort, search or page change keeps focus on the control used.
+- The Stats action's accessible name is "Stats of {keyword}", not "Statistics of {keyword}": the name must contain the visible text "Stats" (axe `label-content-name-mismatch`, WCAG 2.5.3). The other actions follow the same pattern.
+- The title text in a row is focusable, and its tooltip shows on focus as well as on hover.
+- A search, filter or sort change from the form always returns to page 1; the summary line is hidden while the requested page is past the last.
 
 **Admin app structure.**
 - **Registry.** `ScreenDef` gains `section?: string`: the path of the navigation entry that is active for the screen. New entries: `/links/:id` (section `/`), `/new` (section `/`); `/` and `/tools` get their real pages. The shell finds the current screen with React Router's `matchPath` over the registry's shell screens and marks the entry `def.section ?? def.path` active, so `/links/5` and `/new` highlight Links.

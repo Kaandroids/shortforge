@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { navEntries, screens, type ScreenDef } from './screens.js';
+import { activeEntryPath, navEntries, screens, type ScreenDef } from './screens.js';
 
 const element = <div />;
 
@@ -26,5 +26,28 @@ describe('the screen registry', () => {
       { path: '/login', element, layout: 'public', nav: { label: 'web.nav.links', order: 1 } },
     ];
     expect(navEntries(defs).map((entry) => entry.path)).toEqual(['/a', '/b']);
+  });
+});
+
+describe('activeEntryPath', () => {
+  const defs: ScreenDef[] = [
+    { path: '/', element, layout: 'shell', nav: { label: 'web.nav.links', order: 10 } },
+    { path: '/links/:id', element, layout: 'shell', section: '/' },
+    { path: '/new', element, layout: 'shell', section: '/' },
+    { path: '/tools', element, layout: 'shell', nav: { label: 'web.nav.tools', order: 20 } },
+    { path: '/login', element, layout: 'public' },
+  ];
+
+  it('gives the section of the screen that matches, or else its own path', () => {
+    expect(activeEntryPath(defs, '/')).toBe('/');
+    expect(activeEntryPath(defs, '/links/5')).toBe('/');
+    expect(activeEntryPath(defs, '/new')).toBe('/');
+    expect(activeEntryPath(defs, '/tools')).toBe('/tools');
+  });
+
+  it('gives nothing for a path no shell screen matches', () => {
+    expect(activeEntryPath(defs, '/links')).toBeUndefined();
+    expect(activeEntryPath(defs, '/nowhere')).toBeUndefined();
+    expect(activeEntryPath(defs, '/login')).toBeUndefined();
   });
 });

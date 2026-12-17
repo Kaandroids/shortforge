@@ -80,7 +80,9 @@ test.describe('the shell, signed in', () => {
     await expect(nav.getByRole('link', { name: 'Links' })).toHaveAttribute('aria-current', 'page');
     await expect(page.getByRole('banner').getByRole('link', { name: 'Shortforge' })).toBeVisible();
     await expect(page.getByRole('button', { name: adminUsername })).toBeVisible();
-    await expect(page.getByRole('main')).toContainText('Link management is not available yet.');
+    await expect(
+      page.getByRole('main').getByRole('form', { name: 'Search and filters' }),
+    ).toBeVisible();
     await expect(page).toHaveTitle('Links · Shortforge');
     expect(problems).toEqual([]);
   });
