@@ -237,6 +237,23 @@ export const linkStatsSchema = z
 
 export type LinkStats = z.infer<typeof linkStatsSchema>;
 
+/** The public subset of a link's figures: no referrers, no link id, nothing about the visitors. */
+export const publicLinkStatsSchema = z
+  .object({
+    link: z.object(linkPart),
+    timezone: z.string(),
+    range: rangeSchema,
+    total: count,
+    series: seriesSchema,
+    last24Hours: hoursSchema,
+    summary: summarySchema,
+    countries: countriesSchema,
+    breakdownFrom: breakdownFromSchema,
+  })
+  .meta({ id: 'PublicLinkStats' });
+
+export type PublicLinkStats = z.infer<typeof publicLinkStatsSchema>;
+
 export const overallStatsSchema = z
   .object({
     timezone: z.string(),
