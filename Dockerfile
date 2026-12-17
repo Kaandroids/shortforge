@@ -47,6 +47,9 @@ COPY --from=country /tmp/country.mmdb ./dist/country.mmdb
 COPY drizzle ./drizzle
 COPY package.json ./
 COPY --chmod=0755 bin/shortforge /usr/local/bin/shortforge
+# The runtime needs only node: npm, npx, yarn and corepack and their dependencies are removed.
+RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack /opt/yarn-* \
+      /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack /usr/local/bin/yarn /usr/local/bin/yarnpkg
 USER node
 EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \

@@ -1,0 +1,9 @@
+# Exceptions to the image scan of the CI `build` job, which fails on a high or critical
+# vulnerability that has a fix. Add an entry only for a finding that cannot be fixed or that
+# does not apply. The reason says why and names the date (YYYY-MM-DD) of the next review.
+ignore:
+  - vulnerability: CVE-2026-38753
+    reason: >-
+      busybox 1.38.0-r9 of the pinned node:22-alpine base; the fixed apk is not in that base
+      image yet. Remove this entry when
+      Dependabot moves the base digest; review again on 2027-01-15.
