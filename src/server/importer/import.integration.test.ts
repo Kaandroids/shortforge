@@ -91,21 +91,16 @@ describeEngines(
       await testDb?.drop();
     });
 
-    it('reads the counts it finds, prints them, exits 0 and writes nothing to PostgreSQL', async () => {
+    it('a dry run prints the report, writes nothing to PostgreSQL and exits 0', async () => {
       const before = await pgCounts();
       const s = streams(env());
-      expect(await runImportCommand(argv(), s.io, prepare)).toBe(0);
-      expect(s.out.join('')).toBe(
-        'YOURLS database read. Nothing was written.\nLinks found  3\nOrphan clicks  2\n',
-      );
-      expect(s.err).toEqual([]);
-      expect(await pgCounts()).toEqual(before);
-    });
-
-    it('does the same with --dry-run', async () => {
-      const s = streams(env());
       expect(await runImportCommand(argv('--dry-run'), s.io, prepare)).toBe(0);
-      expect(s.out.join('')).toContain('Links found  3');
+      const report = s.out.join('');
+      expect(report).toContain('YOURLS import report (dry run: nothing was written)');
+      expect(report).toContain('Links read');
+      expect(report).toMatch(/Orphan clicks\s+2\n/);
+      expect(s.err.join('')).toContain('Batch 1: 3 of 3 links read, 3 imported, 0 skipped');
+      expect(await pgCounts()).toEqual(before);
     });
 
     it('reaches the command through runImportYourls with the real preparation and composition', async () => {
@@ -116,7 +111,7 @@ describeEngines(
         LOG_LEVEL: 'info',
       });
       const { createImportDeps } = await import('../compose.js');
-      const code = await runImportYourls(argv(), {
+      const code = await runImportYourls(argv('--dry-run'), {
         env: s.io.env,
         stdout: s.io.stdout,
         stderr: s.io.stderr,
@@ -125,7 +120,7 @@ describeEngines(
         createDeps: createImportDeps,
       });
       expect(code).toBe(0);
-      expect(s.out.join('')).toContain('Links found  3');
+      expect(s.out.join('')).toContain('YOURLS import report (dry run: nothing was written)');
     });
 
     it('exits 1 for an unknown owner without connecting to YOURLS', async () => {
@@ -227,6 +222,7 @@ describeEngines(
       );
       expect(code).toBe(1);
       expect(s.err.join('')).toBe('The import stopped on an error (ECONNRESET).\n');
+      expect(s.out).toEqual([]);
     });
   },
   skipWithoutDatabase,
