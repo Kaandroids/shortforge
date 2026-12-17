@@ -168,10 +168,8 @@ test('the + page opens in a browser with no session and reaches the public stati
     expect(response?.headers()['cache-control']).toBe('no-store');
     expect(response?.headers()['x-robots-tag']).toBe('noindex');
     expect(response?.headers()['content-security-policy']).toContain("frame-ancestors 'none'");
-    await expect(
-      page.getByRole('heading', { level: 1, name: 'Public statistics page' }),
-    ).toBeVisible();
-    await expect(page.getByText(plain.keyword, { exact: true })).toBeVisible();
+    // The link has no title, so its long URL is the heading.
+    await expect(page.getByRole('heading', { level: 1, name: plain.url })).toBeVisible();
     // No sign-in screen and no redirect into the admin app.
     expect(new URL(page.url()).pathname).toBe(`/${plain.keyword}+`);
     expect(await context.cookies()).toEqual([]);
