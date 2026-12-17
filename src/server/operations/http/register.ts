@@ -4,7 +4,7 @@ import type { Database } from '../database.js';
 import { logRequest } from '../logger.js';
 import {
   createNotFoundHandler,
-  errorHandler,
+  createErrorHandler,
   loggedRequests,
   type NotFoundOptions,
 } from './errors.js';
@@ -30,11 +30,12 @@ export function registerOperationsHttp(app: FastifyInstance, options: Operations
     if (!loggedRequests.has(request)) logRequest({ request, reply });
     done();
   });
-  app.setErrorHandler(errorHandler);
+  app.setErrorHandler(createErrorHandler(options.pages));
   app.setNotFoundHandler(
     createNotFoundHandler({
       shellFallback: options.shellFallback,
       publicPaths: options.publicPaths,
+      pages: options.pages,
     }),
   );
   registerHealth(app, options);
