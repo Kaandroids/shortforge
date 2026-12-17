@@ -339,6 +339,119 @@ describe.skipIf(skipWithoutDatabase)('the authentication matrix', () => {
     });
   });
 
+  describe.each([[0], [1]])('the link routes (session or key), signed in as user %i', (index) => {
+    const own = () => ({ cookie: cookies[index] ?? '' });
+    const withOrigin = () => ({ ...own(), origin: ORIGIN });
+    let id = 0;
+    beforeAll(async () => {
+      const made = await call('POST', '/links', withOrigin(), {
+        url: `https://example.test/matrix-${index}`,
+        keyword: `matrix${index}`,
+      });
+      id = made.json<{ id: number }>().id;
+    });
+    const routes = [
+      ['GET', '/links/expand?keyword=matrix0', undefined, false],
+      ['GET', '/links/{id}', undefined, false],
+      ['POST', '/links', { url: 'https://example.test/matrix-new' }, true],
+      ['PATCH', '/links/{id}', { title: 'Matrix' }, true],
+      ['DELETE', '/links/{id}', undefined, true],
+    ] as const;
+
+    it.each(routes)(
+      '%s %s answers 401 without a credential, before anything else',
+      async (method, path, payload) => {
+        const url = path.replace('{id}', String(id));
+        const response = await call(method, url, { origin: 'https://evil.example' }, payload);
+        expect(response.statusCode).toBe(401);
+        expect(response.headers['www-authenticate']).toBe('Bearer');
+      },
+    );
+
+    it.each(routes)(
+      '%s %s answers 401 for a revoked, unknown or malformed key, even with a valid cookie',
+      async (method, path, payload) => {
+        const url = path.replace('{id}', String(id));
+        for (const bad of [revokedKey, unknownKey, { authorization: 'Bearer test-key' }]) {
+          expect((await call(method, url, bad, payload)).statusCode).toBe(401);
+          expect((await call(method, url, { ...withOrigin(), ...bad }, payload)).statusCode).toBe(
+            401,
+          );
+        }
+      },
+    );
+
+    it.each(routes.filter((route) => route[3]))(
+      '%s %s answers 403 for a session without a matching Origin',
+      async (method, path, payload) => {
+        const url = path.replace('{id}', String(id));
+        for (const headers of [own(), { ...own(), origin: 'https://evil.example' }]) {
+          const response = await call(method, url, headers, payload);
+          expect(response.statusCode).toBe(403);
+          expect(response.json<{ title: string }>().title).toBe('Origin not allowed');
+        }
+      },
+    );
+
+    it.each(routes.filter((route) => !route[3]))(
+      '%s %s lets a session through with or without an Origin',
+      async (method, path, payload) => {
+        const url = path.replace('{id}', String(id));
+        for (const headers of [own(), withOrigin(), { ...own(), origin: 'https://evil.example' }]) {
+          expect((await call(method, url, headers, payload)).statusCode).toBe(200);
+        }
+      },
+    );
+
+    it('lets a valid key use every state-changing route without Origin, and with a foreign one', async () => {
+      const bearer = await bearerFor(db, users[index]?.id ?? '');
+      const foreign = { ...bearer, origin: 'https://evil.example' };
+      expect((await call('PATCH', `/links/${id}`, bearer, { title: 'By key' })).statusCode).toBe(
+        200,
+      );
+      expect((await call('PATCH', `/links/${id}`, foreign, { title: 'By key 2' })).statusCode).toBe(
+        200,
+      );
+      const created = await call('POST', '/links', foreign, {
+        url: `https://example.test/key-${index}`,
+      });
+      expect(created.statusCode).toBe(201);
+      const removed = await call('DELETE', `/links/${created.json<{ id: number }>().id}`, bearer);
+      expect(removed.statusCode).toBe(204);
+    });
+
+    it('lets the cookie decide when Authorization has another scheme', async () => {
+      const headers = { ...withOrigin(), authorization: 'Basic dXNlcjpwdw==' };
+      expect((await call('GET', `/links/${id}`, headers)).statusCode).toBe(200);
+      expect(
+        (await call('GET', `/links/${id}`, { authorization: 'Basic dXNlcjpwdw==' })).statusCode,
+      ).toBe(401);
+    });
+
+    it('answers 401 before it looks at the body, and 400 for a signed-in caller', async () => {
+      expect((await call('POST', '/links', { origin: ORIGIN }, { url: 5 })).statusCode).toBe(401);
+      expect((await call('POST', '/links', withOrigin(), { url: 5 })).statusCode).toBe(400);
+      expect((await call('PATCH', '/links/x', withOrigin(), {})).statusCode).toBe(400);
+    });
+
+    it('lets each user edit and delete the link of the other', async () => {
+      const otherIndex = index === 0 ? 1 : 0;
+      const theirs = await call(
+        'POST',
+        '/links',
+        { cookie: cookies[otherIndex] ?? '', origin: ORIGIN },
+        {
+          url: `https://example.test/theirs-${index}`,
+        },
+      );
+      const theirId = theirs.json<{ id: number }>().id;
+      expect(
+        (await call('PATCH', `/links/${theirId}`, withOrigin(), { title: 'Mine now' })).statusCode,
+      ).toBe(200);
+      expect((await call('DELETE', `/links/${theirId}`, withOrigin())).statusCode).toBe(204);
+    });
+  });
+
   describe('GET /me (session or key)', () => {
     it('answers 401 without a credential, and the user for a session', async () => {
       expect((await call('GET', '/me')).statusCode).toBe(401);
