@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mockup: link statistics panel (M4)</title>
+<style>
+/* Mantine defaults with the M2 theme: primary blue, primaryShade 8, dimmed gray.7, error red.9. */
+:root{--font:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+--primary:#1971c2;--primary-light:#e7f5ff;--red:#c92a2a;--red-light:#fff5f5;--yellow-light:#fff9db;--yellow:#7c5800;
+--gray0:#f8f9fa;--gray1:#f1f3f5;--gray2:#e9ecef;--gray3:#dee2e6;--gray4:#ced4da;--dimmed:#495057;--text:#000;--radius:4px}
+*{box-sizing:border-box}body{margin:0;font-family:var(--font);font-size:16px;line-height:1.55;color:var(--text);background:#fff}
+.mock-caption{background:#212529;color:#fff;font-size:13px;padding:8px 16px}.mock-caption b{font-weight:600}
+.frame{border:1px solid var(--gray3);border-radius:8px;overflow:hidden;margin:16px;background:#fff}
+.frame>.label{font-size:12px;font-weight:600;color:var(--dimmed);background:var(--gray1);padding:6px 12px;border-bottom:1px solid var(--gray3);text-transform:uppercase;letter-spacing:.03em}
+.states{display:grid;grid-template-columns:repeat(auto-fill,minmax(460px,1fr))}
+header.shell{height:60px;border-bottom:1px solid var(--gray3);display:flex;align-items:center;gap:8px;padding:0 16px;background:#fff}
+.brand{font-weight:700;font-size:18px;margin-right:16px;color:var(--text);text-decoration:none}
+nav.main{display:flex;gap:4px;flex:1}nav.main a{font-size:14px;font-weight:500;color:var(--text);text-decoration:none;padding:6px 12px;border-radius:var(--radius)}
+nav.main a[aria-current=page]{background:var(--primary-light);color:var(--primary)}
+.usermenu{display:flex;align-items:center;gap:8px;font-size:14px;font-weight:500;padding:4px 10px;border:0;background:none;font-family:inherit}
+.avatar{width:26px;height:26px;border-radius:50%;background:var(--primary-light);color:var(--primary);display:inline-flex;align-items:center;justify-content:center;font-size:12px;font-weight:700}
+main.content{padding:24px 32px;max-width:900px}main.public{padding:24px;max-width:860px;margin:0 auto}
+.row{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:16px;flex-wrap:wrap}
+h1{font-size:28px;line-height:1.3;margin:0;font-weight:700}h2{font-size:18px;margin:0 0 12px;font-weight:700}h3{font-size:16px;margin:0 0 8px}
+p{margin:0 0 12px}.dimmed{color:var(--dimmed)}.small{font-size:14px}.xs{font-size:12px}a{color:var(--primary)}
+.paper{border:1px solid var(--gray3);border-radius:8px;padding:16px;margin-bottom:16px;background:#fff}
+dl{display:grid;grid-template-columns:130px 1fr;gap:8px 12px;margin:0;font-size:14px}dt{color:var(--dimmed)}dd{margin:0;overflow-wrap:anywhere}
+.input{height:36px;border:1px solid var(--gray4);border-radius:var(--radius);padding:0 12px;font-size:14px;background:#fff;display:inline-flex;align-items:center;min-width:150px}
+.input.ro{background:var(--gray0);width:300px}.input.err{border-color:var(--red);color:var(--red)}
+.field{display:inline-flex;flex-direction:column;gap:2px;margin-right:8px}.field label{font-size:14px;font-weight:500}.field .error{font-size:12px;color:var(--red)}
+.textarea{border:1px solid var(--gray4);border-radius:var(--radius);padding:8px 12px;font-size:14px;min-height:64px;width:100%}
+.btn{display:inline-flex;align-items:center;justify-content:center;height:36px;padding:0 18px;border-radius:var(--radius);font-size:14px;font-weight:600;font-family:inherit;border:1px solid transparent;cursor:pointer;text-decoration:none}
+.btn-filled{background:var(--primary);color:#fff}.btn-default{background:#fff;color:var(--text);border-color:var(--gray4)}.btn-outline{background:#fff;color:var(--primary);border-color:var(--primary)}
+.btn-subtle{background:none;color:var(--primary);padding:0 8px;height:30px;font-size:13px}.btn-sm{height:30px;padding:0 12px;font-size:13px}
+.actions{display:flex;gap:8px;flex-wrap:wrap}
+.alert{border-radius:var(--radius);padding:10px 14px;font-size:14px;margin:0 0 16px}.alert-red{background:var(--red-light);color:var(--red)}.alert-yellow{background:var(--yellow-light);color:var(--yellow)}
+.skel{height:14px;border-radius:4px;background:linear-gradient(90deg,var(--gray2),var(--gray1),var(--gray2));margin-bottom:10px}
+code{font-family:var(--mono);font-size:13px;background:var(--gray1);padding:1px 5px;border-radius:3px}
+.tabs{display:flex;gap:0;border-bottom:2px solid var(--gray3);margin-bottom:16px}
+.tab{padding:10px 16px;font-size:14px;font-weight:500;border:0;background:none;font-family:inherit;border-bottom:2px solid transparent;margin-bottom:-2px;color:var(--text);cursor:pointer}
+.tab[aria-selected=true]{border-bottom-color:var(--primary);color:var(--primary);font-weight:600}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;margin-bottom:16px}
+.kpi{border:1px solid var(--gray3);border-radius:8px;padding:12px}.kpi .v{font-size:24px;font-weight:700;line-height:1.2;display:block}.kpi .l{font-size:13px;color:var(--dimmed)}
+.seg{display:inline-flex;background:var(--gray1);border-radius:var(--radius);padding:3px;gap:2px;margin:0 12px 8px 0;vertical-align:middle}
+.seg span{font-size:13px;font-weight:500;padding:4px 12px;border-radius:3px;color:var(--text)}.seg span.on{background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.15)}
+.seg span.off{color:#adb5bd}
+.controls{margin-bottom:8px}.controls .lbl{font-size:13px;color:var(--dimmed);margin-right:6px}
+.chart{border:1px solid var(--gray2);border-radius:8px;padding:8px;margin:8px 0}
+.chart svg{display:block;width:100%;height:auto}
+table{border-collapse:collapse;width:100%;font-size:14px}th{text-align:left;font-weight:600;border-bottom:1px solid var(--gray3);padding:6px 8px}td{border-bottom:1px solid var(--gray2);padding:6px 8px}
+td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
+tr.best td{font-weight:700;background:var(--primary-light)}
+.badge{display:inline-block;font-size:11px;font-weight:700;text-transform:uppercase;padding:1px 8px;border-radius:999px;background:var(--primary-light);color:var(--primary);margin-left:6px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.donutwrap{display:flex;gap:16px;align-items:center}
+.legend{font-size:13px;list-style:none;padding:0;margin:0}.legend li{display:flex;align-items:center;gap:6px;margin-bottom:2px}.sw{width:10px;height:10px;border-radius:2px;display:inline-block}
+.summary{list-style:none;padding:0;margin:0;font-size:14px}.summary li{display:flex;justify-content:space-between;border-bottom:1px solid var(--gray2);padding:6px 0}
+footer.attr{font-size:12px;color:var(--dimmed);text-align:center;padding:16px 0 4px;border-top:1px solid var(--gray2);margin-top:8px}
+.noscript{background:var(--yellow-light);color:var(--yellow);padding:10px 14px;font-size:14px;border-radius:var(--radius)}
+.toggle{font-size:13px;font-weight:600;color:var(--primary);background:none;border:0;padding:4px 0;font-family:inherit;cursor:pointer}
+</style>
+</head>
+<body>
+<div class="mock-caption"><b>Mockup: link statistics panel</b> · <code style="background:#343a40;color:#fff">/admin/links/42?range=30d&amp;granularity=day#stat_tab_traffic</code> · issue 12 (#53) · inside the shell, in the statistics section of the M3 link detail page (registered through <code style="background:#343a40;color:#fff">panels.tsx</code>) · follows the link statistics prototype, without the Technology tab and the same-URL option (M6). Not functional.</div>
+
+<div class="frame">
+  <div class="label">Page · Traffic statistics, 30 days, Day</div>
+  <header class="shell">
+    <a class="brand" href="#">Shortforge</a>
+    <nav class="main" aria-label="Main"><a href="#" aria-current="page">Links</a><a href="#">Tools</a><a href="#">Users</a><a href="#">Account</a><a href="#">About</a></nav>
+    <button class="usermenu"><span class="avatar" aria-hidden="true">A</span>alice <span aria-hidden="true">&#9662;</span></button>
+  </header>
+  <main class="content" id="content">
+    <p class="small"><a href="#">&larr; Back to links</a></p>
+    <div class="row"><h1>sho.rt/abc</h1><div class="actions"><button class="btn btn-default">Edit</button><button class="btn btn-default" style="color:#c92a2a;border-color:#c92a2a">Delete</button></div></div>
+    <div class="paper"><dl>
+      <dt>Long URL</dt><dd><a href="#" rel="noopener noreferrer">https://example.com/reports/2026/q3-summary-and-outlook-for-the-board</a></dd>
+      <dt>Title</dt><dd>Quarterly report</dd>
+      <dt>Created</dt><dd>Sep 2, 2026, 9:14 AM by alice</dd>
+      <dt>Clicks</dt><dd>1,284 · <a href="#stats">View statistics</a></dd></dl>
+      <p class="xs dimmed" style="margin:8px 0 0">… short URL with Copy, Updated, and the Share box of M3, unchanged …</p></div>
+    <section class="paper" id="stats" aria-labelledby="stats-h">
+      <div class="row" style="margin-bottom:8px"><h2 id="stats-h" style="margin:0">Statistics</h2><span class="small"><span class="dimmed">Times in Europe/Berlin · </span><a href="#">Public statistics page</a></span></div>
+      <div class="tabs" role="tablist" aria-label="Statistics sections">
+        <button class="tab" role="tab" aria-selected="true" id="t1">Traffic statistics</button>
+        <button class="tab" role="tab" aria-selected="false">Traffic location</button>
+        <button class="tab" role="tab" aria-selected="false">Traffic sources</button>
+      </div>
+      <div id="stat_tab_traffic" role="tabpanel" aria-labelledby="t1">
+        <div class="kpis">
+          <div class="kpi"><span class="v">1,284</span><span class="l">Total clicks</span></div>
+          <div class="kpi"><span class="v">80</span><span class="l">Last 7 days · 11.4 per day</span></div>
+          <div class="kpi"><span class="v">Oct 14, 2026</span><span class="l">Best day · 41 clicks</span></div>
+          <div class="kpi"><span class="v">12.5</span><span class="l">Per day since creation</span></div>
+        </div>
+        <div class="controls">
+          <span class="lbl">Range</span><span class="seg" role="radiogroup" aria-label="Range"><span>Last 24 hours</span><span>7 days</span><span class="on">30 days</span><span>12 months</span><span>All time</span><span>Custom</span></span>
+          <span class="lbl">Granularity</span><span class="seg" role="radiogroup" aria-label="Granularity"><span class="on">Day</span><span>Week</span><span>Month</span></span>
+        </div>
+        <div class="chart" role="img" aria-label="Clicks per day, Nov 15, 2026 to Dec 14, 2026">
+          <svg viewBox="0 0 770 180" aria-hidden="true">
+            <g stroke="#e9ecef"><line x1="30" y1="20" x2="760" y2="20"/><line x1="30" y1="80" x2="760" y2="80"/><line x1="30" y1="160" x2="760" y2="160"/></g>
+            <g font-size="11" fill="#495057"><text x="4" y="24">25</text><text x="4" y="84">13</text><text x="10" y="164">0</text>
+            <text x="22" y="176">Nov 15</text><text x="196" y="176">Nov 22</text><text x="370" y="176">Nov 29</text><text x="544" y="176">Dec 6</text><text x="716" y="176">Dec 13</text></g>
+            <polyline fill="none" stroke="#1971c2" stroke-width="2.5" points="30.0,81.6 54.8,109.6 79.7,70.4 104.5,92.8 129.3,115.2 154.1,137.6 179.0,143.2 203.8,76.0 228.6,59.2 253.4,36.8 278.3,64.8 303.1,87.2 327.9,126.4 352.8,132.0 377.6,53.6 402.4,25.6 427.2,42.4 452.1,76.0 476.9,98.4 501.7,120.8 526.6,126.4 551.4,64.8 576.2,48.0 601.0,70.4 625.9,92.8 650.7,109.6 675.5,132.0 700.3,137.6 725.2,87.2 750.0,42.4"/>
+          </svg>
+        </div>
+        <button class="toggle" aria-expanded="false">Show as table</button>
+        <h3 style="margin-top:12px">Summary</h3>
+        <ul class="summary">
+          <li><span>Last 24 hours</span><span>12 clicks · 0.5 per hour</span></li>
+          <li><span>Last 7 days</span><span>80 clicks · 11.4 per day</span></li>
+          <li><span>Last 30 days</span><span>382 clicks · 12.7 per day</span></li>
+          <li><span>All time</span><span>1,284 clicks · 12.5 per day</span></li>
+          <li><span>Created</span><span>Sep 2, 2026 (about 103 days ago)</span></li>
+        </ul>
+      </div>
+    </section>
+  </main>
+</div>
+
+<div class="frame">
+  <div class="label">Traffic sources tab (#stat_tab_sources), range All time</div>
+  <main class="content">
+    <div class="tabs" role="tablist"><button class="tab" role="tab" aria-selected="false">Traffic statistics</button><button class="tab" role="tab" aria-selected="false">Traffic location</button><button class="tab" role="tab" aria-selected="true">Traffic sources</button></div>
+    <section id="stat_tab_sources" role="tabpanel">
+      <p class="small dimmed">Country and source details cover Sep 2, 2026 to Dec 14, 2026. Older clicks keep only their daily counts (kept for 180 days).</p>
+      <div class="grid2">
+        <div>
+          <h3>Referrer hosts</h3>
+          <div class="donutwrap"><div class="chart" role="img" aria-label="Referred clicks by host, top 20 and other" style="width:170px;flex:none"><svg viewBox="0 0 160 160" aria-hidden="true">
+<circle r="60" cx="80" cy="80" fill="none" stroke="#1971c2" stroke-width="28" stroke-dasharray="216.4 160.6" stroke-dashoffset="0.0" transform="rotate(-90 80 80)"/>
+<circle r="60" cx="80" cy="80" fill="none" stroke="#2f9e44" stroke-width="28" stroke-dasharray="99.1 277.9" stroke-dashoffset="-216.4" transform="rotate(-90 80 80)"/>
+<circle r="60" cx="80" cy="80" fill="none" stroke="#868e96" stroke-width="28" stroke-dasharray="61.4 315.6" stroke-dashoffset="-315.6" transform="rotate(-90 80 80)"/></svg></div>
+          <ul class="legend" aria-hidden="true"><li><span class="sw" style="background:#1971c2"></span>news.example.org</li><li><span class="sw" style="background:#2f9e44"></span>t.co</li><li><span class="sw" style="background:#868e96"></span>Other</li></ul></div>
+          <table><thead><tr><th scope="col">Host</th><th scope="col" class="num">Clicks</th></tr></thead>
+          <tbody><tr><td>news.example.org</td><td class="num">310</td></tr><tr><td>t.co</td><td class="num">142</td></tr><tr><td>Other</td><td class="num">88</td></tr></tbody></table>
+        </div>
+        <div>
+          <h3>Direct vs Referrer Traffic</h3>
+          <div class="donutwrap"><div class="chart" role="img" aria-label="Direct and referred clicks" style="width:170px;flex:none"><svg viewBox="0 0 160 160" aria-hidden="true">
+<circle r="60" cx="80" cy="80" fill="none" stroke="#1971c2" stroke-width="28" stroke-dasharray="218.4 158.5" stroke-dashoffset="0.0" transform="rotate(-90 80 80)"/>
+<circle r="60" cx="80" cy="80" fill="none" stroke="#e8590c" stroke-width="28" stroke-dasharray="158.5 218.4" stroke-dashoffset="-218.4" transform="rotate(-90 80 80)"/></svg></div>
+          <ul class="legend" aria-hidden="true"><li><span class="sw" style="background:#1971c2"></span>Direct</li><li><span class="sw" style="background:#e8590c"></span>Referrer</li></ul></div>
+          <table><thead><tr><th scope="col">Type</th><th scope="col" class="num">Clicks</th></tr></thead>
+          <tbody><tr><td>Direct</td><td class="num">744</td></tr><tr><td>Referrer</td><td class="num">540</td></tr></tbody></table>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<div class="states">
+  <div class="frame"><div class="label">Table open, best day highlighted (12 months, Week)</div>
+    <main class="content">
+      <button class="toggle" aria-expanded="true">Hide table</button>
+      <table><thead><tr><th scope="col">Week of</th><th scope="col" class="num">Clicks</th></tr></thead>
+      <tbody><tr><td>Sep 28, 2026</td><td class="num">96</td></tr><tr><td>Oct 5, 2026</td><td class="num">88</td></tr>
+      <tr class="best"><td>Oct 12, 2026 <span class="badge">best day Oct 14</span></td><td class="num">131</td></tr>
+      <tr><td>Oct 19, 2026</td><td class="num">72</td></tr><tr><td colspan="2" class="xs dimmed">… one row per week …</td></tr></tbody></table>
+      <p class="xs dimmed" style="margin:8px 0 0">With Day granularity the best day's own row is highlighted.</p>
+    </main></div>
+
+  <div class="frame"><div class="label">Custom range over the bounds (400)</div>
+    <main class="content">
+      <div class="controls"><span class="lbl">Range</span><span class="seg"><span>Last 24 hours</span><span>7 days</span><span>30 days</span><span>12 months</span><span>All time</span><span class="on">Custom</span></span></div>
+      <div style="display:flex;align-items:flex-start;gap:8px;margin-bottom:12px;flex-wrap:wrap">
+        <div class="field"><label>From</label><span class="input err" aria-invalid="true">2020-01-01</span><span class="error">Choose a later start date or a coarser granularity: at most 366 days, 156 weeks or 120 months</span></div>
+        <div class="field"><label>To</label><span class="input">2026-12-14</span></div>
+        <button class="btn btn-filled" style="margin-top:24px">Apply</button>
+      </div>
+      <div class="alert alert-red" role="alert" style="margin:0">The range was not drawn. Choose a later start date or a coarser granularity.</div>
+    </main></div>
+
+  <div class="frame"><div class="label">No clicks in the window</div>
+    <main class="content">
+      <p class="small dimmed">No traffic yet. Get some clicks first!</p>
+      <p class="small dimmed">Traffic location: No country data.</p>
+      <p class="small dimmed" style="margin:0">Traffic sources: No referrer data.</p>
+    </main></div>
+
+  <div class="frame"><div class="label">Only direct traffic</div>
+    <main class="content">
+      <h3>Direct vs Referrer Traffic</h3>
+      <table><thead><tr><th scope="col">Type</th><th scope="col" class="num">Clicks</th></tr></thead><tbody><tr><td>Direct</td><td class="num">17</td></tr><tr><td>Referrer</td><td class="num">0</td></tr></tbody></table>
+      <p class="xs dimmed" style="margin:8px 0 0">The host list is empty; "No referrer data." is not shown, because the link has clicks.</p>
+    </main></div>
+
+  <div class="frame"><div class="label">Loading</div>
+    <main class="content" aria-busy="true"><div class="kpis"><div class="kpi"><div class="skel"></div></div><div class="kpi"><div class="skel"></div></div><div class="kpi"><div class="skel"></div></div></div><div class="skel" style="height:140px"></div></main></div>
+
+  <div class="frame"><div class="label">Error, and link deleted meanwhile</div>
+    <main class="content">
+      <div class="alert alert-red" role="alert"><b>The statistics could not be loaded. Try again later.</b><br>Request id: <code>9d3c6a51-0f2e-4f7b-8c44-1b2e7a6d5c90</code></div>
+      <button class="btn btn-default" style="margin-bottom:16px">Try again</button>
+      <p class="small dimmed" style="margin:0">This link does not exist.</p>
+    </main></div>
+</div>
+</body>
+</html>
