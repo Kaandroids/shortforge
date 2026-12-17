@@ -1,0 +1,5 @@
+# Throwaway CI database password (32 hex digits, required by initdb/10-shortforge-role.sh),
+# flagged in one earlier commit; the lines now carry gitleaks:allow.
+d6427d621c6d6d7b24850841d26ae9f017dfd442:.github/workflows/ci.yml:generic-api-key:196
+d6427d621c6d6d7b24850841d26ae9f017dfd442:.github/workflows/ci.yml:generic-api-key:218
+d6427d621c6d6d7b24850841d26ae9f017dfd442:.github/workflows/ci.yml:generic-api-key:258

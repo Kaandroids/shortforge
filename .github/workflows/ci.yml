@@ -236,7 +236,7 @@ jobs:
               grep -q "${expected}" "${dir}/stderr" || { echo "case ${case_name}: missing '${expected}'"; exit 1; }
             fi
           }
-          password=0123456789abcdef0123456789abcdef
+          password=0123456789abcdef0123456789abcdef # gitleaks:allow (throwaway test value)
           public=PUBLIC_URL=http://localhost:3000
           version=SHORTFORGE_VERSION=1.0.0
           superuser=POSTGRES_USER=postgres
@@ -258,7 +258,7 @@ jobs:
         run: |
           export PUBLIC_URL=http://localhost:3000 SHORTFORGE_VERSION=1.0.0 POSTGRES_USER=postgres \
             POSTGRES_PASSWORD=ci-only POSTGRES_DB=shortforge SHORTFORGE_DB_USER=shortforge \
-            SHORTFORGE_DB_PASSWORD=0123456789abcdef0123456789abcdef SHORTFORGE_DOMAIN=links.example.com
+            SHORTFORGE_DB_PASSWORD=0123456789abcdef0123456789abcdef SHORTFORGE_DOMAIN=links.example.com # gitleaks:allow
           count=0
           for overlay in compose.*.yaml; do
             echo "compose.yaml + ${overlay}"
@@ -309,7 +309,7 @@ jobs:
       POSTGRES_PASSWORD: ci-only
       POSTGRES_DB: shortforge
       SHORTFORGE_DB_USER: shortforge
-      SHORTFORGE_DB_PASSWORD: 0123456789abcdef0123456789abcdef
+      SHORTFORGE_DB_PASSWORD: 0123456789abcdef0123456789abcdef # gitleaks:allow (throwaway, this job only)
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
