@@ -62,8 +62,9 @@ describe('verifyCountryFile', () => {
   });
 
   it('fails when the unpacked file is larger than 256 MB', () => {
-    // 257 MB of zeros packs to about 250 KB.
-    const big = gzipSync(Buffer.alloc(257 * 1024 * 1024));
+    // 257 repeated chunks of 1 MB pack to about 250 KB.
+    const chunk = Buffer.alloc(1024 * 1024);
+    const big = gzipSync(Buffer.concat(Array.from({ length: 257 }, () => chunk)));
     expect(() => verifyCountryFile(big, pinFor(big))).toThrow(/cannot be unpacked/);
   });
 });
@@ -80,8 +81,13 @@ describe('parseCountryPin', () => {
     expect(parseCountryPin(valid)).toEqual(valid);
   });
 
-  it('accepts a local stub address, and nothing else that is not https', () => {
-    expect(() => parseCountryPin({ ...valid, url: 'http://127.0.0.1:8080/x.gz' })).not.toThrow();
+  it('refuses a local http address by default, and accepts it only with the option', () => {
+    const local = { ...valid, url: 'http://127.0.0.1:8080/x.gz' };
+    expect(() => parseCountryPin(local)).toThrow(/url/);
+    expect(() => parseCountryPin(local, { allowLocalHttp: true })).not.toThrow();
+  });
+
+  it('refuses every other address that is not https', () => {
     for (const url of [
       'http://download.db-ip.com/x.gz',
       'ftp://x/y',

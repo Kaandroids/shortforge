@@ -106,7 +106,7 @@ jobs:
             const found = new Reader(readFileSync('/app/dist/country.mmdb')).get(process.env.PROBE_ADDRESS)?.country?.iso_code;
             if (found !== process.env.PROBE_COUNTRY) throw new Error('probe answered ' + found);
           "
-          docker run --rm --entrypoint sh shortforge:ci -c "grep -q '\"date\": \"${month}\"' /app/dist/third-party.json"
+          docker run --rm --entrypoint sh -e "MONTH=${month}" shortforge:ci -c 'grep -q "\"date\": \"${MONTH}\"" /app/dist/third-party.json'
       - name: Check that the image contains the migrations
         run: docker run --rm --entrypoint sh shortforge:ci -c 'test -f /app/drizzle/meta/_journal.json && ls /app/drizzle/*.sql'
       - name: Check the Caddyfile

@@ -175,7 +175,7 @@ The M3 table holds, with these additions:
 
 | File | May import | Never imports |
 |---|---|---|
-| `src/server/stats/**` | `src/shared`, its own files, `../operations/index.js`, `../api/index.js`, `../links/index.js`, `drizzle-orm`, `fastify`, `bowser` and `isbot` (only `fields.ts`), `maxmind` (only `country-db.ts`), `node:*` | deep paths of other modules (except below), `redirect`, `accounts`, `app.ts`, `cli.ts`, `src/server/test` |
+| `src/server/stats/**` | `src/shared`, its own files, `../operations/index.js`, `../api/index.js`, `../links/index.js`, `drizzle-orm`, `fastify`, `bowser` and `isbot` (only `fields.ts`), `maxmind` (only `country-db.ts` and `country-file.ts`), `node:*` | deep paths of other modules (except below), `redirect`, `accounts`, `app.ts`, `cli.ts`, `src/server/test` |
 | `src/server/stats/schema.ts` | also `../links/schema.js`, and nothing of the application but schema files | — |
 | `src/server/redirect/**` | `src/shared`, its own files, `../operations/index.js`, `../links/index.js`, `../stats/index.js` (types only), `../api/index.js` (only `createAttemptLimit`, for the click cap), `fastify`, `node:*` | deep paths, `accounts`, `app.ts`, `cli.ts`, `src/server/test` |
 | `src/server/accounts/**`, `operations/**`, `api/**`, `links/**` | as in M3 | `stats`, `redirect` (no cycle) |
@@ -353,7 +353,7 @@ The fixed lists (exact strings as Bowser names them): `BROWSERS` = Chrome, Chrom
   RUN pnpm exec tsx scripts/fetch-country-db.ts scripts/country-db.json /tmp/country.mmdb
   ```
 
-  and the runtime stage gains `COPY --from=country /tmp/country.mmdb ./dist/country.mmdb`. `country-file.ts` imports only `node:*` and `maxmind` (which `deps` has), so the stage needs nothing else. `verifyCountryFile(gz, pin)` checks the SHA-256 of the download, gunzips it with `zlib.gunzipSync(gz, { maxOutputLength: 268_435_456 })` (256 MB; a larger output fails), opens it with `maxmind`'s `Reader` and requires the probe to answer the pinned country. The script fetches with a 120-second timeout and a 128 MB cap on the download, and writes the file only after every check passed; any failure exits non-zero and fails the build.
+  and the runtime stage gains `COPY --from=country /tmp/country.mmdb ./dist/country.mmdb`. `country-file.ts` imports only `node:*` and `maxmind` (which `deps` has), so the stage needs nothing else. `verifyCountryFile(gz, pin)` checks the SHA-256 of the download, gunzips it with `zlib.gunzipSync(gz, { maxOutputLength: 268_435_456 })` (256 MB; a larger output fails), opens it with `maxmind`'s `Reader` and requires the probe to answer the pinned country. The script fetches with a 120-second timeout and a 32 MB cap on the download, and writes the file only after every check passed; any failure exits non-zero and fails the build.
 
 #### `recordClick(linkId, fields, options)` (`record.ts`, issue 1)
 

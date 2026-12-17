@@ -26,8 +26,8 @@ function hasKeys(value: Record<string, unknown>, keys: readonly string[]): boole
   return own.length === keys.length && keys.every((key) => own.includes(key));
 }
 
-/** Where the file may come from: HTTPS, or a local stub server (tests of the fetch script). */
-function isAllowedUrl(text: string): boolean {
+/** Where the file may come from: HTTPS only, or also a local stub server when `allowLocalHttp`. */
+function isAllowedUrl(text: string, allowLocalHttp: boolean): boolean {
   let url: URL;
   try {
     url = new URL(text);
@@ -35,11 +35,17 @@ function isAllowedUrl(text: string): boolean {
     return false;
   }
   if (url.username !== '' || url.password !== '') return false;
-  return url.protocol === 'https:' || (url.protocol === 'http:' && url.hostname === '127.0.0.1');
+  return (
+    url.protocol === 'https:' ||
+    (allowLocalHttp && url.protocol === 'http:' && url.hostname === '127.0.0.1')
+  );
 }
 
 /** Validates the content of `scripts/country-db.json`. Throws an `Error` that names the field. */
-export function parseCountryPin(json: unknown): CountryPin {
+export function parseCountryPin(
+  json: unknown,
+  options: { allowLocalHttp?: boolean } = {},
+): CountryPin {
   if (!isRecord(json) || !hasKeys(json, ['month', 'url', 'sha256', 'probe'])) {
     throw new Error('country pin: expected exactly month, url, sha256 and probe');
   }
@@ -47,7 +53,7 @@ export function parseCountryPin(json: unknown): CountryPin {
   if (typeof month !== 'string' || !/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) {
     throw new Error('country pin: month must be YYYY-MM');
   }
-  if (typeof url !== 'string' || !isAllowedUrl(url)) {
+  if (typeof url !== 'string' || !isAllowedUrl(url, options.allowLocalHttp === true)) {
     throw new Error('country pin: url must be an https address');
   }
   if (typeof sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(sha256)) {

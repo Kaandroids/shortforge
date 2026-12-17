@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -10,6 +10,9 @@ import { FIXTURE_ADDRESSES, writeCountryFixture } from '../src/server/test/mmdb.
 import { fetchCountryDb } from './fetch-country-db.js';
 
 // A stub server on 127.0.0.1 serves the gzipped fixture; the test never reaches DB-IP.
+// Only the test path allows the local http address; the command line never does.
+const local = { allowLocalHttp: true };
+
 describe('fetch-country-db', () => {
   const dir = mkdtempSync(join(tmpdir(), 'sf-fetch-'));
   const fixturePath = join(dir, 'fixture.mmdb');
@@ -52,15 +55,15 @@ describe('fetch-country-db', () => {
 
   it('writes the unpacked file when the checksum and the probe are right', async () => {
     const out = join(dir, 'right.mmdb');
-    await fetchCountryDb(pin('right'), out);
+    await fetchCountryDb(pin('right'), out, local);
     expect(readFileSync(out).equals(readFileSync(fixturePath))).toBe(true);
   });
 
   it('fails on a wrong checksum and writes nothing', async () => {
     const out = join(dir, 'wrong.mmdb');
-    await expect(fetchCountryDb(pin('wrong', { sha256: 'b'.repeat(64) }), out)).rejects.toThrow(
-      /checksum mismatch/,
-    );
+    await expect(
+      fetchCountryDb(pin('wrong', { sha256: 'b'.repeat(64) }), out, local),
+    ).rejects.toThrow(/checksum mismatch/);
     expect(existsSync(out)).toBe(false);
     expect(existsSync(`${out}.part`)).toBe(false);
   });
@@ -71,16 +74,29 @@ describe('fetch-country-db', () => {
       fetchCountryDb(
         pin('probe', { probe: { address: FIXTURE_ADDRESSES.gb, country: 'FR' } }),
         out,
+        local,
       ),
     ).rejects.toThrow(/probe mismatch/);
     expect(existsSync(out)).toBe(false);
   });
 
+  it('refuses a local http address without the test option', async () => {
+    await expect(fetchCountryDb(pin('plain'), join(dir, 'plain.mmdb'))).rejects.toThrow(/url/);
+  });
+
+  it('removes the partial file when the write fails', async () => {
+    // The output is a directory, so the rename fails after the partial file was written.
+    const out = join(dir, 'a-directory');
+    mkdirSync(out);
+    await expect(fetchCountryDb(pin('rename'), out, local)).rejects.toThrow();
+    expect(existsSync(`${out}.part`)).toBe(false);
+  });
+
   it('fails when the server answers an error', async () => {
     const out = join(dir, 'missing.mmdb');
-    await expect(fetchCountryDb(pin('missing', { url: `${base}/gone.gz` }), out)).rejects.toThrow(
-      /HTTP 404/,
-    );
+    await expect(
+      fetchCountryDb(pin('missing', { url: `${base}/gone.gz` }), out, local),
+    ).rejects.toThrow(/HTTP 404/);
     expect(existsSync(out)).toBe(false);
   });
 });
