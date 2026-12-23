@@ -68,6 +68,8 @@ describe.skipIf(skipWithoutDatabase)('the statistics endpoints against PostgreSQ
   ): Promise<Built> {
     const config = testConfig({ SITE_TIMEZONE: 'Europe/Berlin', ...env });
     const built = await statsApp(db, config, {
+      // Clicks are recorded on the clock the figures are read with, not on the real date.
+      redirect: { now: () => clock.getTime() },
       stats: {
         ...seams,
         now: () => clock,

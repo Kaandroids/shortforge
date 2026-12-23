@@ -59,6 +59,8 @@ describe.skipIf(skipWithoutDatabase)('the public statistics endpoint against Pos
   async function build(env: Record<string, string> = {}): Promise<StatsTestApp> {
     const config: Config = testConfig({ SITE_TIMEZONE: 'Europe/Berlin', ...env });
     const app = await statsApp(db, config, {
+      // Clicks are recorded on the clock the figures are read with, not on the real date.
+      redirect: { now: () => clock.getTime() },
       stats: {
         now: () => clock,
         inReadTransaction: () => {
