@@ -54,6 +54,10 @@ M3 recorded these requirements for M4; this design meets them in the places name
 
 The code and security reviews of this design changed: browser and OS names from a fixed list; IP-literal referrers counted as direct; a gate of 2 statistics reads with a 60-second cache of public answers; a server-side `statement_timeout` of 5 s on every pool connection; a cap of 10 recorded clicks per minute per address and link; a 2-second drain and the parallel stop of the scheduler on shutdown; the order of checks on the public route; malformed percent-encodings and every other public 404 answered with the one 404 page; the exact Dockerfile `country` stage; the Caddy log rule for prefix paths; a separate `latency` Playwright project; more tests. [ADR 0028](../adr/0028-bounded-click-writer-and-lookup-time-limit.md) now supersedes ADR 0007 and records the gate, the cap and the timeout.
 
+### Amendments after M4
+
+- **A waiting list for keyword lookups (M5 release check).** The release check measured 4 of 3,000 latency-phase redirects and 79 of 30,000 load-phase redirects answered `503` at a steady 50 and 100 a second: with no waiting at all, a burst of five lookups within a millisecond or two refused the fifth. The cap of 4 lookups at once stays, and so does the pool budget; a lookup that finds the 4 places taken now waits for one in a bounded first-in-first-out list of 64 (`MAX_QUEUED_LOOKUPS`, seam `maxQueuedLookups`). A freed place passes straight to the first waiter, so a newcomer never overtakes the list. The 3-second limit covers the time in the list and the lookup together. The `503` page is answered at once when 64 lookups already wait, and at the 3-second limit otherwise; both count in the `redirect.lookupSlow` line. A visitor whose connection closes while waiting leaves the list at once, runs no query and is not counted. The statistics read gate is not reused: it has the public share, a 1-second wait limit and its own `Retry-After`, and it frees a place when its work returns, whereas a lookup holds its place until its query ends. Recorded in [ADR 0028](../adr/0028-bounded-click-writer-and-lookup-time-limit.md).
+
 ## Modules and responsibilities
 
 The layout follows [ADR 0002](../adr/0002-single-application-and-database.md) and the M1 to M3 import rules. Two modules are new: `stats` (owns the click tables and everything shown about clicks) and `redirect` (owns no table; answers every public path). New and changed files only:
@@ -435,6 +439,8 @@ export interface RedirectDeps {
   /** Test seams. Defaults: findByKeyword of links, 3000, 4, 1000, 10 per minute. */
   findByKeyword?: (db: Db, keyword: string) => Promise<{ id: number; url: string } | undefined>;
   lookupTimeoutMs?: number;
+  maxConcurrentLookups?: number; // amended: 4
+  maxQueuedLookups?: number;     // amended in M5: 64
   maxConcurrentWrites?: number;
   maxQueuedClicks?: number;
   clicksPerAddressPerMinute?: number;
@@ -519,7 +525,7 @@ Every answer also carries the root headers of M1 (`X-Request-Id`, the CSP, `nosn
 | Lookup fails with the database unreachable, or takes over 3 s | the 503 page | 2, 7 |
 | Any other method on a public path (`POST /abc`) | the 404 page | 7 |
 
-- **Lookup cap (amendment after review).** At most 4 keyword lookups run at once (`maxConcurrentLookups`, default 4). A lookup counts until its query ends, not until the visitor's 3 s limit, so a query that outlived its limit still counts. At the cap the visitor gets the 503 page at once, without waiting for a pool connection, and the refusal is counted with the slow lookups in the once-a-minute `redirect.lookupSlow` line. Pool budget: lookups at most 4, click writes at most 4, statistics reads at most 2: together the 10 connections of the pool, so no group can starve another and a flood of lookups cannot take every connection.
+- **Lookup cap (amendment after review).** At most 4 keyword lookups run at once (`maxConcurrentLookups`, default 4). A lookup counts until its query ends, not until the visitor's 3 s limit, so a query that outlived its limit still counts. At the cap the visitor gets the 503 page at once, without waiting for a pool connection, and the refusal is counted with the slow lookups in the once-a-minute `redirect.lookupSlow` line. *Amended in M5:* at the cap a lookup waits in a first-in-first-out list of at most 64 within its 3 s limit, and only a full list gives the 503 page at once ("Amendments after M4"). Pool budget: lookups at most 4, click writes at most 4, statistics reads at most 2: together the 10 connections of the pool, so no group can starve another and a flood of lookups cannot take every connection.
 - **The lookup.** `findByKeyword(db, keyword)` raced against a timer of `lookupTimeoutMs` (3,000 ms), which covers the wait for a pool client (at most 2 s since M1) and the query ([ADR 0028](../adr/0028-bounded-click-writer-and-lookup-time-limit.md)). The timer answers by throwing `problem.unavailable()`; `redirect.lookupSlow` is logged at `warn` at most once per minute with the number of slow lookups in that minute. The query itself goes on, and the pool's server-side `statement_timeout` of 5 s (below) ends it, so its connection always comes back.
 - **Statement timeout** (`operations/database.ts`, issue 2). `createDatabase` passes `statement_timeout: 5000` to `pg.Pool`, so every connection of the application has it. `runMigrations` issues `SET LOCAL statement_timeout = 0` in its transaction, next to its existing `lock_timeout`, because a migration may legitimately run longer. The statistics transactions keep their own `SET LOCAL statement_timeout = '5s'`; retention batches of 10,000 rows take well under a second. The importer of M5 sets its own `SET LOCAL` where a batch needs longer. An error of the lookup propagates to the root error handler, which answers 503 for `isDatabaseUnavailable` errors and 500 otherwise.
 - **`Location`.** `new URL(link.url).href`: punycode host, percent-encoded path, the fragment kept. Every stored URL passed the M3 rules, so the parser accepts it; a throw would be a 500. The scheme is the stored one, whatever the scheme of the request (a request over plain `http` with an `https` `PUBLIC_URL` is still redirected to the stored URL). The query string of the request is not carried over.
@@ -839,7 +845,7 @@ CREATE INDEX "click_daily_day_idx" ON "click_daily" USING btree ("day");
 | Unknown keyword, malformed path, reserved or dotted name, `abc+all` | 404 page, `Cache-Control: no-store` |
 | `+` page with `PUBLIC_STATS=false` | the same 404 page, byte for byte |
 | Database unreachable during a lookup | 503 page with the request id |
-| Lookup over 3 s (pool wait included) | 503 page; `redirect.lookupSlow` within a minute |
+| Lookup over 3 s (waiting list and pool wait included); 64 lookups already waiting (at once) | 503 page; `redirect.lookupSlow` within a minute |
 | Malformed percent-encoding outside `/api/` | 404 page |
 | More than 10 clicks a minute from one address on one link | redirected; the extra clicks not recorded (`click.dropped`, `limit`) |
 | Two statistics reads already running for over 1 s | 503 with `Retry-After: 5` |
