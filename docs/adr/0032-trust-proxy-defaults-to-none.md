@@ -1,6 +1,6 @@
 ---
 id: 0032
-status: proposed
+status: accepted
 date: 2026-12-24
 features: [operations, accounts, redirect, importer]
 supersedes: none
