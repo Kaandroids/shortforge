@@ -1,5 +1,5 @@
 import { createLinks, type Links } from '../links/index.js';
-import { createStats } from '../stats/index.js';
+import { createStats, type CountryLookup, type Stats } from '../stats/index.js';
 import type { Config, Db, Logger } from '../operations/index.js';
 import type { ImportDeps, ImportExitCode, ImportIo } from '../importer/index.js';
 import { runImportCommand } from '../importer/index.js';
@@ -23,6 +23,10 @@ export interface ImportDepsOptions {
   afterBatch?: ImportDeps['afterBatch'];
   /** Wraps or replaces the YOURLS source, for tests that force a source failure. */
   openSource?: ImportDeps['openSource'];
+  /** The country lookup of stats; default the file in the image. */
+  countries?: CountryLookup;
+  /** Wraps the click functions of stats, for spies and forced failures. */
+  wrapStats?: (stats: ImportDeps['stats']) => ImportDeps['stats'];
 }
 
 /**
@@ -37,12 +41,19 @@ export function importDeps(options: ImportDepsOptions): ImportDeps {
     ownAddresses: () => Promise.resolve([]),
     ...(options.randomKeyword === undefined ? {} : { randomKeyword: options.randomKeyword }),
   });
+  const stats: Pick<Stats, 'deriveClickFields' | 'recordClick' | 'recordHistoricalDays'> =
+    createStats({
+      db: options.db,
+      config: options.config,
+      log: options.log,
+      ...(options.countries === undefined ? {} : { countries: options.countries }),
+    });
   return {
     db: options.db,
     config: options.config,
     log: options.log,
     links: options.wrapLinks === undefined ? links : options.wrapLinks(links),
-    stats: createStats({ db: options.db, config: options.config, log: options.log }),
+    stats: options.wrapStats === undefined ? stats : options.wrapStats(stats),
     now: options.now ?? (() => new Date('2026-12-17T12:00:00Z')),
     ...(options.afterBatch === undefined ? {} : { afterBatch: options.afterBatch }),
     ...(options.openSource === undefined ? {} : { openSource: options.openSource }),

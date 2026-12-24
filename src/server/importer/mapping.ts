@@ -103,3 +103,42 @@ export function skipReasonOf(answer: string): SkipReason | undefined {
     ? (answer as SkipReason)
     : undefined;
 }
+
+/** Codes that YOURLS's geolocation stored for a region or an unknown place, never a country. */
+const PLACEHOLDER_COUNTRIES = new Set(['EU', 'AP', 'XX', 'ZZ']);
+
+/**
+ * The country of an imported click: the code YOURLS stored, when it is two ASCII letters (checked
+ * before upper-casing, so `ß` is not read as `SS`) and not a placeholder; else the country derived
+ * from the stored address; else none.
+ */
+export function chooseCountry(stored: string, derived: string | null): string | null {
+  if (/^[A-Za-z]{2}$/.test(stored)) {
+    const code = stored.toUpperCase();
+    if (!PLACEHOLDER_COUNTRIES.has(code)) return code;
+  }
+  return derived;
+}
+
+/** The referrer to derive a host from: none for YOURLS's `direct` (any case) or an empty value. */
+export function referrerOf(stored: string): string | undefined {
+  const value = stored.trim();
+  return value === '' || value.toLowerCase() === 'direct' ? undefined : stored;
+}
+
+const DAY_MS = 86_400_000;
+
+/**
+ * The retention cut-off of a run: clicks at or after it become events, older ones daily counts.
+ * Whole days of 24 hours before `startedAt`, as the retention task counts them; `undefined` with
+ * 0 days (events are kept for ever, so every click is an event).
+ */
+export function retentionCutoff(startedAt: Date, retentionDays: number): Date | undefined {
+  if (retentionDays === 0) return undefined;
+  return new Date(startedAt.getTime() - retentionDays * DAY_MS);
+}
+
+/** Whether a click at `occurredAt` becomes an event (true) or only a daily count (false). */
+export function isEventClick(occurredAt: Date, cutoff: Date | undefined): boolean {
+  return cutoff === undefined || occurredAt.getTime() >= cutoff.getTime();
+}

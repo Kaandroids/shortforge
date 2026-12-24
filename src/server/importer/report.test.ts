@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
   addToList,
@@ -118,6 +119,35 @@ describe('mergeTotals', () => {
   });
 });
 
+describe('the click lines of the report', () => {
+  it('print each click count of a run', () => {
+    const totals = emptyTotals();
+    totals.clicksEvents = 48_210;
+    totals.clicksDaily = 121_930;
+    totals.clicksTotalsOnly = 205;
+    totals.clicksSkippedLinks = 340;
+    totals.clicksOrphan = 88;
+    expect(formatReport(totals, options).split('\n').slice(4, 9)).toEqual([
+      'Clicks imported as events        48,210',
+      'Clicks folded into daily counts 121,930',
+      'Clicks only in link totals          205',
+      'Clicks of skipped links             340',
+      'Orphan clicks                        88',
+    ]);
+  });
+
+  it('are counted in the progress line, events and days together', () => {
+    const totals = emptyTotals();
+    totals.linksRead = 3;
+    totals.linksImported = 3;
+    totals.clicksEvents = 1_000;
+    totals.clicksDaily = 500;
+    expect(formatProgress(1, 3, totals)).toBe(
+      'Batch 1: 3 of 3 links read, 3 imported, 0 skipped, 1,500 clicks.',
+    );
+  });
+});
+
 describe('progress lines', () => {
   it('shows counts only', () => {
     const totals = emptyTotals();
@@ -128,5 +158,34 @@ describe('progress lines', () => {
       'Batch 1: 100 of 1,234 links read, 90 imported, 10 skipped, 0 clicks.',
     );
     expect(formatRenameProgress(3, 12)).toBe('Renaming: 3 of 12.');
+  });
+});
+
+describe('the example report of the README', () => {
+  it('is shown in the README in the form the importer prints', () => {
+    const readme = readFileSync(new URL('../../../README.md', import.meta.url), 'utf8');
+    const moving = readme.slice(readme.indexOf('\n## Moving from YOURLS\n'));
+    const example = /```text\n(YOURLS import report[\s\S]*?)```/.exec(moving)?.[1] ?? '';
+    const totals = emptyTotals();
+    Object.assign(totals, {
+      linksRead: 1204,
+      linksImported: 1187,
+      linksRenamed: 3,
+      clicksEvents: 48_210,
+      clicksDaily: 121_930,
+      clicksTotalsOnly: 205,
+      clicksSkippedLinks: 340,
+      clicksOrphan: 88,
+    });
+    totals.skipped.url_scheme = 2;
+    totals.skipped.keyword_reserved = 1;
+    totals.skipped.url_duplicate = 14;
+    totals.raisedList.total = 1;
+    const printed = formatReport(totals, {
+      dryRun: true,
+      stoppedEarly: false,
+      durationMs: 192_000,
+    });
+    expect(example).toBe(`${printed.split('\n').slice(0, 11).join('\n')}\n`);
   });
 });

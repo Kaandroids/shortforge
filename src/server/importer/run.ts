@@ -1,3 +1,4 @@
+import { dayOf } from '../../shared/days.js';
 import { checkKeyword, checkUrlForm, MAX_URL_LENGTH } from '../../shared/links.js';
 import { t } from '../../shared/strings.js';
 import { findUserByUsername, OPERATOR, type UserRef } from '../accounts/index.js';
@@ -14,9 +15,13 @@ import { DryRunLedger } from './dry-run.js';
 import type { ImportDeps, ImportExitCode, ImportIo } from './index.js';
 import {
   baseClicks,
+  chooseCountry,
   cutTitle,
+  isEventClick,
   parseYourlsTime,
   printable,
+  referrerOf,
+  retentionCutoff,
   safeCode,
   skipReasonOf,
   type SkipReason,
@@ -32,6 +37,7 @@ import {
   type ImportTotals,
 } from './report.js';
 import {
+  CLICK_PAGE_SIZE,
   openYourlsSource,
   SourceError,
   type SchemaProblem,
@@ -60,6 +66,7 @@ function schemaMessage(problem: SchemaProblem): string {
 function connectionMessage(error: SourceError): string {
   if (error.code === 'CA_UNREADABLE') return t('importer.caUnreadable');
   if (error.code === 'PUBLIC_KEY_RETRIEVAL_NOT_ALLOWED') return t('importer.useSslVerify');
+  if (error.code === 'SSL_REQUIRED_PUBLIC') return t('importer.sslRequiredResolved');
   return t('importer.cannotConnect', { code: error.code });
 }
 
@@ -71,6 +78,9 @@ class Interrupted extends Error {}
 
 /** Thrown at the end of a dry-run batch so that its transaction is rolled back. */
 class DryRunRollback extends Error {}
+
+/** stats answered that the link it was to count a click for does not exist: never expected. */
+class ClickNotRecorded extends Error {}
 
 /**
  * A short, safe code and the audit code for an unexpected error: a `SourceError` is `source`; a
@@ -113,6 +123,8 @@ interface RunState {
   /** Ids of the links this run created in committed batches: never "imported earlier". */
   createdIds: Set<number>;
   batches: number;
+  /** Clicks at or after it become events, older ones daily counts; none with retention 0. */
+  cutoff: Date | undefined;
 }
 
 /** What one batch learned; merged into the run only when the batch ends. */
@@ -192,6 +204,55 @@ async function importedEarlierRenamed(
   );
 }
 
+/**
+ * The clicks of the YOURLS keyword `keyword` for the link `linkId` just created in `tx`, read
+ * 1,000 at a time. A click at or after the cut-off is one event with the coarse fields only; an
+ * older one is counted per day in `SITE_TIMEZONE` and the days are written once at the end. The
+ * address, user agent and referrer live only in the page being processed. A dry run counts and
+ * writes nothing.
+ */
+async function importClicks(
+  state: RunState,
+  tx: DbTransaction,
+  linkId: number,
+  keyword: string,
+  result: BatchResult,
+): Promise<void> {
+  const { deps, args, cutoff } = state;
+  const days = new Map<string, number>();
+  let afterId = 0;
+  for (;;) {
+    const page = await fromSource(state, (source) => source.readClicks(keyword, afterId));
+    for (const click of page) {
+      const occurredAt = parseYourlsTime(click.clickTime);
+      if (isEventClick(occurredAt, cutoff)) {
+        const derived = deps.stats.deriveClickFields(
+          click.ipAddress === '' ? undefined : click.ipAddress,
+          click.userAgent === '' ? undefined : click.userAgent,
+          referrerOf(click.referrer),
+        );
+        const fields = { ...derived, country: chooseCountry(click.countryCode, derived.country) };
+        if (!args.dryRun && !(await deps.stats.recordClick(linkId, fields, { occurredAt, tx }))) {
+          throw new ClickNotRecorded();
+        }
+        result.totals.clicksEvents += 1;
+      } else {
+        const day = dayOf(occurredAt, deps.config.siteTimezone);
+        days.set(day, (days.get(day) ?? 0) + 1);
+        result.totals.clicksDaily += 1;
+      }
+    }
+    if (page.length < CLICK_PAGE_SIZE) break;
+    afterId = page[page.length - 1]?.clickId ?? afterId;
+    checkAborted(state);
+  }
+  if (args.dryRun || days.size === 0) return;
+  const entries = [...days].map(([day, count]) => ({ day, count }));
+  if (!(await deps.stats.recordHistoricalDays(linkId, entries, { tx }))) {
+    throw new ClickNotRecorded();
+  }
+}
+
 /** One link of the first pass (`rename` false) or of the rename pass (true). */
 async function importLink(
   state: RunState,
@@ -266,6 +327,10 @@ async function importLink(
 
   result.totals.linksImported += 1;
   result.createdIds.push(created.id);
+  // The clicks of the YOURLS keyword, also for a renamed link; the counter's clicks without a log
+  // row stay in the total only.
+  await importClicks(state, tx, created.id, link.keyword, result);
+  result.totals.clicksTotalsOnly += base;
   if (rename) {
     result.totals.linksRenamed += 1;
     addToList(result.totals.renamedList, { from: link.keyword, to: created.keyword });
@@ -433,6 +498,7 @@ async function importFrom(
       renameKeywords: [],
       createdIds: new Set(),
       batches: 0,
+      cutoff: retentionCutoff(startedAt, deps.config.clickRetentionDays),
     };
     const total = await fromSource(state, (yourls) => yourls.countLinks());
     await firstPass(state, total);

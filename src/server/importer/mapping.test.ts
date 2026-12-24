@@ -1,9 +1,14 @@
 import { describe, expect, it } from 'vitest';
+import { dayOf } from '../../shared/days.js';
 import {
   baseClicks,
+  chooseCountry,
   cutTitle,
+  isEventClick,
   parseYourlsTime,
   printable,
+  referrerOf,
+  retentionCutoff,
   safeCode,
   SKIP_REASONS,
   skipReasonOf,
@@ -120,5 +125,88 @@ describe('skipReasonOf', () => {
       'keyword_taken',
       'url_duplicate',
     ]);
+  });
+});
+
+describe('chooseCountry', () => {
+  it.each([
+    ['DE', 'GB', 'DE'],
+    ['DE', null, 'DE'],
+    ['de', 'GB', 'DE'],
+    ['fr', null, 'FR'],
+  ])('keeps the stored two-letter code %j (derived %j) as %j', (stored, derived, expected) => {
+    expect(chooseCountry(stored, derived)).toBe(expected);
+  });
+
+  it.each([
+    // Empty, a placeholder of a region or of an unknown place, not letters.
+    ['', 'GB', 'GB'],
+    ['', null, null],
+    ['EU', 'JP', 'JP'],
+    ['eu', null, null],
+    ['AP', 'GB', 'GB'],
+    ['XX', 'GB', 'GB'],
+    ['ZZ', null, null],
+    ['1A', 'GB', 'GB'],
+    ['D', 'GB', 'GB'],
+    // ß upper-cases to SS: it is refused before upper-casing.
+    ['ß', 'GB', 'GB'],
+    ['ß', null, null],
+    ['ßa', null, null],
+  ])(
+    'takes the derived country for the stored %j (derived %j): %j',
+    (stored, derived, expected) => {
+      expect(chooseCountry(stored, derived)).toBe(expected);
+    },
+  );
+});
+
+describe('referrerOf', () => {
+  it.each(['direct', 'DIRECT', 'Direct', '', '  '])('gives no referrer for %j', (stored) => {
+    expect(referrerOf(stored)).toBeUndefined();
+  });
+
+  it('passes any other value on, so that stats keeps only its host', () => {
+    expect(referrerOf('https://news.example.test/a?b=1')).toBe('https://news.example.test/a?b=1');
+    expect(referrerOf('directory')).toBe('directory');
+  });
+});
+
+describe('retentionCutoff and isEventClick', () => {
+  const startedAt = new Date('2026-12-17T12:00:00Z');
+
+  it('puts the cut-off whole days of 24 hours before the start', () => {
+    expect(retentionCutoff(startedAt, 180)?.toISOString()).toBe('2026-06-20T12:00:00.000Z');
+    expect(retentionCutoff(startedAt, 1)?.toISOString()).toBe('2026-12-16T12:00:00.000Z');
+  });
+
+  it('makes a click at or after the cut-off an event and an older one a daily count', () => {
+    const cutoff = retentionCutoff(startedAt, 180);
+    expect(isEventClick(new Date('2026-06-20T12:00:00Z'), cutoff)).toBe(true);
+    expect(isEventClick(new Date('2026-12-30T00:00:00Z'), cutoff)).toBe(true);
+    expect(isEventClick(new Date('2026-06-20T11:59:59Z'), cutoff)).toBe(false);
+  });
+
+  it('has no cut-off with retention 0: every click is an event', () => {
+    expect(retentionCutoff(startedAt, 0)).toBeUndefined();
+    expect(isEventClick(new Date(0), undefined)).toBe(true);
+  });
+});
+
+describe('the day of an imported click', () => {
+  // YOURLS times are UTC; the day is cut in SITE_TIMEZONE.
+  it.each([
+    ['Europe/Berlin', '2026-01-01 22:59:59', '2026-01-01'],
+    ['Europe/Berlin', '2026-01-01 23:00:00', '2026-01-02'],
+    ['Europe/Berlin', '2026-06-30 21:59:59', '2026-06-30'],
+    ['Europe/Berlin', '2026-06-30 22:00:00', '2026-07-01'],
+    ['UTC', '2026-01-05 23:59:59', '2026-01-05'],
+    ['UTC', '2026-01-06 00:00:00', '2026-01-06'],
+    ['America/New_York', '2026-01-05 04:59:59', '2026-01-04'],
+    ['America/New_York', '2026-01-05 05:00:00', '2026-01-05'],
+    ['Asia/Tokyo', '2026-01-05 14:59:59', '2026-01-05'],
+    ['Asia/Tokyo', '2026-01-05 15:00:00', '2026-01-06'],
+  ])('in %s, %s UTC is on %s', (zone, time, day) => {
+    expect(dayOf(parseYourlsTime(time), zone)).toBe(day);
   });
 });

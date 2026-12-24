@@ -470,6 +470,71 @@ describeEngines('YOURLS reader schema checks on $name', (engine) => {
       },
     );
 
+    it.runIf(engine.name === 'mysql')(
+      'decides public key retrieval from the resolved addresses, not from the form of the name',
+      async () => {
+        // Each case needs a user the server has not authenticated yet: caching_sha2_password
+        // needs the key only for a user's first sign-in.
+        const attempt = async (host: string, addresses: string[]): Promise<unknown> => {
+          const fixture = await createYourlsFixture(engine, { links });
+          try {
+            const options = optionsFor(fixture);
+            return await openYourlsSource({
+              ...options,
+              target: { ...options.target, host },
+              resolveHost: () => Promise.resolve(addresses),
+            }).then(
+              async (source) => {
+                await source.close();
+                return 'connected';
+              },
+              (caught: unknown) => caught,
+            );
+          } finally {
+            await fixture.drop();
+          }
+        };
+        // A name without a dot that a search domain could send anywhere: 0.0.0.0 reaches this
+        // machine but is not a loopback or private address.
+        const dotless = await attempt('yourls-db', ['0.0.0.0']);
+        expect((dotless as SourceError).code).toBe('PUBLIC_KEY_RETRIEVAL_NOT_ALLOWED');
+        // One public address among private ones is enough to refuse.
+        const mixed = await attempt('yourls-db', ['0.0.0.0', '127.0.0.1']);
+        expect((mixed as SourceError).code).toBe('PUBLIC_KEY_RETRIEVAL_NOT_ALLOWED');
+        // A dotted name whose every address is loopback is local.
+        expect(await attempt('yourls-db.example.test', ['127.0.0.1'])).toBe('connected');
+      },
+    );
+
+    it('counts the clicks of a keyword exactly on a small upgraded log table, where the index lookup alone would match every case', async () => {
+      const few = [
+        { shorturl: 'abc', clickTime: '2026-01-01 00:00:00' },
+        { shorturl: 'abc', clickTime: '2026-01-01 00:00:01' },
+        { shorturl: 'abc', clickTime: '2026-01-01 00:00:02' },
+        { shorturl: 'ABC', clickTime: '2026-01-01 00:00:03' },
+        { shorturl: 'ABC', clickTime: '2026-01-01 00:00:04' },
+        { shorturl: 'Abc', clickTime: '2026-01-01 00:00:05' },
+      ];
+      for (const ddl of ['current', 'upgraded'] as const) {
+        const fixture = await createYourlsFixture(engine, { ddl, links, clicks: few });
+        try {
+          const source = await openYourlsSource(optionsFor(fixture));
+          try {
+            expect(await source.checkSchema()).toEqual([]);
+            expect(await source.countClicks('abc')).toBe(3);
+            expect(await source.countClicks('ABC')).toBe(2);
+            expect((await source.readClicks('abc', 0)).length).toBe(3);
+            expect((await source.readClicks('ABC', 0)).length).toBe(2);
+            expect(await source.countOrphans()).toBe(1);
+          } finally {
+            await source.close();
+          }
+        } finally {
+          await fixture.drop();
+        }
+      }
+    });
+
     it('matches the log exactly on the upgraded log table: case, trailing space and orphans', async () => {
       const fixture = await createYourlsFixture(engine, { ddl: 'upgraded', links, clicks });
       try {

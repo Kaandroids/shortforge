@@ -1,11 +1,13 @@
 // The only file that talks to MySQL or MariaDB. It opens one read-only connection inside one
 // consistent snapshot and issues SELECT statements only. Nothing the driver says reaches a caller:
 // every failure becomes a `SourceError` that carries a sanitised code and nothing else.
+import { lookup } from 'node:dns/promises';
 import { readFileSync } from 'node:fs';
+import { connect, isIP, type LookupFunction } from 'node:net';
 import { createConnection, type Connection } from 'mysql2/promise';
 import { t } from '../../shared/strings.js';
 import { safeCode } from './mapping.js';
-import { isLocalHost, type SourceTarget } from './source-url.js';
+import { isLocalAddress, type SourceTarget } from './source-url.js';
 
 export class SourceError extends Error {
   readonly code: string;
@@ -59,11 +61,73 @@ export interface YourlsSource {
   close(): Promise<void>;
 }
 
+/** Resolves a host name to its addresses (an address answers itself). */
+export type ResolveHost = (host: string) => Promise<string[]>;
+
 export interface SourceOptions {
   target: SourceTarget;
   password: string | undefined;
   /** Already checked: `[A-Za-z0-9_]{0,64}`. */
   prefix: string;
+  /** Test seam. Default: the system resolver (`dns.lookup`, every address). */
+  resolveHost?: ResolveHost;
+  /** Test seam: the limit of the lookup and of the connection, in milliseconds. Default 10,000. */
+  connectTimeoutMs?: number;
+}
+
+const systemResolve: ResolveHost = async (host) =>
+  (await lookup(host, { all: true, verbatim: true })).map((entry) => entry.address);
+
+/**
+ * The addresses to connect to, and whether the host is local. Without `ssl=verify` the host is
+ * resolved before connecting, and the connection may go only to the addresses that were checked,
+ * so a second lookup cannot lead elsewhere; the host is local only when every address it resolves
+ * to is loopback or private. `ssl=verify` keeps the driver's own connection by name, which the
+ * certificate check needs, and is never local.
+ */
+async function resolveTarget(
+  target: SourceTarget,
+  resolveHost: ResolveHost,
+  timeoutMs: number,
+): Promise<{ addresses: string[]; local: boolean } | undefined> {
+  if (target.ssl?.mode === 'verify') return undefined;
+  let addresses: string[];
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    // The resolver's own retries can take longer than the connection may: the lookup counts
+    // against the same limit.
+    addresses = await Promise.race([
+      resolveHost(target.host),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new SourceError('ETIMEDOUT')), timeoutMs);
+      }),
+    ]);
+  } catch (error) {
+    throw wrap(error);
+  } finally {
+    clearTimeout(timer);
+  }
+  if (addresses.length === 0 || addresses.some((address) => isIP(address) === 0)) {
+    throw new SourceError('ENOTFOUND');
+  }
+  const local = addresses.every(isLocalAddress);
+  // ssl=required checks no certificate, so it is accepted for local hosts only (the URL check
+  // refused other addresses and dotted names; a name without a dot is confirmed here).
+  if (target.ssl?.mode === 'required' && !local) throw new SourceError('SSL_REQUIRED_PUBLIC');
+  return { addresses, local };
+}
+
+/** A lookup for `net.connect` that answers only the addresses already checked. */
+function pinnedLookup(addresses: readonly string[]): LookupFunction {
+  const entries = addresses.map((address) => ({ address, family: isIP(address) }));
+  return (_hostname, options, callback) => {
+    if (options.all === true) {
+      callback(null, entries);
+      return;
+    }
+    const [first] = entries;
+    callback(null, first?.address ?? '', first?.family);
+  };
 }
 
 export const CLICK_PAGE_SIZE = 1000;
@@ -162,6 +226,9 @@ async function openWithRaw(
     }
   }
 
+  const timeoutMs = options.connectTimeoutMs ?? CONNECT_TIMEOUT_MS;
+  const resolved = await resolveTarget(target, options.resolveHost ?? systemResolve, timeoutMs);
+
   let connection: Connection;
   try {
     connection = await createConnection({
@@ -170,7 +237,7 @@ async function openWithRaw(
       user: target.user,
       database: target.database,
       ...(options.password === undefined ? {} : { password: options.password }),
-      connectTimeout: CONNECT_TIMEOUT_MS,
+      connectTimeout: timeoutMs,
       multipleStatements: false,
       flags: ['-LOCAL_FILES'],
       charset: 'utf8mb4',
@@ -179,10 +246,22 @@ async function openWithRaw(
       disableEval: true,
       supportBigNumbers: true,
       ...(ssl === undefined ? {} : { ssl }),
+      ...(resolved === undefined
+        ? {}
+        : {
+            stream: () =>
+              connect({
+                host: target.host,
+                port: target.port,
+                noDelay: true,
+                lookup: pinnedLookup(resolved.addresses),
+              }),
+          }),
       // Without TLS, caching_sha2_password fetches the server's key over the plain connection,
-      // which the driver refuses unless asked. It is asked only for a local or private host
-      // (the same machine, a Docker network or a tunnel); a remote host needs ssl=verify.
-      allowPublicKeyRetrieval: ssl === undefined && isLocalHost(target.host),
+      // which the driver refuses unless asked. It is asked only when every address of the host
+      // is loopback or private (the same machine, a Docker network or a tunnel); a remote host
+      // needs ssl=verify.
+      allowPublicKeyRetrieval: ssl === undefined && resolved?.local === true,
       authPlugins: {
         // A server, or a machine in the middle, that asks for the password in clear text gets
         // nothing.
@@ -240,13 +319,16 @@ async function openWithRaw(
   const linkColumns =
     'LEFT(keyword, 101), LEFT(TRIM(url), 2049), CHAR_LENGTH(TRIM(url)), LEFT(title, 1000), `timestamp`, clicks';
   // How a log row is matched to the exact keyword: set by checkSchema from the column's own
-  // character set, so that case is exact also in an upgraded, case-insensitive table.
+  // character set, so that case is exact also in an upgraded, case-insensitive table. The bytes
+  // are compared, not the column under a `_bin` collation: MySQL 8.4 folds
+  // `shorturl = CONVERT(? USING cs) COLLATE cs_bin` into the index lookup `shorturl = ?` and
+  // drops it, so a COUNT(*) on a case-insensitive column counted `abc`, `ABC` and `Abc` together.
   let logCharset: string | undefined;
   const exactMatch = (): string => {
     if (logCharset === undefined) throw new SourceError('SCHEMA_NOT_CHECKED');
     return (
       'shorturl = ? AND CHAR_LENGTH(shorturl) = CHAR_LENGTH(?) ' +
-      `AND shorturl = CONVERT(? USING ${logCharset}) COLLATE ${logCharset}_bin`
+      `AND CAST(shorturl AS BINARY) = CAST(CONVERT(? USING ${logCharset}) AS BINARY)`
     );
   };
 
@@ -364,7 +446,7 @@ async function openWithRaw(
       const [row] = await query(
         `SELECT COUNT(*) FROM ${logTable} l LEFT JOIN ${urlTable} u ON u.keyword = l.shorturl ` +
           'AND CHAR_LENGTH(u.keyword) = CHAR_LENGTH(l.shorturl) ' +
-          `AND l.shorturl = CONVERT(u.keyword USING ${logCharset}) COLLATE ${logCharset}_bin ` +
+          `AND CAST(l.shorturl AS BINARY) = CAST(CONVERT(u.keyword USING ${logCharset}) AS BINARY) ` +
           'WHERE u.keyword IS NULL',
       );
       return whole(row?.[0]);

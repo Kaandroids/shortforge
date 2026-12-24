@@ -53,18 +53,45 @@ function isPrivateV4(host: string): boolean {
 }
 
 function isPrivateV6(host: string): boolean {
-  const lower = host.toLowerCase();
-  if (lower === '::1') return true;
-  const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(lower)?.[1];
-  if (mapped !== undefined) return isPrivateV4(mapped);
-  return /^f[cd][0-9a-f]{2}:/.test(lower) || /^fe[89ab][0-9a-f]:/.test(lower);
+  // The URL parser writes every form of an address in one way: lower case, `::` compressed and a
+  // mapped IPv4 address in hex (`::ffff:10.0.0.5` and `::ffff:a00:5` both become the latter).
+  let canonical: string;
+  try {
+    canonical = new URL(`http://[${host.split('%')[0] ?? ''}]/`).hostname.slice(1, -1);
+  } catch {
+    return false;
+  }
+  if (canonical === '::1') return true;
+  const mapped = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(canonical);
+  if (mapped !== null) {
+    const high = parseInt(mapped[1] ?? '0', 16);
+    const low = parseInt(mapped[2] ?? '0', 16);
+    return isPrivateV4(`${high >> 8}.${high & 255}.${low >> 8}.${low & 255}`);
+  }
+  return /^f[cd][0-9a-f]{2}:/.test(canonical) || /^fe[89ab][0-9a-f]:/.test(canonical);
 }
 
-/** A loopback or private address, a name without a dot (a Docker service) or the Docker host. */
-export function isLocalHost(host: string): boolean {
-  const family = isIP(host);
-  if (family === 4) return isPrivateV4(host);
-  if (family === 6) return isPrivateV6(host);
+/**
+ * Whether an IP address is on this machine or a private network: IPv4 loopback, the private
+ * ranges and link-local; IPv6 loopback, unique local (`fc00::/7`), link-local and mapped IPv4 of
+ * those. Anything that is not an IP address answers false.
+ */
+export function isLocalAddress(address: string): boolean {
+  const family = isIP(address);
+  if (family === 4) return isPrivateV4(address);
+  if (family === 6) return isPrivateV6(address);
+  return false;
+}
+
+/**
+ * Whether the host, as written, may be a local one: a loopback or private address, a name without
+ * a dot (a Docker service), `localhost` or `host.docker.internal`. A name is only a candidate:
+ * the source resolves it before connecting and treats it as local only when every address it
+ * resolves to is local (`isLocalAddress`), because a name without a dot can also reach a remote
+ * machine through the resolver's search domains.
+ */
+export function mayBeLocalHost(host: string): boolean {
+  if (isIP(host) !== 0) return isLocalAddress(host);
   return host === 'localhost' || host === 'host.docker.internal' || !host.includes('.');
 }
 
@@ -132,7 +159,7 @@ export function parseSourceUrl(raw: string): SourceUrlResult {
   const host = url.hostname.replace(/^\[(.*)\]$/, '$1');
   const warnings: string[] = [];
   if (mode === 'required') {
-    if (!isLocalHost(host)) {
+    if (!mayBeLocalHost(host)) {
       const kind = isIP(host) === 0 ? t('importer.hostKind.name') : t('importer.hostKind.address');
       return { ok: false, message: t('importer.sslRequiredRemote', { kind }) };
     }
