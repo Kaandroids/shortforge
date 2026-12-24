@@ -9,7 +9,7 @@ export {
   PUBLIC_LIMIT,
   type AttemptLimit,
 } from './rate-limit.js';
-export { PUBLIC_ROUTES, type ApiFeature } from './route-rules.js';
+export { BODY_LIMIT, PUBLIC_ROUTES, type ApiFeature } from './route-rules.js';
 export {
   listResponseSchema,
   pageInfo,

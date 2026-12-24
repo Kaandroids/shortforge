@@ -432,6 +432,55 @@ describe('createAttemptLimit', () => {
     }).not.toThrow();
   });
 
+  it('gives back only while the window that `count` returned is current', () => {
+    const { store, advance } = limit();
+    const first = store.count('alice');
+    expect(store.window('alice')).toBe(first);
+    advance(WINDOW);
+    expect(store.window('alice')).toBeUndefined();
+    for (let i = 0; i < 3; i += 1) store.count('alice');
+    // The attempt of the old window gives nothing back in the new one.
+    store.refund('alice', first);
+    expect(retryAfter(() => store.count('alice'))).toBeGreaterThan(0);
+    const current = store.window('alice');
+    store.refund('alice', current);
+    store.refund('alice', current);
+    expect(() => {
+      store.count('alice');
+    }).not.toThrow();
+  });
+
+  it('builds the refusal that counting would throw now, without counting', () => {
+    const { store, advance } = limit();
+    for (let i = 0; i < 2; i += 1) store.count('alice');
+    expect(store.refusal('alice')).toBeUndefined();
+    store.count('alice');
+    advance(60_000);
+    expect(store.refusal('alice')?.retryAfter).toBe(840);
+    advance(60_000);
+    const refusal = store.refusal('alice');
+    expect(refusal?.status).toBe(429);
+    expect(refusal?.retryAfter).toBe(retryAfter(() => store.count('alice')));
+    expect(store.refusal('nobody')).toBeUndefined();
+  });
+
+  it('holds a key while it has a counted attempt in its window, without counting', () => {
+    const { store, advance } = limit();
+    expect(store.holds('alice')).toBe(false);
+    store.count('Alice');
+    expect(store.holds('alice')).toBe(true);
+    // Asking changes nothing: the budget is still two more attempts.
+    for (let i = 0; i < 5; i += 1) store.holds('alice');
+    store.count('alice');
+    store.count('alice');
+    expect(retryAfter(() => store.count('alice'))).toBeGreaterThan(0);
+    for (let i = 0; i < 4; i += 1) store.refund('alice');
+    expect(store.holds('alice')).toBe(false);
+    store.count('alice');
+    advance(WINDOW);
+    expect(store.holds('alice')).toBe(false);
+  });
+
   it('drops the oldest entry when the store is over its size', () => {
     const { store } = limit(2);
     for (let i = 0; i < 3; i += 1) store.count('a');

@@ -6,6 +6,7 @@ import { parse } from 'yaml';
 import {
   LOGIN_ADDRESS_LIMIT,
   LOGIN_NETWORK_LIMIT,
+  LOGIN_OVERFLOW_PER_USERNAME,
   LOGIN_USERNAME_LIMIT,
 } from './accounts/index.js';
 import { ADDRESS_LIMIT, API_LIMIT, PUBLIC_LIMIT } from './api/index.js';
@@ -365,9 +366,12 @@ describe('the README', () => {
     );
     const count = (value: number) => value.toLocaleString('en-US');
     const window = (ms: number) => (ms === 60_000 ? 'a minute' : `in ${ms / 60_000} minutes`);
-    const sameWindow = [LOGIN_ADDRESS_LIMIT, LOGIN_NETWORK_LIMIT, LOGIN_USERNAME_LIMIT].map(
-      (limit) => limit.timeWindowMs,
-    );
+    const sameWindow = [
+      LOGIN_ADDRESS_LIMIT,
+      LOGIN_NETWORK_LIMIT,
+      LOGIN_USERNAME_LIMIT,
+      LOGIN_OVERFLOW_PER_USERNAME,
+    ].map((limit) => limit.timeWindowMs);
     expect(new Set(sameWindow).size, 'the sign-in limits share one window').toBe(1);
     const expected: [string, string][] = [
       [
@@ -389,7 +393,7 @@ describe('the README', () => {
       [
         'Sign-in',
         `${count(LOGIN_ADDRESS_LIMIT.max)} attempts ${window(LOGIN_ADDRESS_LIMIT.timeWindowMs)} per address, ` +
-          `${count(LOGIN_NETWORK_LIMIT.max)} per network, and ${count(LOGIN_USERNAME_LIMIT.max)} per username`,
+          `${count(LOGIN_NETWORK_LIMIT.max)} per network, and ${count(LOGIN_USERNAME_LIMIT.max)} wrong passwords per username`,
       ],
       [
         'First-run setup',
@@ -401,6 +405,9 @@ describe('the README', () => {
     for (const [what, limit] of expected) {
       expect(rows.get(what)?.startsWith(limit), `${what}: ${limit}`).toBe(true);
     }
+    expect(rows.get('Sign-in')).toContain(
+      `past that, ${count(LOGIN_OVERFLOW_PER_USERNAME.max)} more attempts per username are checked`,
+    );
     expect(section('Rate limits')).toContain('a restart resets them');
   });
 

@@ -260,17 +260,49 @@ describe.skipIf(skipWithoutDatabase)('API keys against PostgreSQL', () => {
       const cookie = await signIn(app, u.username, probePassword);
       const headers = { cookie, origin: ORIGIN };
       verify.mockClear();
-      for (let i = 0; i < 9; i++) {
-        // The sign-in above used one attempt, so nine wrong ones reach the limit of ten.
+      for (let i = 0; i < 10; i++) {
+        // The correct sign-in above gave its attempt back, so ten wrong ones fill the counter.
         expect((await create(headers, 'ci', wrongPassword)).statusCode).toBe(400);
       }
       const limited = await create(headers, 'ci', wrongPassword);
       expect(limited.statusCode).toBe(429);
       expect(limited.headers['retry-after']).toBeDefined();
-      expect(verify).toHaveBeenCalledTimes(9);
-      // Even the right password is refused while the counter is full.
+      expect(verify).toHaveBeenCalledTimes(10);
+      // Even the right password is refused from the address that sent the wrong ones.
       expect((await create(headers)).statusCode).toBe(429);
-      expect(verify).toHaveBeenCalledTimes(9);
+      expect(verify).toHaveBeenCalledTimes(10);
+    });
+
+    it('lets a correct password through from an address without failures while the counter is full', async () => {
+      const u = await user();
+      const cookie = await signIn(app, u.username, probePassword);
+      const headers = { cookie, origin: ORIGIN };
+      // Another address fills the username counter with wrong sign-ins.
+      for (let i = 0; i < 10; i++) {
+        const r = await call(
+          'POST',
+          '/session',
+          {},
+          { username: u.username, password: wrongPassword },
+          `198.51.100.${i + 1}`,
+        );
+        expect(r.statusCode).toBe(401);
+      }
+      const attacker = await call(
+        'POST',
+        '/session',
+        {},
+        { username: u.username, password: wrongPassword },
+        '198.51.100.1',
+      );
+      expect(attacker.statusCode).toBe(429);
+      // The caller's own address has no failure: the right password still creates the key.
+      expect((await create(headers)).statusCode).toBe(201);
+      // A wrong one over the full counter gets the 429 of a refused attempt, and marks the address.
+      const wrongOver = await create(headers, 'ci', wrongPassword);
+      expect(wrongOver.statusCode).toBe(429);
+      expect(Number(wrongOver.headers['retry-after'])).toBeGreaterThanOrEqual(1);
+      expect((await create(headers)).statusCode).toBe(429);
     });
 
     it('gives the attempt back when the hashing queue is full (503), so load never uses the budget', async () => {
@@ -314,13 +346,15 @@ describe.skipIf(skipWithoutDatabase)('API keys against PostgreSQL', () => {
         expect(r.statusCode).toBe(401);
       }
       const headers = { cookie, origin: ORIGIN };
+      // Eight wrong sign-ins and two wrong current passwords fill the ten.
+      expect((await create(headers, 'ci', wrongPassword)).statusCode).toBe(400);
       expect((await create(headers, 'ci', wrongPassword)).statusCode).toBe(400);
       expect((await create(headers, 'ci', wrongPassword)).statusCode).toBe(429);
     });
 
     it('counts per user: another user is not limited by the first', async () => {
       const a = await signedIn();
-      for (let i = 0; i < 9; i++) await create(a.headers, 'ci', wrongPassword);
+      for (let i = 0; i < 10; i++) await create(a.headers, 'ci', wrongPassword);
       expect((await create(a.headers, 'ci', wrongPassword)).statusCode).toBe(429);
       const b = await signedIn();
       expect((await create(b.headers)).statusCode).toBe(201);

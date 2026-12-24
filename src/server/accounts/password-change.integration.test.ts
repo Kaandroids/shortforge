@@ -223,17 +223,17 @@ describe.skipIf(skipWithoutDatabase)('PATCH /me/password against PostgreSQL', ()
       app = await buildApp({ ...passwords, verify });
       const u = await signedIn();
       verify.mockClear();
-      // The sign-in used one attempt and gave nothing back; nine wrong ones fill the ten.
-      for (let i = 0; i < 9; i++) {
+      // The correct sign-in gave its attempt back; ten wrong ones fill the ten.
+      for (let i = 0; i < 10; i++) {
         expect((await change(u.headers, { currentPassword: wrongPassword })).statusCode).toBe(400);
       }
       const limited = await change(u.headers, { currentPassword: wrongPassword });
       expect(limited.statusCode).toBe(429);
       expect(limited.headers['retry-after']).toBeDefined();
-      expect(verify).toHaveBeenCalledTimes(9);
-      // Even the right password is refused while the counter is full.
+      expect(verify).toHaveBeenCalledTimes(10);
+      // Even the right password is refused from the address that sent the wrong ones.
       expect((await change(u.headers)).statusCode).toBe(429);
-      expect(verify).toHaveBeenCalledTimes(9);
+      expect(verify).toHaveBeenCalledTimes(10);
       // The session and the password are untouched.
       expect((await me({ cookie: u.cookie })).statusCode).toBe(200);
     });
@@ -249,8 +249,24 @@ describe.skipIf(skipWithoutDatabase)('PATCH /me/password against PostgreSQL', ()
         });
         expect(r.statusCode).toBe(401);
       }
+      // Eight wrong sign-ins and two wrong current passwords fill the ten.
+      expect((await change(u.headers, { currentPassword: wrongPassword })).statusCode).toBe(400);
       expect((await change(u.headers, { currentPassword: wrongPassword })).statusCode).toBe(400);
       expect((await change(u.headers, { currentPassword: wrongPassword })).statusCode).toBe(429);
+    });
+
+    it('lets the right current password through from an address without failures while sign-in failures fill the counter', async () => {
+      const u = await signedIn();
+      for (let i = 0; i < 10; i++) {
+        const r = await app.inject({
+          method: 'POST',
+          url: '/api/v1/session',
+          payload: { username: u.username, password: wrongPassword },
+          remoteAddress: `198.51.100.${i + 1}`,
+        });
+        expect(r.statusCode).toBe(401);
+      }
+      expect((await change(u.headers, {}, '203.0.113.20')).statusCode).toBe(204);
     });
 
     it('gives a correct password back: many changes in a row never use up the budget', async () => {
@@ -271,7 +287,7 @@ describe.skipIf(skipWithoutDatabase)('PATCH /me/password against PostgreSQL', ()
 
     it('counts per user', async () => {
       const a = await signedIn();
-      for (let i = 0; i < 9; i++) await change(a.headers, { currentPassword: wrongPassword });
+      for (let i = 0; i < 10; i++) await change(a.headers, { currentPassword: wrongPassword });
       expect((await change(a.headers, { currentPassword: wrongPassword })).statusCode).toBe(429);
       const b = await signedIn();
       expect((await change(b.headers)).statusCode).toBe(204);
@@ -454,7 +470,7 @@ describe.skipIf(skipWithoutDatabase)('PATCH /me/password against PostgreSQL', ()
       expectProblem(await change({ cookie: u.cookie }), 403);
       expectProblem(await change({ cookie: u.cookie, origin: 'https://evil.example' }), 403);
 
-      for (let i = 0; i < 9; i++) await change(u.headers, { currentPassword: wrongPassword });
+      for (let i = 0; i < 10; i++) await change(u.headers, { currentPassword: wrongPassword });
       const limited = expectProblem(await change(u.headers), 429);
       expect(limited.retryAfter).toBeGreaterThan(0);
     });
