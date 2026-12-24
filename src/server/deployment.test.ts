@@ -410,3 +410,265 @@ describe('the image and the example environment', () => {
     expect(example).toMatch(/^SHORTFORGE_VERSION=\d+\.\d+\.\d+$/m);
   });
 });
+
+describe('the release check overlay', () => {
+  const overlay = compose('compose.release-check.yaml') as Compose & {
+    services: Record<string, Service & { cpus?: number; ports?: string[] }>;
+  };
+
+  it('gives one CPU to the application, the database and Caddy, and changes nothing else of them', () => {
+    for (const name of ['shortforge', 'db', 'caddy']) {
+      expect(overlay.services[name], name).toEqual({ cpus: 1 });
+    }
+  });
+
+  it('adds the YOURLS source database pinned by digest, reachable from this machine only', () => {
+    const source = overlay.services['yourls-db'];
+    expect(source?.image).toMatch(/^mariadb:10\.11@sha256:[0-9a-f]{64}$/);
+    expect(source?.ports).toEqual(['127.0.0.1::3306']);
+    expect(source?.environment?.['MARIADB_ROOT_PASSWORD']).toContain(
+      '${RELEASE_CHECK_YOURLS_PASSWORD:?',
+    );
+  });
+
+  it('is checked by CI together with compose.yaml and compose.caddy.yaml', () => {
+    const steps = ci.jobs['build']?.steps ?? [];
+    const overlays = steps.find((step) => step.run?.includes('for overlay in compose.*.yaml'));
+    expect(overlays?.run).toContain(
+      'docker compose -f compose.yaml -f compose.caddy.yaml -f "${overlay}" config --quiet',
+    );
+    expect(overlays?.run).toContain('RELEASE_CHECK_YOURLS_PASSWORD=');
+  });
+});
+
+interface Job {
+  needs?: string | string[];
+  outputs?: Record<string, string>;
+  environment?: string;
+  permissions?: Record<string, string>;
+  steps: {
+    name?: string;
+    id?: string;
+    uses?: string;
+    with?: Record<string, unknown>;
+    env?: Record<string, string>;
+    run?: string;
+    'working-directory'?: string;
+  }[];
+}
+const jobsOf = (file: string) =>
+  (parse(read(`.github/workflows/${file}`)) as { jobs: Record<string, Job> }).jobs;
+
+describe('the release workflow', () => {
+  const release = parse(read('.github/workflows/release.yml')) as {
+    on: { push?: { tags?: string[] } };
+    permissions?: Record<string, string>;
+    jobs: Record<string, Job>;
+  };
+  const verify = release.jobs['verify'] as Job;
+  const publish = release.jobs['publish'] as Job;
+  const action = (job: Job, name: string) =>
+    job.steps.find((step) => step.uses?.startsWith(`${name}@`));
+  const runs = (job: Job) => job.steps.map((step) => step.run ?? '').join('\n');
+
+  it('runs on version tags with the jobs verify and publish, publish after verify', () => {
+    expect(release.on.push?.tags).toEqual(['v*']);
+    expect(Object.keys(release.jobs)).toEqual(['verify', 'publish']);
+    expect(release.permissions).toEqual({ contents: 'read' });
+    expect(publish.needs).toBe('verify');
+  });
+
+  it('verifies with read rights only: checks the tag, builds once, runs the release check, scans and makes the SBOM', () => {
+    expect(verify.permissions).toEqual({ contents: 'read' });
+    expect(action(verify, 'actions/checkout')?.with?.['persist-credentials']).toBe(false);
+    const commands = runs(verify);
+    expect(action(verify, 'actions/checkout')?.with?.['fetch-depth']).toBe(0);
+    expect(commands).toContain('git merge-base --is-ancestor "$GITHUB_SHA" origin/main');
+    expect(commands).not.toContain('git fetch');
+    expect(commands).toContain("require('./package.json').version");
+    expect(commands).toContain("sed -n 's/^SHORTFORGE_VERSION=//p' .env.example");
+    const builds = verify.steps.filter((step) =>
+      step.uses?.startsWith('docker/build-push-action@'),
+    );
+    expect(builds).toHaveLength(1);
+    expect(builds[0]?.with).toMatchObject({ load: true, push: false });
+    expect(commands).toContain(
+      'pnpm release:check --version "${VERSION}" --image "${IMAGE_ID}" --out release-check',
+    );
+    const scan = action(verify, 'anchore/scan-action');
+    expect(scan?.with).toMatchObject({
+      'fail-build': true,
+      'only-fixed': true,
+      'severity-cutoff': 'high',
+    });
+    expect(scan?.with?.['grype-version']).toMatch(/^v\d+\.\d+\.\d+$/);
+    const sbom = action(verify, 'anchore/sbom-action');
+    expect(sbom?.with).toMatchObject({ format: 'spdx-json', 'output-file': 'sbom.spdx.json' });
+    expect(sbom?.with?.['syft-version']).toMatch(/^v\d+\.\d+\.\d+$/);
+    expect(commands).toContain('docker save --output image.tar');
+    // The release check runs before the scan and the SBOM, and all before the upload.
+    const order = (match: (step: Job['steps'][number]) => boolean) => verify.steps.findIndex(match);
+    const check = order((step) => step.run?.includes('pnpm release:check') ?? false);
+    expect(check).toBeGreaterThan(0);
+    expect(order((step) => step.uses?.startsWith('anchore/sbom-action@') ?? false)).toBeGreaterThan(
+      check,
+    );
+    expect(
+      order((step) => step.uses?.startsWith('actions/upload-artifact@') ?? false),
+    ).toBeGreaterThan(check);
+  });
+
+  it('publishes in the release environment with the four rights, no checkout and no installation', () => {
+    expect(publish.environment).toBe('release');
+    expect(publish.permissions).toEqual({
+      contents: 'write',
+      packages: 'write',
+      'id-token': 'write',
+      attestations: 'write',
+    });
+    expect(action(publish, 'actions/checkout')).toBeUndefined();
+    expect(runs(publish)).not.toMatch(/pnpm|npm |yarn/);
+    const commands = runs(publish);
+    expect(commands).toContain('docker load --input image.tar');
+    expect(commands).toContain('docker push "${image}:${VERSION}"');
+    expect(commands).toContain('docker push "${image}:latest"');
+  });
+
+  it('refuses an image other than the one verify recorded, by the job output and not a file', () => {
+    expect(verify.outputs?.['image-id']).toBe('${{ steps.image.outputs.id }}');
+    const load = publish.steps.find((step) => step.run?.includes('docker load') ?? false);
+    expect(load?.env?.['EXPECTED_ID']).toBe('${{ needs.verify.outputs.image-id }}');
+    expect(load?.run).toContain('[ "${loaded}" = "${EXPECTED_ID}" ]');
+    expect(runs(verify)).not.toContain('image-id.txt');
+    expect(runs(publish)).not.toContain('image-id.txt');
+  });
+
+  it('refuses release files other than the ones verify summed, before anything is pushed', () => {
+    expect(verify.outputs?.['sums-sha256']).toBe('${{ steps.files.outputs.sums-sha256 }}');
+    const files = verify.steps.find((step) => step.id === 'files');
+    expect(files?.run).toContain('> SHA256SUMS');
+    expect(files?.run).toContain(
+      'echo "sums-sha256=$(sha256sum SHA256SUMS | cut -d \' \' -f 1)" >> "$GITHUB_OUTPUT"',
+    );
+    const index = (match: (step: Job['steps'][number]) => boolean) =>
+      publish.steps.findIndex(match);
+    const check = index((step) => step.env?.['SUMS_SHA256'] !== undefined);
+    const sums = publish.steps[check];
+    expect(sums?.env?.['SUMS_SHA256']).toBe('${{ needs.verify.outputs.sums-sha256 }}');
+    expect(sums?.['working-directory']).toBe('release-files');
+    expect(sums?.run).toContain('echo "${SUMS_SHA256}  SHA256SUMS" | sha256sum --check --strict -');
+    expect(sums?.run).toContain('sha256sum --check --strict SHA256SUMS');
+    expect(check).toBeGreaterThanOrEqual(0);
+    expect(check).toBeLessThan(index((step) => step.run?.includes('docker push') ?? false));
+    expect(runs(publish)).not.toContain('> SHA256SUMS');
+  });
+
+  it('pushes the version, attests it, and only then pushes latest', () => {
+    const index = (match: (step: Job['steps'][number]) => boolean) =>
+      publish.steps.findIndex(match);
+    const version = index(
+      (step) => step.run?.includes('docker push "${image}:${VERSION}"') ?? false,
+    );
+    const attest = index(
+      (step) => step.uses?.startsWith('actions/attest-build-provenance@') ?? false,
+    );
+    const latest = index((step) => step.run?.includes('docker push "${image}:latest"') ?? false);
+    expect(version).toBeGreaterThanOrEqual(0);
+    expect(attest).toBeGreaterThan(version);
+    expect(latest).toBeGreaterThan(attest);
+    expect(publish.steps[version]?.run).not.toContain('latest');
+  });
+
+  it('attests the provenance of the pushed digest in the registry and creates a draft release from the tag', () => {
+    const attest = action(publish, 'actions/attest-build-provenance');
+    expect(attest?.with).toEqual({
+      'subject-name': 'ghcr.io/kaandroids/shortforge',
+      'subject-digest': '${{ steps.push.outputs.digest }}',
+      'push-to-registry': true,
+    });
+    expect(runs(publish)).toContain(
+      'gh release create "v${VERSION}" --repo "$GITHUB_REPOSITORY" --draft --verify-tag',
+    );
+  });
+
+  describe('its assets', () => {
+    // verify copies each file under its asset name: `cp <file> release-files/<asset>`.
+    const staged = [...runs(verify).matchAll(/^\s*cp (\S+) release-files\/(\S+)$/gm)].map(
+      (match) => ({ source: match[1] as string, asset: match[2] as string }),
+    );
+    const assets = staged.map((entry) => entry.asset);
+    const publishRun = runs(publish);
+    const summed = /sha256sum ([^>\n]+) > SHA256SUMS/.exec(runs(verify))?.[1]?.trim().split(/\s+/);
+    const uploaded = /--notes-file \S+ \\\n\s*([^\n]+)/.exec(publishRun)?.[1]?.trim().split(/\s+/);
+
+    it('are the deployment files, the SBOM and the release check results, under names without folders or a leading dot', () => {
+      expect(assets).toEqual([
+        'compose.yaml',
+        'compose.caddy.yaml',
+        'compose.import.yaml',
+        'compose.import-network.yaml',
+        'Caddyfile',
+        'env.example',
+        '10-shortforge-role.sh',
+        'sbom.spdx.json',
+        'release-check.json',
+        'release-check.md',
+      ]);
+      expect(staged.find((entry) => entry.asset === 'env.example')?.source).toBe('.env.example');
+      expect(staged.find((entry) => entry.asset === '10-shortforge-role.sh')?.source).toBe(
+        'initdb/10-shortforge-role.sh',
+      );
+      for (const { source, asset } of staged) {
+        expect(asset).not.toMatch(/^\.|\//);
+        if (
+          !['sbom.spdx.json', 'release-check/result.json', 'release-check/result.md'].includes(
+            source,
+          )
+        ) {
+          expect(existsSync(resolve(root, source)), source).toBe(true);
+        }
+      }
+      expect(assets).not.toContain('image.tar');
+    });
+
+    it('come with SHA256SUMS over every other asset, and are all uploaded', () => {
+      expect(summed).toEqual(assets);
+      expect(uploaded).toEqual(['SHA256SUMS', ...assets]);
+    });
+
+    it('include every file the README downloads from a release, under the same name', () => {
+      const readme = read('README.md');
+      const downloads = [...readme.matchAll(/for f in ([^;]+); do\n\s*curl [^\n]*"\$base\/\$f"/g)];
+      expect(downloads.length).toBeGreaterThanOrEqual(2);
+      for (const match of downloads) {
+        for (const file of (match[1] as string).trim().split(/\s+/)) {
+          expect(uploaded, file).toContain(file);
+        }
+      }
+      expect(readme).toContain('releases/download/v$v');
+    });
+  });
+});
+
+describe('the release check workflow', () => {
+  const workflowText = parse(read('.github/workflows/release-check.yml')) as {
+    on: Record<string, unknown>;
+    permissions?: Record<string, string>;
+  };
+  const jobs = jobsOf('release-check.yml');
+  const steps = Object.values(jobs).flatMap((job) => job.steps);
+
+  it('runs by hand on any branch with read rights only, and publishes nothing', () => {
+    expect(Object.keys(workflowText.on)).toEqual(['workflow_dispatch']);
+    expect(workflowText.permissions).toEqual({ contents: 'read' });
+    for (const job of Object.values(jobs)) expect(job.permissions).toEqual({ contents: 'read' });
+    const checkout = steps.find((step) => step.uses?.startsWith('actions/checkout@'));
+    expect(checkout?.with?.['persist-credentials']).toBe(false);
+    const text = steps.map((step) => step.run ?? '').join('\n');
+    expect(text).toContain('pnpm release:check --version');
+    expect(text).not.toMatch(/docker push|gh release/);
+    expect(steps.some((step) => step.uses?.startsWith('anchore/scan-action@'))).toBe(true);
+    expect(steps.some((step) => step.uses?.startsWith('anchore/sbom-action@'))).toBe(true);
+    expect(steps.some((step) => step.uses?.startsWith('docker/login-action@'))).toBe(false);
+  });
+});
