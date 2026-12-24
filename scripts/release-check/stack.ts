@@ -22,6 +22,11 @@ export interface RunOptions {
   signal?: AbortSignal;
   env?: NodeJS.ProcessEnv;
   input?: string;
+  /**
+   * Runs the command in its own process group, so that a Ctrl-C in the terminal, which reaches
+   * the whole foreground group, does not cut it short (used for removing the stack).
+   */
+  detached?: boolean;
 }
 
 /** Runs a command to its end, killed after `timeoutMs` or when `signal` aborts. Never throws. */
@@ -32,6 +37,7 @@ export function run(command: string, args: readonly string[], options: RunOption
       env: options.env ?? process.env,
       stdio: ['pipe', 'pipe', 'pipe'],
       timeout: options.timeoutMs,
+      detached: options.detached ?? false,
       ...(options.signal === undefined ? {} : { signal: options.signal }),
     });
     const out: Buffer[] = [];
@@ -317,4 +323,32 @@ export function sleep(ms: number, signal?: AbortSignal): Promise<void> {
     }
     signal?.addEventListener('abort', done, { once: true });
   });
+}
+
+/**
+ * What the check does on SIGINT and SIGTERM. The first signal aborts the check, which then removes
+ * its stack. While the stack is being removed, every further signal is ignored, so that the
+ * removal is never cut short. Only a second SIGINT before the removal has begun exits at once
+ * (130); the next run removes what is left at its start.
+ */
+export function interruptHandler(hooks: {
+  abort: () => void;
+  cleaningUp: () => boolean;
+  exit: (code: number) => void;
+  log: (message: string) => void;
+}): (signal: NodeJS.Signals) => void {
+  let interrupted = false;
+  return (signal) => {
+    if (hooks.cleaningUp()) {
+      hooks.log('release check: still removing the stack, please wait');
+      return;
+    }
+    if (interrupted) {
+      if (signal === 'SIGINT') hooks.exit(130);
+      return;
+    }
+    interrupted = true;
+    hooks.log('release check: interrupted, removing the stack');
+    hooks.abort();
+  };
 }

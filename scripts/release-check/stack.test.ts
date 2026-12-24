@@ -1,12 +1,14 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   composeArgs,
+  interruptHandler,
   MemorySamples,
   newSecrets,
   parseContainerState,
   parseMemUsage,
   redirectDurations,
   requestLines,
+  run,
   setupTokenOf,
   stackEnvironment,
 } from './stack.js';
@@ -141,5 +143,70 @@ describe('the stack environment', () => {
     expect(args.join(' ')).toContain(
       '-f compose.yaml -f compose.caddy.yaml -f compose.release-check.yaml up -d',
     );
+  });
+});
+
+describe('interruptHandler', () => {
+  function handler(cleaning: { now: boolean }) {
+    const hooks = {
+      abort: vi.fn(),
+      exit: vi.fn(),
+      log: vi.fn(),
+      cleaningUp: () => cleaning.now,
+    };
+    return { hooks, onSignal: interruptHandler(hooks) };
+  }
+
+  it('aborts the check on the first signal and exits at once on a second SIGINT', () => {
+    const { hooks, onSignal } = handler({ now: false });
+    onSignal('SIGINT');
+    expect(hooks.abort).toHaveBeenCalledTimes(1);
+    expect(hooks.exit).not.toHaveBeenCalled();
+    onSignal('SIGINT');
+    expect(hooks.exit).toHaveBeenCalledWith(130);
+    expect(hooks.abort).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not exit on a second SIGTERM', () => {
+    const { hooks, onSignal } = handler({ now: false });
+    onSignal('SIGTERM');
+    onSignal('SIGTERM');
+    expect(hooks.abort).toHaveBeenCalledTimes(1);
+    expect(hooks.exit).not.toHaveBeenCalled();
+  });
+
+  it('ignores every signal while the stack is being removed', () => {
+    const cleaning = { now: false };
+    const { hooks, onSignal } = handler(cleaning);
+    onSignal('SIGINT');
+    cleaning.now = true;
+    onSignal('SIGINT');
+    onSignal('SIGTERM');
+    onSignal('SIGINT');
+    expect(hooks.exit).not.toHaveBeenCalled();
+    expect(hooks.abort).toHaveBeenCalledTimes(1);
+    expect(hooks.log).toHaveBeenLastCalledWith(
+      'release check: still removing the stack, please wait',
+    );
+  });
+
+  it('ignores a first signal that comes during the removal too', () => {
+    const { hooks, onSignal } = handler({ now: true });
+    onSignal('SIGINT');
+    expect(hooks.abort).not.toHaveBeenCalled();
+    expect(hooks.exit).not.toHaveBeenCalled();
+  });
+});
+
+describe('run', () => {
+  const groupOf = async (detached: boolean): Promise<string> =>
+    (await run('sh', ['-c', 'ps -o pgid= -p $$'], { timeoutMs: 10_000, detached })).stdout.trim();
+
+  it('starts a detached command in its own process group, out of reach of a Ctrl-C', async () => {
+    const own = await groupOf(false);
+    const detached = await groupOf(true);
+    expect(own).toMatch(/^\d+$/);
+    expect(detached).toMatch(/^\d+$/);
+    expect(detached).not.toBe(own);
   });
 });

@@ -31,6 +31,7 @@ import {
   composeArgs,
   IMAGE_NAME,
   IMPORT_CONTAINER,
+  interruptHandler,
   newSecrets,
   parseContainerState,
   PROJECT,
@@ -111,7 +112,10 @@ class ReleaseCheck {
   /** Values found during the run (token, key, session) that no result may hold. */
   private readonly found: string[] = [];
   private readonly env: NodeJS.ProcessEnv;
-  private readonly sampler = startMemorySampler(PROJECT);
+  /** Started once a leftover stack is gone, so that none of its figures count. */
+  private sampler: ReturnType<typeof startMemorySampler> | undefined;
+  /** Removals of the stack under way; signals are ignored meanwhile. */
+  private removals = 0;
   private importPeakMb: number | undefined;
   readonly measurements: ReleaseCheckMeasurements;
 
@@ -129,6 +133,10 @@ class ReleaseCheck {
       this.readerPassword,
       ...this.found,
     ];
+  }
+
+  get cleaningUp(): boolean {
+    return this.removals > 0;
   }
 
   abort(reason: string): void {
@@ -172,10 +180,16 @@ class ReleaseCheck {
     });
   }
 
-  private compose(args: readonly string[], timeoutMs: number, signal?: AbortSignal) {
+  private compose(
+    args: readonly string[],
+    timeoutMs: number,
+    signal?: AbortSignal,
+    detached = false,
+  ) {
     return run('docker', composeArgs(args), {
       timeoutMs,
       env: this.env,
+      detached,
       ...(signal === undefined ? {} : { signal }),
     });
   }
@@ -206,14 +220,16 @@ class ReleaseCheck {
       headers,
       ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
       redirect: 'manual',
-      signal: AbortSignal.any([
-        init.signal ?? this.controller.signal,
-        AbortSignal.timeout(30_000),
-      ]),
+      signal: AbortSignal.any([init.signal ?? this.controller.signal, AbortSignal.timeout(30_000)]),
     });
   }
 
   async run(): Promise<void> {
+    // A run that was cut short (a second interrupt, a lost runner) may have left its stack.
+    await this.removeStack();
+    this.controller.signal.throwIfAborted();
+    this.sampler = startMemorySampler(PROJECT);
+
     const imageId = (
       await runOrFail(
         'the image given with --image was not found',
@@ -414,7 +430,7 @@ class ReleaseCheck {
       timeoutMs: 30_000,
     });
     const state = parseContainerState(inspected.stdout);
-    const samples = this.sampler.samples.highest.get(IMPORT_CONTAINER) ?? 0;
+    const samples = this.sampler?.samples.highest.get(IMPORT_CONTAINER) ?? 0;
     this.measurements.containers.push({
       service: 'import',
       peakMb: Math.max(this.importPeakMb ?? 0, samples),
@@ -545,7 +561,7 @@ class ReleaseCheck {
           .stdout,
       );
       const peak = await readMemoryPeak(id);
-      const samples = this.sampler.samples.highest.get(`${PROJECT}-${service}-1`) ?? 0;
+      const samples = this.sampler?.samples.highest.get(`${PROJECT}-${service}-1`) ?? 0;
       const measurement: ContainerMeasurement = {
         service,
         peakMb: Math.max(peak ?? 0, samples),
@@ -561,12 +577,22 @@ class ReleaseCheck {
     );
   }
 
-  /** Removes the import container and the stack with its volumes. */
+  /** Removes the import container and the stack with its volumes; signals wait meanwhile. */
+  private async removeStack(): Promise<void> {
+    this.removals += 1;
+    try {
+      await run('docker', ['rm', '-f', IMPORT_CONTAINER], { timeoutMs: 60_000, detached: true });
+      const down = await this.compose(['down', '-v', '--remove-orphans'], 180_000, undefined, true);
+      if (down.code !== 0) console.error('release check: docker compose down failed');
+    } finally {
+      this.removals -= 1;
+    }
+  }
+
+  /** Stops the memory samples and removes the stack. */
   async cleanUp(): Promise<void> {
-    this.sampler.stop();
-    await run('docker', ['rm', '-f', IMPORT_CONTAINER], { timeoutMs: 60_000 });
-    const down = await this.compose(['down', '-v', '--remove-orphans'], 180_000);
-    if (down.code !== 0) console.error('release check: docker compose down failed');
+    this.sampler?.stop();
+    await this.removeStack();
   }
 }
 
@@ -599,13 +625,12 @@ async function main(argv: readonly string[]): Promise<number> {
     () => check.abort('the check ran longer than 30 minutes'),
     TOTAL_LIMIT_MS,
   );
-  let interrupts = 0;
-  const onSignal = (): void => {
-    interrupts += 1;
-    if (interrupts > 1) process.exit(130);
-    console.error('release check: interrupted, removing the stack');
-    check.abort('the check was interrupted');
-  };
+  const onSignal = interruptHandler({
+    abort: () => check.abort('the check was interrupted'),
+    cleaningUp: () => check.cleaningUp,
+    exit: (code) => process.exit(code),
+    log: (message) => console.error(message),
+  });
   process.on('SIGINT', onSignal);
   process.on('SIGTERM', onSignal);
   try {
