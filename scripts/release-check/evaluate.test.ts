@@ -125,6 +125,60 @@ describe('evaluateReleaseCheck', () => {
     expect(evaluateReleaseCheck(run).passed).toBe(false);
   });
 
+  it('fails when the server logged fewer than 95 % of the redirects, and passes at 95 %', () => {
+    const run = passing();
+    if (run.latency === undefined) throw new Error('sample without latency');
+    run.latency.server.lines = 2850;
+    expect(evaluateReleaseCheck(run).passed).toBe(true);
+    run.latency.server.lines = 2849;
+    expect(evaluateReleaseCheck(run).failures).toEqual([
+      'only 2849 request lines were found for 3000 redirects (at least 95 % needed)',
+    ]);
+    const result = buildResult(run, evaluateReleaseCheck(run), environment);
+    expect(formatSummary(result)).toContain(
+      '| Redirect p95 at the server | 3.4 ms | under 50 ms | fail |',
+    );
+  });
+
+  it('passes a load phase with 1 % of its requests failed, and fails one more', () => {
+    const run = passing();
+    if (run.load === undefined) throw new Error('sample without load');
+    // 30,900 requests in all: 309 failures are 1 %.
+    run.load.redirects.failed = 300;
+    run.load.redirects.redirected = 29_700;
+    run.load.redirects.outcomes = { '302': 29_700, '502': 200, error: 100 };
+    run.load.publicStats.failed = 5;
+    run.load.linkLists.failed = 4;
+    expect(evaluateReleaseCheck(run).failures).toEqual([]);
+    run.load.linkLists.failed = 5;
+    const verdict = evaluateReleaseCheck(run);
+    expect(verdict.failures).toEqual([
+      '310 of 30900 requests of the load phase failed (limit: 1 %)',
+    ]);
+    const summary = formatSummary(buildResult(run, verdict, environment));
+    expect(summary).toContain(
+      '| Failed requests (load phase) | 310 of 30900 | at most 1 % | fail |',
+    );
+  });
+
+  it('counts a failure of any kind of load request towards the limit', () => {
+    for (const kind of ['redirects', 'publicStats', 'linkLists'] as const) {
+      const run = passing();
+      if (run.load === undefined) throw new Error('sample without load');
+      run.load[kind].failed = 310;
+      expect(evaluateReleaseCheck(run).passed).toBe(false);
+    }
+  });
+
+  it('fails a load phase that sent no request', () => {
+    const run = passing();
+    if (run.load === undefined) throw new Error('sample without load');
+    run.load.redirects = { sent: 0, redirected: 0, failed: 0, p50Ms: 0, p95Ms: 0, maxMs: 0 };
+    run.load.publicStats = { sent: 0, failed: 0 };
+    run.load.linkLists = { sent: 0, failed: 0 };
+    expect(evaluateReleaseCheck(run).failures).toEqual(['the load phase sent no request']);
+  });
+
   it.each(['shortforge', 'db', 'caddy', 'import'] as const)(
     'fails when %s was killed for lack of memory',
     (service) => {
@@ -244,7 +298,7 @@ describe('the result files', () => {
     expect(parsed).toEqual({
       passed: true,
       failures: [],
-      thresholds: { p95Ms: 50, peakSumMb: 1536 },
+      thresholds: { p95Ms: 50, peakSumMb: 1536, loadFailedShare: 0.01, serverLinesShare: 0.95 },
       version: '1.0.0',
       imageId: 'sha256:aaaa',
       environment,
@@ -275,6 +329,7 @@ describe('the result files', () => {
         '| Redirect p95 at the server | 3.4 ms | under 50 ms | pass |',
         '| Redirect p95 through Caddy | 9.5 ms | under 50 ms | pass |',
         '| Failed requests (latency phase) | 0 of 3000 | none | pass |',
+        '| Failed requests (load phase) | 0 of 30900 | at most 1 % | pass |',
         '| Memory peaks added up | 1,010 MiB | at most 1,536 MiB | pass |',
         '| Out-of-memory kills and restarts | none | none | pass |',
         '| Test import report | matches | matches the generated data | pass |',

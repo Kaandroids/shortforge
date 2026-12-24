@@ -10,6 +10,14 @@ export const THRESHOLDS = {
   p95Ms: 50,
   /** The peaks of the application, the database, Caddy and the import together, in MiB. */
   peakSumMb: 1536,
+  /** The load phase fails when more than this share of its requests failed. */
+  loadFailedShare: 0.01,
+  /**
+   * The server's request lines in the measured window must reach this share of the redirects the
+   * client counted; fewer means the window missed lines (a clock that drifted) and the server p95
+   * stands on a part of the sample only.
+   */
+  serverLinesShare: 0.95,
 } as const;
 
 /** The containers whose peaks are added up. */
@@ -158,7 +166,12 @@ export function evaluateReleaseCheck(m: ReleaseCheckMeasurements): Verdict {
   else {
     const { client, server } = m.latency;
     if (server.lines === 0) failures.push('no request line of the latency phase was found');
-    else if (server.p95Ms >= THRESHOLDS.p95Ms) {
+    else if (server.lines < THRESHOLDS.serverLinesShare * client.redirected) {
+      failures.push(
+        `only ${server.lines} request lines were found for ${client.redirected} redirects ` +
+          '(at least 95 % needed)',
+      );
+    } else if (server.p95Ms >= THRESHOLDS.p95Ms) {
       failures.push(`the server p95 is ${server.p95Ms.toFixed(1)} ms (limit: under 50 ms)`);
     }
     if (client.p95Ms >= THRESHOLDS.p95Ms) {
@@ -168,6 +181,16 @@ export function evaluateReleaseCheck(m: ReleaseCheckMeasurements): Verdict {
   }
 
   if (m.load === undefined) failures.push('the load phase did not run');
+  else {
+    // A failed request answered other than expected (302 or 200) or got no answer.
+    const { redirects, publicStats, linkLists } = m.load;
+    const sent = redirects.sent + publicStats.sent + linkLists.sent;
+    const failed = redirects.failed + publicStats.failed + linkLists.failed;
+    if (sent === 0) failures.push('the load phase sent no request');
+    else if (failed > THRESHOLDS.loadFailedShare * sent) {
+      failures.push(`${failed} of ${sent} requests of the load phase failed (limit: 1 %)`);
+    }
+  }
 
   for (const service of MEASURED_SERVICES) {
     const container = m.containers.find((entry) => entry.service === service);
@@ -258,7 +281,12 @@ export function buildResult(
   return {
     passed: verdict.passed,
     failures: [...verdict.failures],
-    thresholds: { p95Ms: THRESHOLDS.p95Ms, peakSumMb: THRESHOLDS.peakSumMb },
+    thresholds: {
+      p95Ms: THRESHOLDS.p95Ms,
+      peakSumMb: THRESHOLDS.peakSumMb,
+      loadFailedShare: THRESHOLDS.loadFailedShare,
+      serverLinesShare: THRESHOLDS.serverLinesShare,
+    },
     version: m.version,
     imageId: m.imageId,
     environment: {
@@ -336,6 +364,11 @@ const verdictOf = (ok: boolean): string => (ok ? 'pass' : 'fail');
 export function formatSummary(result: ReleaseCheckResult): string {
   const server = result.latency?.server;
   const client = result.latency?.client;
+  const load = result.load;
+  const loadSent =
+    load === null ? 0 : load.redirects.sent + load.publicStats.sent + load.linkLists.sent;
+  const loadFailed =
+    load === null ? 0 : load.redirects.failed + load.publicStats.failed + load.linkLists.failed;
   const killed = result.containers.filter((c) => c.oomKilled).map((c) => c.service);
   const restarted = result.containers.filter((c) => c.restartCount > 0).map((c) => c.service);
   const imported = result.import;
@@ -348,7 +381,11 @@ export function formatSummary(result: ReleaseCheckResult): string {
       'Redirect p95 at the server',
       server === undefined ? 'not measured' : ms(server.p95Ms),
       'under 50 ms',
-      server !== undefined && server.lines > 0 && server.p95Ms < THRESHOLDS.p95Ms,
+      server !== undefined &&
+        client !== undefined &&
+        server.lines > 0 &&
+        server.lines >= THRESHOLDS.serverLinesShare * client.redirected &&
+        server.p95Ms < THRESHOLDS.p95Ms,
     ],
     [
       'Redirect p95 through Caddy',
@@ -361,6 +398,12 @@ export function formatSummary(result: ReleaseCheckResult): string {
       client === undefined ? 'not measured' : `${client.failed} of ${client.sent}`,
       'none',
       client !== undefined && client.failed === 0,
+    ],
+    [
+      'Failed requests (load phase)',
+      load === null ? 'not run' : `${loadFailed} of ${loadSent}`,
+      'at most 1 %',
+      load !== null && loadSent > 0 && loadFailed <= THRESHOLDS.loadFailedShare * loadSent,
     ],
     [
       'Memory peaks added up',
