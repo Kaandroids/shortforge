@@ -7,6 +7,7 @@ import type { z } from 'zod';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { linkSchema, type LinkBody } from '../../shared/links.js';
 import { problemSchema } from '../../shared/problem.js';
+import { t } from '../../shared/strings.js';
 import { runMigrations, setLogger, type Db } from '../operations/index.js';
 import { bearerFor, createTestUser, fakePasswords, ORIGIN, signIn } from '../test/accounts.js';
 import { captureLogger } from '../test/capture-logger.js';
@@ -774,8 +775,14 @@ describe.skipIf(skipWithoutDatabase)('the link endpoints against PostgreSQL', ()
     });
 
     it('answers 404 for an unknown keyword', async () => {
-      expectContract(await expand({ keyword: 'nothing' }), 404);
-      expectContract(await expand({ shortUrl: `${ORIGIN}/nothing` }), 404);
+      const queries: Record<string, string>[] = [
+        { keyword: 'nothing' },
+        { shortUrl: `${ORIGIN}/nothing` },
+      ];
+      for (const query of queries) {
+        const problem = expectContract(await expand(query), 404);
+        expect(problem.detail).toBe(t('links.notFound'));
+      }
     });
 
     it('answers 400 query.shortUrl for a foreign origin or another shape of URL', async () => {
