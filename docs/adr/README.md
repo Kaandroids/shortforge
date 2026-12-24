@@ -35,4 +35,4 @@
 | [0029](0029-least-privilege-compose-deployment.md) | The Compose deployment runs with least privilege: a non-superuser database role, only the variables each service needs, hardened containers and a pinned image version | accepted | operations, importer |
 | [0030](0030-image-scan-sbom-and-release-check.md) | Images are scanned for known vulnerabilities, and a release is published only after a check on the Compose limits, with an SBOM, provenance and the check's results | accepted | operations, importer |
 | [0031](0031-logging-health-and-operator-command-output.md) | Observability is structured logs and a health endpoint; the server logs to stdout, operator commands log to stderr | accepted | operations, accounts, links, redirect, importer |
-| [0032](0032-trust-proxy-defaults-to-none.md) | `TRUST_PROXY` unset trusts no proxy; the importer refuses plain connections to public hosts | proposed | operations, accounts, redirect, importer |
+| [0032](0032-trust-proxy-defaults-to-none.md) | `TRUST_PROXY` unset trusts no proxy; the importer refuses plain connections to public hosts | accepted | operations, accounts, redirect, importer |
