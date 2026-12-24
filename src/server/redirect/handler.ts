@@ -154,21 +154,16 @@ export function createPublicHandler(deps: HandlerDeps): PublicHandler {
     }
   }
 
-  /** Aborts when the visitor's connection closes before the answer. */
-  async function lookupFor(
+  /**
+   * Aborts when the visitor's connection closes before the answer. The request's own signal
+   * holds one listener per request, not one per request on the shared (pipelined) connection.
+   */
+  function lookupFor(
     request: FastifyRequest,
     keyword: string,
   ): Promise<{ id: number; url: string } | undefined> {
-    const gone = new AbortController();
-    const socket = request.socket;
-    if (socket.destroyed) gone.abort();
-    const onClose = () => gone.abort();
-    socket.on('close', onClose);
-    try {
-      return await lookup(keyword, gone.signal);
-    } finally {
-      socket.off('close', onClose);
-    }
+    // A connection closed before the signal was first read does not abort it any more.
+    return lookup(keyword, request.socket.destroyed ? AbortSignal.abort() : request.signal);
   }
 
   /** The one 404 page, the same bytes and headers whatever the reason. */

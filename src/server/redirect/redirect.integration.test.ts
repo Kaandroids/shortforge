@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { request as httpRequest } from 'node:http';
+import { connect, type Socket } from 'node:net';
 import pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { getLinkTotals } from '../links/index.js';
@@ -579,6 +580,55 @@ describe.skipIf(skipWithoutDatabase)('the redirect route against PostgreSQL', ()
       ends.shift()?.();
       expect(await first.answer).toBe(404);
       expect(await staying.answer).toBe(404);
+    });
+
+    it('keeps one listener per request, not per connection, for pipelined requests', async () => {
+      const started: string[] = [];
+      const ends: (() => void)[] = [];
+      const built = await build(
+        {},
+        {
+          redirect: {
+            findByKeyword: async (_on, keyword) => {
+              started.push(keyword);
+              await new Promise<void>((resolve) => ends.push(resolve));
+              return undefined;
+            },
+            maxConcurrentLookups: 1,
+          },
+        },
+      );
+      const warnings: Error[] = [];
+      const onWarning = (warning: Error) => warnings.push(warning);
+      process.on('warning', onWarning);
+      try {
+        let accepted: Socket | undefined;
+        built.app.server.on('connection', (socket: Socket) => (accepted = socket));
+        await built.app.listen({ port: 0, host: '127.0.0.1' });
+        const address = built.app.server.address();
+        const port = typeof address === 'object' && address !== null ? address.port : 0;
+        const keywords = Array.from({ length: 12 }, (_, n) => `pipe${String(n)}`);
+        let received = '';
+        const client = connect(port, '127.0.0.1');
+        client.setEncoding('utf8');
+        client.on('data', (chunk: string) => (received += chunk));
+        await new Promise<void>((resolve) => client.once('connect', resolve));
+        client.write(keywords.map((k) => `GET /${k} HTTP/1.1\r\nHost: x\r\n\r\n`).join(''));
+        await expect.poll(() => started).toEqual(['pipe0']);
+        // Every request is in, eleven of them waiting for the one place.
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        expect(accepted?.listenerCount('close')).toBeLessThan(10);
+        while (started.length < keywords.length || ends.length > 0) {
+          await expect.poll(() => ends.length).toBeGreaterThan(0);
+          ends.shift()?.();
+        }
+        await expect.poll(() => received.match(/HTTP\/1\.1 404/g)?.length ?? 0).toBe(12);
+        expect(started).toEqual(keywords);
+        client.destroy();
+        expect(warnings.filter((w) => w.name === 'MaxListenersExceededWarning')).toEqual([]);
+      } finally {
+        process.off('warning', onWarning);
+      }
     });
 
     it('answers 503 when the database cannot be reached', async () => {

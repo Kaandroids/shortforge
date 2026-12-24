@@ -1,4 +1,4 @@
-import { EventEmitter } from 'node:events';
+import { EventEmitter, getEventListeners } from 'node:events';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ProblemError } from '../../shared/problem.js';
@@ -7,9 +7,14 @@ import { createPublicHandler } from './handler.js';
 
 const reply = {} as FastifyReply;
 
-/** A request whose connection can close before an answer, as a socket does. */
-function visitor(url: string, socket = new EventEmitter()): FastifyRequest {
-  return { url, method: 'GET', socket } as unknown as FastifyRequest;
+/** A connection that requests share, as pipelined requests do. */
+function connection(): EventEmitter & { destroyed: boolean } {
+  return Object.assign(new EventEmitter(), { destroyed: false });
+}
+
+/** A request whose visitor can leave before an answer: its signal aborts, as Fastify's does. */
+function visitor(url: string, gone = new AbortController(), socket = connection()): FastifyRequest {
+  return { url, method: 'GET', socket, signal: gone.signal } as unknown as FastifyRequest;
 }
 
 /** A reply that takes the 404 page of a keyword without a link. */
@@ -197,8 +202,8 @@ describe('the waiting list of lookups', () => {
       maxQueuedLookups: options.maxQueuedLookups ?? 64,
       now: () => Date.now(),
     });
-    const visit = (keyword: string, socket = new EventEmitter()) =>
-      handler.handle(visitor(`/${keyword}`, socket), notFoundReply);
+    const visit = (keyword: string, gone = new AbortController(), socket = connection()) =>
+      handler.handle(visitor(`/${keyword}`, gone, socket), notFoundReply);
     /** Ends the oldest query still running. */
     const endOne = async () => {
       ends.shift()?.();
@@ -304,8 +309,8 @@ describe('the waiting list of lookups', () => {
       maxQueuedLookups: 64,
       now: () => Date.now(),
     });
-    const visit = (keyword: string, socket = new EventEmitter()) =>
-      handler.handle(visitor(`/${keyword}`, socket), notFoundReply).catch((err: unknown) => err);
+    const visit = (keyword: string, gone = new AbortController()) =>
+      handler.handle(visitor(`/${keyword}`, gone), notFoundReply).catch((err: unknown) => err);
     return { visit, started, mostOpen: () => mostOpen };
   }
 
@@ -336,12 +341,12 @@ describe('the waiting list of lookups', () => {
     const { visit, started, mostOpen } = handoverHandler();
     for (const keyword of ['a1', 'a2', 'a3', 'a4']) void visit(keyword);
     await vi.advanceTimersByTimeAsync(2000);
-    const leaving = new EventEmitter();
+    const leaving = new AbortController();
     const left = visit('gone', leaving);
     const next = visit('next');
     await vi.advanceTimersByTimeAsync(0);
     // Set after the timer of `a1`, so it runs right after that query ends, in the same block.
-    setTimeout(() => leaving.emit('close'), 2000);
+    setTimeout(() => leaving.abort(), 2000);
     await vi.advanceTimersByTimeAsync(1999);
     vi.advanceTimersByTime(1);
     await vi.advanceTimersByTimeAsync(0);
@@ -358,11 +363,11 @@ describe('the waiting list of lookups', () => {
   it('takes a visitor who disconnects off the waiting list, and runs no query for it', async () => {
     const { visit, started, endOne, log } = heldHandler({ maxQueuedLookups: 2 });
     for (const keyword of ['a1', 'a2', 'a3', 'a4']) void visit(keyword).catch(() => undefined);
-    const leaving = new EventEmitter();
+    const leaving = new AbortController();
     const left = visit('gone', leaving).catch((err: unknown) => err);
     const stays = visit('stays').catch((err: unknown) => err);
     await vi.advanceTimersByTimeAsync(0);
-    leaving.emit('close');
+    leaving.abort();
     expect(await left).toBeInstanceOf(ProblemError);
     // Its place in the list is free again at once.
     const next = visit('next').catch((err: unknown) => err);
@@ -376,5 +381,80 @@ describe('the waiting list of lookups', () => {
     // Leaving is not a slow lookup.
     await vi.advanceTimersByTimeAsync(60_000);
     expect(log.warn).not.toHaveBeenCalled();
+  });
+
+  it('leaves no listener behind on the connection or the request, whatever the answer', async () => {
+    const started: string[] = [];
+    const handler = createPublicHandler({
+      db: {} as Db,
+      config: { publicUrl: 'http://localhost:3000', publicStats: true },
+      resolvePrefixShorten: () => undefined,
+      appFiles: () => undefined,
+      log: { warn: vi.fn() },
+      findByKeyword: (_db, keyword) => {
+        started.push(keyword);
+        if (keyword === 'hit') return Promise.resolve({ id: 1, url: 'https://example.com/' });
+        if (keyword === 'miss') return Promise.resolve(undefined);
+        return new Promise(() => undefined);
+      },
+      lookupTimeoutMs: 3000,
+      maxConcurrentLookups: 1,
+      maxQueuedLookups: 1,
+      now: () => Date.now(),
+    });
+    // Every request comes over this one connection, as pipelined requests do.
+    const socket = connection();
+    const before = socket.listenerCount('close');
+    const visit = (keyword: string, gone = new AbortController()) => ({
+      gone,
+      answer: handler
+        .handle(visitor(`/${keyword}`, gone, socket), notFoundReply)
+        .catch((err: unknown) => err),
+    });
+    const listeners = (gone: AbortController) => getEventListeners(gone.signal, 'abort').length;
+    const expectClean = (gone: AbortController) => {
+      expect(socket.listenerCount('close')).toBe(before);
+      expect(listeners(gone)).toBe(0);
+    };
+
+    const hit = visit('hit');
+    expect(await hit.answer).not.toBeInstanceOf(Error);
+    expectClean(hit.gone);
+    const miss = visit('miss');
+    expect(await miss.answer).not.toBeInstanceOf(Error);
+    expectClean(miss.gone);
+    // Its query never ends, so it keeps the only place from here on.
+    const timedOut = visit('held');
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(((await timedOut.answer) as ProblemError).status).toBe(503);
+    expectClean(timedOut.gone);
+
+    const waiting = visit('waits');
+    await vi.advanceTimersByTimeAsync(0);
+    // One listener per waiting request, on its own signal; none on the connection.
+    expect(listeners(waiting.gone)).toBe(1);
+    expect(socket.listenerCount('close')).toBe(before);
+    const full = visit('full');
+    expect(((await full.answer) as ProblemError).status).toBe(503);
+    expectClean(full.gone);
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(((await waiting.answer) as ProblemError).status).toBe(503);
+    expectClean(waiting.gone);
+
+    const leaving = visit('gone');
+    await vi.advanceTimersByTimeAsync(0);
+    leaving.gone.abort();
+    expect(((await leaving.answer) as ProblemError).status).toBe(503);
+    expectClean(leaving.gone);
+    expect(started).toEqual(['hit', 'miss', 'held']);
+  });
+
+  it('runs no query for a visitor whose connection closed before the lookup', async () => {
+    const { visit, started } = heldHandler();
+    const closed = connection();
+    closed.destroyed = true;
+    const answer = await visit('late', new AbortController(), closed).catch((err: unknown) => err);
+    expect((answer as ProblemError).status).toBe(503);
+    expect(started).toEqual([]);
   });
 });
