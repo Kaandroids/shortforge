@@ -270,7 +270,7 @@ describe('evaluateReleaseCheck', () => {
 describe('the result files', () => {
   it('leave out planted secrets: extra fields are not copied and known values are removed', () => {
     const token = 'setup-token-Zx81kq0PlantedValue';
-    const password = 'f00dfeedf00dfeedf00dfeedf00dfeed';
+    const password = 'f00dfeedf00dfeedf00dfeedf00dfeed'; // gitleaks:allow
     const key = 'sfk_plantedApiKey1234567890';
     const run = passing() as ReleaseCheckMeasurements & Record<string, unknown>;
     // Fields the check must never write, planted on the measurements.
