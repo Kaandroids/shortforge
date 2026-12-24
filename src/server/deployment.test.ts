@@ -644,6 +644,80 @@ describe('the release workflow', () => {
       expect(uploaded).toEqual(['SHA256SUMS', ...assets]);
     });
 
+    it('keep the SHA256SUMS verify computed: nothing in the workflow makes it again', () => {
+      const workflow = read('.github/workflows/release.yml');
+      // verify writes it once; publish checks that exact file, attests it and only uploads it.
+      expect(runs(verify).match(/>\s*"?SHA256SUMS\b/g)).toHaveLength(1);
+      for (const step of publish.steps) {
+        const code = step.run ?? '';
+        expect(code, step.name).not.toMatch(/>>?\s*["']?[^\s"']*SHA256SUMS\b/);
+        expect(code, step.name).not.toMatch(
+          /\b(?:tee|cp|mv|install|ln|sed\s+-i|dd)\b[^\n]*SHA256SUMS\b/,
+        );
+      }
+      expect(publishRun).not.toMatch(/gh\s+release\s+upload|gh\s+release\s+delete-asset|--clobber/);
+      // The step that checks SUMS_SHA256 and the one that creates the release see the same file.
+      const checks = publish.steps.find((step) => step.env?.['SUMS_SHA256'] !== undefined);
+      const create = publish.steps.find((step) => step.run?.includes('gh release create'));
+      expect(checks?.['working-directory']).toBe('release-files');
+      expect(create?.['working-directory']).toBe(checks?.['working-directory']);
+      // The comment says so, and none of the comments says the opposite.
+      const comments = workflow
+        .split('\n')
+        .filter((line) => /^\s*#/.test(line))
+        .join('\n');
+      expect(comments).toContain('SHA256SUMS stays as verify computed it');
+      expect(comments).not.toMatch(
+        /\b(?:make|makes|making|regenerate\w*|recompute\w*|replace\w*)\b[^\n]*SHA256SUMS|SHA256SUMS[^\n]*\bagain\b/i,
+      );
+      const design = read('docs/design/M5-importer-and-release.md');
+      expect(design).not.toMatch(/\bmakes?\b[^.\n]*SHA256SUMS`? again/);
+      expect(design).toContain('`SHA256SUMS` is not made again');
+    });
+
+    it('attests SHA256SUMS before the release is created, so a replaced copy is detectable', () => {
+      const attests = publish.steps.filter((step) =>
+        step.uses?.startsWith('actions/attest-build-provenance@'),
+      );
+      const image = attests.find((step) => step.with?.['subject-digest'] !== undefined);
+      const sums = attests.find((step) => step.with?.['subject-path'] !== undefined);
+      expect(attests).toHaveLength(2);
+      expect(sums?.with?.['subject-path']).toBe('release-files/SHA256SUMS');
+      expect(sums?.uses).toBe(image?.uses);
+      expect(sums?.uses).toMatch(/@[0-9a-f]{40}$/);
+      const create = publish.steps.findIndex((step) => step.run?.includes('gh release create'));
+      expect(publish.steps.indexOf(sums as (typeof publish.steps)[number])).toBeLessThan(create);
+    });
+
+    it('have the maintainer attach the two files with their own checksums and publish, with no change to SHA256SUMS', () => {
+      const steps = read('docs/architecture/infrastructure.md');
+      const item = /6\. \*\*Complete and publish the draft[\s\S]*?\n7\. /.exec(steps)?.[0] ?? '';
+      const block = /```sh\n([\s\S]*?)```/.exec(item)?.[1] ?? '';
+      expect(
+        block
+          .split('\n')
+          .map((line) => line.trim())
+          .filter(Boolean),
+      ).toEqual([
+        'v=<version>',
+        'gh release download "v$v" --repo kaandroids/shortforge --dir "draft-v$v" && (cd "draft-v$v" && sha256sum -c SHA256SUMS)',
+        'sha256sum reference-vm.md yourls-rehearsal.md > MAINTAINER-SHA256SUMS',
+        'gh release upload "v$v" --repo kaandroids/shortforge reference-vm.md yourls-rehearsal.md MAINTAINER-SHA256SUMS',
+        'gh release edit "v$v" --repo kaandroids/shortforge --draft=false',
+      ]);
+      expect(item).toContain('no attestation covers it or the two files');
+    });
+
+    it('are checked by the README quick start through SHA256SUMS only', () => {
+      const readme = read('README.md');
+      expect(readme).not.toContain('MAINTAINER-SHA256SUMS');
+      const checks = readme.split('\n').filter((line) => /sha256sum\s+(-c|--check)/.test(line));
+      expect(checks.length).toBeGreaterThanOrEqual(2);
+      for (const line of checks)
+        expect(line.trim()).toBe('sha256sum -c --ignore-missing SHA256SUMS');
+      expect(uploaded).not.toContain('MAINTAINER-SHA256SUMS');
+    });
+
     it('include every file the README downloads from a release, under the same name', () => {
       const readme = read('README.md');
       const downloads = [...readme.matchAll(/for f in ([^;]+); do\n\s*curl [^\n]*"\$base\/\$f"/g)];
