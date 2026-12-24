@@ -269,7 +269,7 @@ One Zod schema reads exactly these eleven variables; other variables, such as `P
 | `PUBLIC_STATS` | `publicStats: boolean` | `true` or `false`, any case | `true` |
 | `ALLOW_DUPLICATE_URLS` | `allowDuplicateUrls: boolean` | `true` or `false`, any case | `false` |
 | `KEYWORD_LENGTH` | `keywordLength: number` | Digits only, an integer from 1 to 100 | `6` |
-| `TRUST_PROXY` | `trustProxy: string[]` | Comma-separated IPv4 or IPv6 addresses or CIDR ranges (valid prefix length), or the single word `none` (gives `[]`). `*` and `true` are refused | `10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fc00::/7` |
+| `TRUST_PROXY` | `trustProxy: string[]` | Comma-separated IPv4 or IPv6 addresses or CIDR ranges (valid prefix length), or the single word `none` (gives `[]`). `*` and `true` are refused | `10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fc00::/7` (amendment, [ADR 0032](../adr/0032-trust-proxy-defaults-to-none.md): unset or empty now means `none`, no proxy trusted) |
 | `CORS_ORIGINS` | `corsOrigins: string[]` | Comma-separated origins: each is `http` or `https` and equals its own `new URL(x).origin` (no path, no trailing slash). `*` is refused | `[]` |
 | `HOME_URL` | `homeUrl: string \| undefined` | An absolute `http` or `https` URL | unset |
 | `LOG_LEVEL` | `logLevel: 'fatal' \| 'error' \| 'warn' \| 'info' \| 'debug' \| 'trace'` | One of these | `info` |
@@ -730,7 +730,7 @@ None. No route, component or mockup is added. The admin start page at `/admin` i
 
 ### Operator documentation touched in M1
 
-- **README, "Running behind a proxy"** (new section): only Caddy listens publicly; `TRUST_PROXY` lists the proxies whose `X-Forwarded-For` is believed; the Caddy override pins its network to `10.213.0.0/29`, gives Caddy the fixed address `10.213.0.2` and sets `TRUST_PROXY` to that address; a proxy on the host reaches the container from Docker's bridge, which the default private ranges cover; set `TRUST_PROXY=none` when nothing proxies; check the result with `GET /healthz` (`clientAddress`, `viaTrustedProxy`); a wrong setting makes every visitor share one rate-limit counter.
+- **README, "Running behind a proxy"** (new section): only Caddy listens publicly; `TRUST_PROXY` lists the proxies whose `X-Forwarded-For` is believed; the Caddy override pins its network to `10.213.0.0/29`, gives Caddy the fixed address `10.213.0.2` and sets `TRUST_PROXY` to that address; a proxy on the host reaches the container from Docker's bridge: set `TRUST_PROXY` to the gateway address `/healthz` shows as `clientAddress` (amendment, ADR 0032: the default is `none`, no longer the private ranges); set `TRUST_PROXY=none` when nothing proxies; check the result with `GET /healthz` (`clientAddress`, `viaTrustedProxy`); a wrong setting makes every visitor share one rate-limit counter.
 - **README and CONTRIBUTING:** the `.env` lines (G4), the compose names (G2), `GET /healthz` described as reporting the version, the database state and the resolved client address.
 - **`docs/architecture/infrastructure.md`:** the compose names (G2).
 

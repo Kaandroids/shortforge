@@ -347,8 +347,8 @@ jobs:
             echo "SHORTFORGE_VERSION=dev"
             echo "SHORTFORGE_DOMAIN=localhost"
             # The browser tests reach the published port through the Docker bridge gateway, which
-            # lies in Docker's default 172.16.0.0/12 range. Trust that range only, so the tests
-            # do not rely on the default of every private address and each sets its own address.
+            # lies in Docker's default 172.16.0.0/12 range. Trust that range explicitly: an unset
+            # TRUST_PROXY trusts no proxy, and each test sets its own client address.
             echo "TRUST_PROXY=172.16.0.0/12"
           } > .env
       - name: Build the image and start the stack

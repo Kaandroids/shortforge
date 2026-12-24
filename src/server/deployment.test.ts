@@ -270,6 +270,14 @@ describe('the Caddy network', () => {
   });
 });
 
+describe('the development file', () => {
+  it('sets the TRUST_PROXY of the browser tests, as the application itself trusts no proxy', () => {
+    const trust = compose('compose.dev.yaml').services['shortforge']?.environment?.['TRUST_PROXY'];
+    expect(trust).toContain('172.16.0.0/12');
+    expect(trust).not.toContain('*');
+  });
+});
+
 describe('the import overlays', () => {
   it('compose.import.yaml only maps host.docker.internal to the host gateway', () => {
     const overlay = parse(read('compose.import.yaml')) as {

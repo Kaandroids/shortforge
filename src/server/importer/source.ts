@@ -114,6 +114,9 @@ async function resolveTarget(
   // ssl=required checks no certificate, so it is accepted for local hosts only (the URL check
   // refused other addresses and dotted names; a name without a dot is confirmed here).
   if (target.ssl?.mode === 'required' && !local) throw new SourceError('SSL_REQUIRED_PUBLIC');
+  // No ssl at all: a host that is not local would carry the login and the whole click log in
+  // clear text, so it is refused before any connection.
+  if (target.ssl === undefined && !local) throw new SourceError('PLAINTEXT_PUBLIC');
   return { addresses, local };
 }
 

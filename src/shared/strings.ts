@@ -74,6 +74,8 @@ Reads the links and clicks of a YOURLS database. The database is read only.
   'importer.hostKind.name': 'a domain name',
   'importer.sslRequiredResolved':
     "ssl=required does not check the server's certificate: use ssl=verify for a host that resolves to a public address.",
+  'importer.plaintextPublic':
+    'The host resolves to a public address and no ssl is set, so the connection would not be encrypted: use ssl=verify.',
   'importer.sslRequiredWarning':
     "ssl=required encrypts the connection but does not check the server's certificate.",
   'importer.prefixInvalid': '--prefix may hold only letters, digits and _, at most 64 characters.',
@@ -129,7 +131,7 @@ Reads the links and clicks of a YOURLS database. The database is read only.
   'importer.report.more': 'and {count} more',
   'importer.report.raisedLine': '{keyword}  {rows} logged clicks, YOURLS counted {clicks}',
   'startup.trustProxyDefault':
-    'TRUST_PROXY is not set: X-Forwarded-For is believed from every private address. Set it to the address of your proxy, or to none.',
+    'TRUST_PROXY is not set: no proxy is trusted, so X-Forwarded-For is ignored and every visitor counts with the address the connection comes from. Set it to the address of your proxy, or to none to silence this warning.',
   'startup.httpPublicUrl': 'PUBLIC_URL uses http: session cookies will not be marked secure',
   'startup.stoppedBySignal': 'startup stopped by signal',
   'startup.shuttingDown': 'shutting down',

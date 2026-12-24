@@ -201,9 +201,22 @@ describe('the operator commands of the README', () => {
       'compose.import.yaml',
       'compose.import-network.yaml',
       'search domains',
+      'LAN',
+      'refused before the importer connects',
     ]) {
       expect(importer, fact).toContain(fact);
     }
+    expect(importer).not.toContain('The server asks for the password over an unencrypted');
+  });
+
+  it('tells an upgrade to set TRUST_PROXY for a proxy other than the Caddy override', () => {
+    const upgrade = readme.slice(
+      readme.indexOf('## Upgrade and rollback'),
+      readme.indexOf('## Backup and restore'),
+    );
+    expect(upgrade).toContain('set `TRUST_PROXY`');
+    expect(upgrade).toContain('viaTrustedProxy');
+    expect(upgrade).toContain('trusts no proxy');
   });
 });
 
@@ -310,6 +323,13 @@ describe('the README', () => {
     const cdn = proxy.split('\n').find((line) => line.includes('**With a CDN in front of Caddy**'));
     expect(cdn).toContain("Caddy's `trusted_proxies` server option");
     expect(cdn).toContain('Country headers of a CDN are never read.');
+  });
+
+  it('says that an unset TRUST_PROXY trusts no proxy', () => {
+    const proxy = section('Running behind a proxy');
+    expect(proxy).toContain('While it is unset, no proxy is trusted');
+    expect(proxy).toContain('The default, `none`, trusts no proxy');
+    expect(proxy).not.toContain('trusts every private network');
   });
 
   it('gives the backup and restore commands with pg_dump and pg_restore', () => {
@@ -450,6 +470,13 @@ describe('the README', () => {
 
 describe('the Moving from YOURLS section', () => {
   const moving = section('Moving from YOURLS');
+
+  it('says that a public host without ssl is refused, and that ssl=verify is needed', () => {
+    expect(moving).toContain(
+      'the importer refuses it, before connecting, when the host resolves to any address that is not loopback or private',
+    );
+    expect(moving).toContain('A remote database needs `ssl=verify`');
+  });
 
   it('walks through the seven steps in order', () => {
     expect([...moving.matchAll(/^### (.+)$/gm)].map((match) => match[1])).toEqual([
