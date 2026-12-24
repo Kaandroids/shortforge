@@ -387,15 +387,17 @@ jobs:
       - name: Check redirects through Caddy over IPv4 and IPv6
         # The browser tests have passed on the hardened stack; now the stack runs again with Caddy
         # in front. Caddy and the application keep the visitor's address, so /healthz reports a
-        # trusted proxy over both address families, and a short link redirects.
+        # trusted proxy over both address families, and a short link redirects. Caddy is published
+        # on port 8080 only: ports 80 and 443 of the hosted runner are sometimes taken.
         run: |
-          compose="docker compose -f compose.yaml -f compose.dev.yaml -f compose.caddy.yaml"
+          printf '%s\n' 'services:' '  caddy:' '    ports: !override' "      - '8080:80'" > "${RUNNER_TEMP}/caddy-ci.yaml"
+          compose="docker compose -f compose.yaml -f compose.dev.yaml -f compose.caddy.yaml -f ${RUNNER_TEMP}/caddy-ci.yaml"
           docker compose -f compose.yaml -f compose.dev.yaml down -v
           export SHORTFORGE_DOMAIN=http://localhost
           $compose up -d --build --wait --wait-timeout 120
           $compose exec -T db psql -U "${POSTGRES_USER}" -d "${POSTGRES_DB}" -c \
             "insert into links (keyword, url, url_normalized, created_at, updated_at) values ('caddycheck', 'https://example.com/caddy', 'https://example.com/caddy', now(), now())"
-          for base in http://127.0.0.1 'http://[::1]'; do
+          for base in http://127.0.0.1:8080 'http://[::1]:8080'; do
             echo "through ${base}"
             health="$(curl -fsS -H 'Host: localhost' "${base}/healthz")"
             echo "${health}"
