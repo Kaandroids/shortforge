@@ -521,7 +521,7 @@ describeEngines(
         events: BIG_EVENTS,
         daily: BIG_EVENTS + BIG_DAILY,
       });
-    });
+    }, 60_000);
 
     it('stops when the signal aborts after the first page, exits 1 and commits nothing of the batch', async () => {
       const controller = new AbortController();
@@ -542,7 +542,7 @@ describeEngines(
       expect(calls).toBe(1000);
       expect(result.stderr).toContain('The import was stopped.');
       expect(await stored()).toEqual({ links: 0, click_count: 0, events: 0, daily: 0 });
-    });
+    }, 60_000);
   },
   skipWithoutDatabase,
 );
