@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
+import { request as httpRequest } from 'node:http';
 import pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { getLinkTotals } from '../links/index.js';
@@ -478,7 +479,7 @@ describe.skipIf(skipWithoutDatabase)('the redirect route against PostgreSQL', ()
       expect(await events()).toEqual([]);
     });
 
-    it('answers the 503 page at once when the lookups in flight are at the cap', async () => {
+    it('answers the 503 page at once to a flood of keywords once the waiting list is full', async () => {
       const built = await build(
         {},
         {
@@ -486,11 +487,13 @@ describe.skipIf(skipWithoutDatabase)('the redirect route against PostgreSQL', ()
             findByKeyword: () => new Promise(() => undefined),
             lookupTimeoutMs: 400,
             maxConcurrentLookups: 2,
+            maxQueuedLookups: 2,
           },
         },
       );
       const started = performance.now();
-      const timed = ['/abc', '/abd', '/abe'].map(async (path) => {
+      const paths = Array.from({ length: 20 }, (_, n) => `/flood${String(n)}`);
+      const timed = paths.map(async (path) => {
         const response = await clickFrom(built.app, path);
         return { response, tookMs: performance.now() - started };
       });
@@ -499,9 +502,83 @@ describe.skipIf(skipWithoutDatabase)('the redirect route against PostgreSQL', ()
         expect(response.statusCode).toBe(503);
         expect(response.headers['content-type']).toMatch(/^text\/html/);
       }
-      // Two lookups waited for their limit; the third was refused at once.
+      // Two lookups ran and two waited until their limit; the other sixteen were refused at once.
       const fast = answers.filter(({ tookMs }) => tookMs < 300);
-      expect(fast).toHaveLength(1);
+      expect(fast).toHaveLength(16);
+    });
+
+    it('lets a lookup wait for a place instead of answering 503 at the cap', async () => {
+      let open = 0;
+      const ends: (() => void)[] = [];
+      const built = await build(
+        {},
+        {
+          redirect: {
+            findByKeyword: async () => {
+              open += 1;
+              await new Promise<void>((resolve) => ends.push(resolve));
+              open -= 1;
+              return undefined;
+            },
+            maxConcurrentLookups: 2,
+          },
+        },
+      );
+      const answers = ['/abc', '/abd', '/abe'].map((path) => clickFrom(built.app, path));
+      await expect.poll(() => open).toBe(2);
+      // The third waits; as the first query ends it takes the place.
+      ends.shift()?.();
+      await expect.poll(() => ends.length).toBe(2);
+      expect(open).toBe(2);
+      for (const end of ends.splice(0)) end();
+      for (const response of await Promise.all(answers)) expect(response.statusCode).toBe(404);
+    });
+
+    it('takes a visitor who disconnects over a real connection off the waiting list', async () => {
+      const started: string[] = [];
+      const ends: (() => void)[] = [];
+      const built = await build(
+        {},
+        {
+          redirect: {
+            findByKeyword: async (_on, keyword) => {
+              started.push(keyword);
+              await new Promise<void>((resolve) => ends.push(resolve));
+              return undefined;
+            },
+            maxConcurrentLookups: 1,
+          },
+        },
+      );
+      await built.app.listen({ port: 0, host: '127.0.0.1' });
+      const address = built.app.server.address();
+      const port = typeof address === 'object' && address !== null ? address.port : 0;
+      const get = (path: string) => {
+        const outgoing = httpRequest({ host: '127.0.0.1', port, path, agent: false });
+        const answer = new Promise<number | undefined>((resolve) => {
+          outgoing.on('response', (response) => {
+            response.resume();
+            resolve(response.statusCode);
+          });
+          outgoing.on('error', () => resolve(undefined));
+        });
+        outgoing.end();
+        return { outgoing, answer };
+      };
+      const first = get('/held');
+      await expect.poll(() => started).toEqual(['held']);
+      const leaving = get('/gone');
+      const staying = get('/stays');
+      // Let both requests reach the waiting list, then close one connection.
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      leaving.outgoing.destroy();
+      await leaving.answer;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      ends.shift()?.();
+      await expect.poll(() => started).toEqual(['held', 'stays']);
+      ends.shift()?.();
+      expect(await first.answer).toBe(404);
+      expect(await staying.answer).toBe(404);
     });
 
     it('answers 503 when the database cannot be reached', async () => {

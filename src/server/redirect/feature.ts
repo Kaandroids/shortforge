@@ -19,10 +19,11 @@ export interface RedirectDeps {
   config: Config;
   clicks: Pick<Stats, 'deriveClickFields' | 'recordClick'>;
   log: Pick<Logger, 'warn' | 'error'>;
-  /** Test seams. Defaults: `findByKeyword` of links, 3000 ms, 4, 1000, 10 per minute. */
+  /** Test seams. Defaults: `findByKeyword` of links, 3000 ms, 4, 64, 4, 1000, 10 per minute. */
   findByKeyword?: FindByKeyword;
   lookupTimeoutMs?: number;
   maxConcurrentLookups?: number;
+  maxQueuedLookups?: number;
   maxConcurrentWrites?: number;
   maxQueuedClicks?: number;
   clicksPerAddressPerMinute?: number;
@@ -44,8 +45,10 @@ const DRAIN_MS = 2000;
 const MINUTE_MS = 60_000;
 /** Clicks counted per address and link in a minute; further visits are redirected, not counted. */
 export const CLICKS_PER_ADDRESS_PER_MINUTE = 10;
-/** Keyword lookups running at once; beyond that a visitor gets the 503 page at once. */
+/** Keyword lookups running at once; beyond that a lookup waits for a place. */
 export const MAX_CONCURRENT_LOOKUPS = 4;
+/** Lookups waiting for a place, in arrival order; beyond that a visitor gets the 503 page at once. */
+export const MAX_QUEUED_LOOKUPS = 64;
 
 /** Builds the redirect part of the application: the handler of public paths and the click writer. */
 export function createRedirect(deps: RedirectDeps): Redirect {
@@ -75,6 +78,7 @@ export function createRedirect(deps: RedirectDeps): Redirect {
     findByKeyword: deps.findByKeyword ?? findByKeyword,
     lookupTimeoutMs: deps.lookupTimeoutMs ?? 3000,
     maxConcurrentLookups: deps.maxConcurrentLookups ?? MAX_CONCURRENT_LOOKUPS,
+    maxQueuedLookups: deps.maxQueuedLookups ?? MAX_QUEUED_LOOKUPS,
     now,
   });
 
