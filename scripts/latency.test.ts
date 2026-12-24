@@ -24,8 +24,9 @@ describe('percentile', () => {
 describe('measureLatency', () => {
   let server: Server | undefined;
   afterEach(async () => {
-    await new Promise((resolve) => server?.close(resolve));
+    const running = server;
     server = undefined;
+    if (running !== undefined) await new Promise((resolve) => running.close(resolve));
   });
 
   async function start(status: number, seen: string[] = []): Promise<string> {
@@ -78,5 +79,42 @@ describe('measureLatency', () => {
       maxInFlight: 5,
     });
     expect(down.failed).toBe(5);
+  });
+
+  it('asks for the keywords in turn when it is given a list', async () => {
+    const seen: string[] = [];
+    const baseUrl = await start(302, seen);
+    const result = await measureLatency({
+      baseUrl,
+      keywords: ['one', 'two', 'three'],
+      ratePerSecond: 70,
+      durationSeconds: 0.1,
+      maxInFlight: 1,
+    });
+    expect(result.sent).toBe(7);
+    expect(result.redirected).toBe(7);
+    expect(seen.map((line) => line.split(' ')[0])).toEqual([
+      '/one',
+      '/two',
+      '/three',
+      '/one',
+      '/two',
+      '/three',
+      '/one',
+    ]);
+  });
+
+  it('refuses both keyword and keywords, neither of them, and an empty list', async () => {
+    const base = {
+      baseUrl: 'http://127.0.0.1:1',
+      ratePerSecond: 1,
+      durationSeconds: 1,
+      maxInFlight: 1,
+    };
+    await expect(measureLatency({ ...base, keyword: 'a', keywords: ['b'] })).rejects.toThrow(
+      'exactly one of keyword and keywords',
+    );
+    await expect(measureLatency(base)).rejects.toThrow('exactly one of keyword and keywords');
+    await expect(measureLatency({ ...base, keywords: [] })).rejects.toThrow('at least one keyword');
   });
 });

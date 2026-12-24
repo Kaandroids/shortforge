@@ -7,7 +7,10 @@ import { pathToFileURL } from 'node:url';
 
 export interface LatencyOptions {
   baseUrl: string;
-  keyword: string;
+  /** The one short link to request; give this or `keywords`, not both. */
+  keyword?: string;
+  /** Short links requested in turn (request `index` asks for `keywords[index % length]`). */
+  keywords?: readonly string[];
   /** Requests per second. */
   ratePerSecond: number;
   durationSeconds: number;
@@ -42,9 +45,20 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+/** The URLs to request in turn: exactly one of `keyword` and a non-empty `keywords` is required. */
+function targetUrls(options: LatencyOptions): string[] {
+  const { keyword, keywords } = options;
+  if ((keyword === undefined) === (keywords === undefined)) {
+    throw new Error('measureLatency needs exactly one of keyword and keywords');
+  }
+  const list = keywords ?? [keyword ?? ''];
+  if (list.length === 0) throw new Error('measureLatency needs at least one keyword');
+  return list.map((entry) => new URL(`/${entry}`, options.baseUrl).href);
+}
+
 /** Sends the requests and returns the figures; it does not decide whether they are good enough. */
 export async function measureLatency(options: LatencyOptions): Promise<LatencyResult> {
-  const url = new URL(`/${options.keyword}`, options.baseUrl).href;
+  const urls = targetUrls(options);
   const total = Math.round(options.ratePerSecond * options.durationSeconds);
   const times: number[] = [];
   let redirected = 0;
@@ -59,6 +73,7 @@ export async function measureLatency(options: LatencyOptions): Promise<LatencyRe
       headers['X-Forwarded-For'] = options.forwardedFor(index);
     const begin = performance.now();
     try {
+      const url = urls[index % urls.length] ?? '';
       const response = await fetch(url, { redirect: 'manual', headers });
       await response.arrayBuffer();
       times.push(performance.now() - begin);
