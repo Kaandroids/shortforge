@@ -74,6 +74,8 @@ Reads the links and clicks of a YOURLS database. The database is read only.
   'importer.hostKind.name': 'a domain name',
   'importer.sslRequiredResolved':
     "ssl=required does not check the server's certificate: use ssl=verify for a host that resolves to a public address.",
+  'importer.plaintextPublic':
+    'The host resolves to a public address and no ssl is set, so the connection would not be encrypted: use ssl=verify.',
   'importer.sslRequiredWarning':
     "ssl=required encrypts the connection but does not check the server's certificate.",
   'importer.prefixInvalid': '--prefix may hold only letters, digits and _, at most 64 characters.',

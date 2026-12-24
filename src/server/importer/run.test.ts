@@ -143,6 +143,18 @@ describe('runImportCommand with a fake source', () => {
     );
     expect(s.err.join('')).not.toContain('yourls-db');
   });
+
+  it('refuses a public host without ssl and names ssl=verify, without naming the host', async () => {
+    const s = setup();
+    const code = await runImportCommand(
+      ['--owner', 'alice', '--mysql-url', 'mysql://r@db.example.test/y'],
+      s.io,
+      () => Promise.resolve(deps(() => Promise.reject(new SourceError('PLAINTEXT_PUBLIC')))),
+    );
+    expect(code).toBe(1);
+    expect(s.err.join('')).toContain('use ssl=verify');
+    expect(s.err.join('')).not.toContain('db.example.test');
+  });
 });
 
 describe('describeFailure', () => {

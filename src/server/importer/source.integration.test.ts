@@ -452,7 +452,7 @@ describeEngines('YOURLS reader schema checks on $name', (engine) => {
     });
 
     it.runIf(engine.name === 'mysql')(
-      'leaves public key retrieval off for a host that is not local: the driver refuses, with its code',
+      'refuses a host that is not local before connecting, so no key is ever asked for',
       async () => {
         const fixture = await createYourlsFixture(engine, { links });
         try {
@@ -463,7 +463,7 @@ describeEngines('YOURLS reader schema checks on $name', (engine) => {
             ),
           );
           expect(error).toBeInstanceOf(SourceError);
-          expect((error as SourceError).code).toBe('PUBLIC_KEY_RETRIEVAL_NOT_ALLOWED');
+          expect((error as SourceError).code).toBe('PLAINTEXT_PUBLIC');
         } finally {
           await fixture.drop();
         }
@@ -471,7 +471,7 @@ describeEngines('YOURLS reader schema checks on $name', (engine) => {
     );
 
     it.runIf(engine.name === 'mysql')(
-      'decides public key retrieval from the resolved addresses, not from the form of the name',
+      'decides whether a plain connection is allowed from the resolved addresses, not from the form of the name',
       async () => {
         // Each case needs a user the server has not authenticated yet: caching_sha2_password
         // needs the key only for a user's first sign-in.
@@ -497,10 +497,10 @@ describeEngines('YOURLS reader schema checks on $name', (engine) => {
         // A name without a dot that a search domain could send anywhere: 0.0.0.0 reaches this
         // machine but is not a loopback or private address.
         const dotless = await attempt('yourls-db', ['0.0.0.0']);
-        expect((dotless as SourceError).code).toBe('PUBLIC_KEY_RETRIEVAL_NOT_ALLOWED');
+        expect((dotless as SourceError).code).toBe('PLAINTEXT_PUBLIC');
         // One public address among private ones is enough to refuse.
         const mixed = await attempt('yourls-db', ['0.0.0.0', '127.0.0.1']);
-        expect((mixed as SourceError).code).toBe('PUBLIC_KEY_RETRIEVAL_NOT_ALLOWED');
+        expect((mixed as SourceError).code).toBe('PLAINTEXT_PUBLIC');
         // A dotted name whose every address is loopback is local.
         expect(await attempt('yourls-db.example.test', ['127.0.0.1'])).toBe('connected');
       },

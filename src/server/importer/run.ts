@@ -67,6 +67,7 @@ function connectionMessage(error: SourceError): string {
   if (error.code === 'CA_UNREADABLE') return t('importer.caUnreadable');
   if (error.code === 'PUBLIC_KEY_RETRIEVAL_NOT_ALLOWED') return t('importer.useSslVerify');
   if (error.code === 'SSL_REQUIRED_PUBLIC') return t('importer.sslRequiredResolved');
+  if (error.code === 'PLAINTEXT_PUBLIC') return t('importer.plaintextPublic');
   return t('importer.cannotConnect', { code: error.code });
 }
 
