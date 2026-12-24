@@ -1,7 +1,7 @@
-import { createAttemptLimit, type ApiFeature, type Authenticate } from '../api/index.js';
+import type { ApiFeature, Authenticate } from '../api/index.js';
 import type { Config, Db } from '../operations/index.js';
 import { createAuthenticate } from './authenticate.js';
-import { LOGIN_USERNAME_LIMIT } from './limits.js';
+import { createPasswordAttempts } from './limits.js';
 import { argon2Passwords, prepareDummyHash, type Passwords } from './passwords.js';
 import { meRoutes } from './routes/me.js';
 import { sessionRoutes } from './routes/session.js';
@@ -35,9 +35,9 @@ export function createAccounts({ db, config, passwords }: AccountsDeps): Account
     feature: {
       name: 'accounts',
       routes: async (scope) => {
-        // One store per app instance, shared by sign-in and the password checks of later routes.
-        const usernameLimit = createAttemptLimit(LOGIN_USERNAME_LIMIT);
-        const deps = { ...shared, usernameLimit };
+        // One set of counters per app instance, shared by sign-in and the password checks.
+        const attempts = createPasswordAttempts();
+        const deps = { ...shared, attempts };
         await scope.register(sessionRoutes(deps));
         await scope.register(meRoutes(deps));
         await scope.register(userRoutes(deps));

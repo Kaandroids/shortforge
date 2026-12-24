@@ -1,7 +1,7 @@
 import { sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { problemSchema } from '../../shared/problem.js';
+import { problem, ProblemError, problemSchema } from '../../shared/problem.js';
 import { runMigrations, setLogger, type Config, type Db } from '../operations/index.js';
 import { buildTestApp } from '../test/app.js';
 import { createTestUser, fakePasswords } from '../test/accounts.js';
@@ -9,7 +9,12 @@ import { captureLogger } from '../test/capture-logger.js';
 import { testConfig } from '../test/config.js';
 import { createTestDatabase, skipWithoutDatabase, type TestDatabase } from '../test/database.js';
 import { createAccounts } from './index.js';
-import { LOGIN_USERNAME_LIMIT, loginUsernameKey } from './limits.js';
+import {
+  createPasswordAttempts,
+  LOGIN_FAILED_ADDRESSES,
+  LOGIN_USERNAME_LIMIT,
+  loginUsernameKey,
+} from './limits.js';
 import { createHashingGate } from './hashing-gate.js';
 import type { Passwords } from './passwords.js';
 
@@ -32,6 +37,56 @@ describe('loginUsernameKey', () => {
 
   it('allows 10 attempts per 15 minutes and keeps 50,000 entries', () => {
     expect(LOGIN_USERNAME_LIMIT).toEqual({ max: 10, timeWindowMs: 15 * MINUTE, size: 50_000 });
+  });
+
+  it('remembers the addresses with wrong passwords for 15 minutes in 50,000 entries', () => {
+    expect(LOGIN_FAILED_ADDRESSES).toMatchObject({ timeWindowMs: 15 * MINUTE, size: 50_000 });
+  });
+});
+
+describe('createPasswordAttempts', () => {
+  const limited = (fn: () => unknown): number | undefined => {
+    try {
+      fn();
+    } catch (err) {
+      return err instanceof ProblemError && err.slug === 'rate-limited' ? err.status : -1;
+    }
+    return undefined;
+  };
+
+  it('uses up the username budget with wrong passwords only', () => {
+    const attempts = createPasswordAttempts();
+    for (let i = 0; i < 20; i += 1) attempts.begin('alice', `a${i}`).correct();
+    for (let i = 0; i < 10; i += 1) attempts.begin('alice', `b${i}`).wrong();
+    expect(limited(() => attempts.begin('alice', 'b0'))).toBe(429);
+  });
+
+  it('lets an address without failures past a full counter, and refuses one with failures', () => {
+    const attempts = createPasswordAttempts();
+    for (let i = 0; i < 10; i += 1) attempts.begin('alice', 'a').wrong();
+    expect(limited(() => attempts.begin('alice', 'a'))).toBe(429);
+    const fresh = attempts.begin('alice', 'b');
+    // While B's attempt is being checked, a parallel one from B is refused.
+    expect(limited(() => attempts.begin('alice', 'b'))).toBe(429);
+    fresh.correct();
+    // A right password left B unmarked; a wrong one over the counter throws the 429.
+    expect(limited(() => attempts.begin('alice', 'b').wrong())).toBe(429);
+    expect(limited(() => attempts.begin('alice', 'b'))).toBe(429);
+  });
+
+  it('gives everything back when the check is abandoned', () => {
+    const attempts = createPasswordAttempts();
+    for (let i = 0; i < 20; i += 1) attempts.begin('alice', 'a').abandoned();
+    for (let i = 0; i < 10; i += 1) attempts.begin('alice', `b${i}`).wrong();
+    // Address `a` never failed, so it may still try past the full counter.
+    expect(limited(() => attempts.begin('alice', 'a'))).toBeUndefined();
+  });
+
+  it('marks the address for a name without a counter', () => {
+    const attempts = createPasswordAttempts();
+    attempts.begin(undefined, 'a').wrong();
+    for (let i = 0; i < 10; i += 1) attempts.begin('alice', `b${i}`).wrong();
+    expect(limited(() => attempts.begin('alice', 'a'))).toBe(429);
   });
 });
 
@@ -236,21 +291,127 @@ describe.skipIf(skipWithoutDatabase)('login rate limits against PostgreSQL', () 
       expect(await status(login(app, 'aLiCe', wrong, '198.51.100.99'))).toBe(429);
     });
 
-    it('counts successful sign-ins and never refunds them', async () => {
+    it('never fills the counter with successful sign-ins', async () => {
       const app = await appFor();
       const u = await createTestUser(db, {
         username: 'carol',
         password,
         passwords: fakePasswords(),
       });
-      for (let i = 0; i < 10; i += 1) {
+      for (let i = 0; i < 15; i += 1) {
         expect(await status(login(app, u.username, password, `198.51.100.${i + 10}`))).toBe(201);
       }
-      // The 11th is limited even with the right password.
-      expectLimited(await login(app, u.username, password, '198.51.100.99'));
+      // The whole budget is still there for wrong passwords: ten 401s, then the 429.
+      for (let i = 0; i < 10; i += 1) {
+        expect(await status(login(app, u.username, wrong, `198.51.100.${i + 100}`))).toBe(401);
+      }
+      expectLimited(await login(app, u.username, wrong, '198.51.100.100'));
     });
 
-    it('limits before any password check', async () => {
+    it('lets the right password through from another address while failures fill the counter', async () => {
+      const app = await appFor();
+      const u = await createTestUser(db, {
+        username: 'erin',
+        password,
+        passwords: fakePasswords(),
+      });
+      const attacker = '198.51.100.1';
+      for (let i = 0; i < 10; i += 1) {
+        expect(await status(login(app, u.username, wrong, attacker))).toBe(401);
+      }
+      // The address limit holds the attacker, and the right password from there too.
+      expectLimited(await login(app, u.username, password, attacker));
+      // The owner, from an address without failures, still signs in.
+      expect(await status(login(app, u.username, password, '203.0.113.5'))).toBe(201);
+      expect(await status(login(app, 'Erin', password, '203.0.113.5'))).toBe(201);
+      // The successful sign-ins gave their attempts back: the counter is still full.
+      expectLimited(await login(app, u.username, wrong, '198.51.100.2'));
+    });
+
+    it('refuses the right password from an address that failed, while the counter is full', async () => {
+      const app = await appFor();
+      const u = await createTestUser(db, {
+        username: 'frank',
+        password,
+        passwords: fakePasswords(),
+      });
+      // Three failures from A and seven from others: A's own address limit is not reached.
+      const a = '198.51.100.1';
+      for (let i = 0; i < 3; i += 1) {
+        expect(await status(login(app, u.username, wrong, a))).toBe(401);
+      }
+      for (let i = 0; i < 7; i += 1) {
+        expect(await status(login(app, u.username, wrong, `198.51.100.${i + 10}`))).toBe(401);
+      }
+      const refused = expectLimited(await login(app, u.username, password, a));
+      // The refusal of A looks like any other refused attempt.
+      const other = expectLimited(await login(app, u.username, wrong, '198.51.100.10'));
+      const shape = (r: typeof refused) => ({
+        ...r.json<Record<string, unknown>>(),
+        instance: undefined,
+        requestId: undefined,
+        retryAfter: undefined,
+      });
+      expect(shape(refused)).toEqual(shape(other));
+      // Once the window has passed, A is no longer marked and signs in.
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.advanceTimersByTime(15 * MINUTE + 1000);
+      expect(await status(login(app, u.username, password, a))).toBe(201);
+    });
+
+    it('answers a wrong password over the full counter with the same 429 and marks the address', async () => {
+      const verify = vi.fn((hash: string, pass: string) =>
+        Promise.resolve(hash === `$argon2id$fake$${pass}`),
+      );
+      const app = await appFor({ passwords: { ...fakePasswords(), verify } });
+      const u = await createTestUser(db, {
+        username: 'grace',
+        password,
+        passwords: fakePasswords(),
+      });
+      for (let i = 0; i < 10; i += 1) await login(app, u.username, wrong, `198.51.100.${i + 10}`);
+      verify.mockClear();
+      const b = '203.0.113.7';
+      // From a fresh address the wrong password is verified, then refused like any other.
+      expectLimited(await login(app, u.username, wrong, b));
+      expect(verify).toHaveBeenCalledTimes(1);
+      // B now has a failure: its next attempt is refused before any verification.
+      expectLimited(await login(app, u.username, password, b));
+      expect(verify).toHaveBeenCalledTimes(1);
+    });
+
+    it('lets only one of parallel attempts from a fresh address through a full counter', async () => {
+      const releases: (() => void)[] = [];
+      const verify = vi.fn(
+        () =>
+          new Promise<boolean>((resolve) => {
+            releases.push(() => {
+              resolve(false);
+            });
+          }),
+      );
+      const app = await appFor({ passwords: { ...fakePasswords(), verify } });
+      await createTestUser(db, { username: 'heidi', password, passwords: fakePasswords() });
+      for (let i = 0; i < 10; i += 1) {
+        const pending = login(app, 'heidi', wrong, `198.51.100.${i + 10}`);
+        await vi.waitFor(() => {
+          expect(releases.length).toBe(1);
+        });
+        releases.shift()?.();
+        expect(await status(pending)).toBe(401);
+      }
+      verify.mockClear();
+      const parallel = Array.from({ length: 5 }, () => login(app, 'heidi', wrong, '203.0.113.8'));
+      await vi.waitFor(() => {
+        expect(releases.length).toBe(1);
+      });
+      releases.shift()?.();
+      const answers = await Promise.all(parallel);
+      expect(answers.map((r) => r.statusCode)).toEqual([429, 429, 429, 429, 429]);
+      expect(verify).toHaveBeenCalledTimes(1);
+    });
+
+    it('limits before any password check once the address has failed', async () => {
       const verify = vi.fn((): Promise<boolean> => Promise.resolve(false));
       const verifyDummy = vi.fn((): Promise<false> => Promise.resolve(false));
       const app = await appFor({
@@ -259,14 +420,37 @@ describe.skipIf(skipWithoutDatabase)('login rate limits against PostgreSQL', () 
       await createTestUser(db, { username: 'dave', password, passwords: fakePasswords() });
       for (let i = 0; i < 10; i += 1) await login(app, 'dave', wrong, `198.51.100.${i + 10}`);
       expect(verify).toHaveBeenCalledTimes(10);
-      await login(app, 'dave', wrong, '198.51.100.99');
-      await login(app, 'ghost-name', wrong, '198.51.100.98');
+      // From addresses that already failed, nothing more is verified.
+      await login(app, 'dave', wrong, '198.51.100.10');
+      await login(app, 'dave', password, '198.51.100.11');
       expect(verify).toHaveBeenCalledTimes(10);
+      await login(app, 'ghost-name', wrong, '198.51.100.98');
       expect(verifyDummy).toHaveBeenCalledTimes(1);
       for (let i = 0; i < 10; i += 1) await login(app, 'ghost', wrong, `198.51.100.${i + 110}`);
       expect(verifyDummy).toHaveBeenCalledTimes(11);
-      await login(app, 'ghost', wrong, '198.51.100.199');
+      await login(app, 'ghost', wrong, '198.51.100.110');
       expect(verifyDummy).toHaveBeenCalledTimes(11);
+    });
+
+    it('gives the attempt back when the hashing queue is full (503)', async () => {
+      let full = true;
+      const base = fakePasswords();
+      const app = await appFor({
+        passwords: {
+          ...base,
+          verify: (hash, pass) =>
+            full ? Promise.reject(problem.unavailable()) : base.verify(hash, pass),
+        },
+      });
+      await createTestUser(db, { username: 'ivan', password, passwords: base });
+      for (let i = 0; i < 12; i += 1) {
+        expect(await status(login(app, 'ivan', wrong, `198.51.100.${i + 10}`))).toBe(503);
+      }
+      full = false;
+      for (let i = 0; i < 10; i += 1) {
+        expect(await status(login(app, 'ivan', wrong, `198.51.100.${i + 30}`))).toBe(401);
+      }
+      expect(await status(login(app, 'ivan', wrong, '198.51.100.30'))).toBe(429);
     });
 
     it('makes no counter for a name that cannot exist', async () => {

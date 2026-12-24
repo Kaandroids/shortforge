@@ -397,13 +397,49 @@ describe.skipIf(skipWithoutDatabase)('user management against PostgreSQL', () =>
             currentPassword: wrongPassword,
           }),
       ];
-      // The sign-in used one attempt of ten, and the second user's another belongs to its name.
-      for (let i = 0; i < 9; i++)
+      // Correct sign-ins gave their attempts back: ten wrong passwords fill the counter.
+      for (let i = 0; i < 10; i++)
         expectContract((await attempt[i % 3]?.()) as LightMyRequestResponse, 400);
-      const limited = await attempt[0]?.();
+      const limited = await attempt[1]?.();
       expectContract(limited as LightMyRequestResponse, 429);
       expect(limited?.headers['retry-after']).toBeDefined();
-      expect(verify).toHaveBeenCalledTimes(9);
+      expect(verify).toHaveBeenCalledTimes(10);
+      expect((await counts()).users).toBe(2);
+    });
+
+    it('lets the right password through from an address without failures while sign-in failures fill the counter', async () => {
+      const me = await signedIn();
+      for (let i = 0; i < 10; i++) {
+        const r = await app.inject({
+          method: 'POST',
+          url: '/api/v1/session',
+          payload: { username: me.username, password: wrongPassword },
+          remoteAddress: `198.51.100.${i + 1}`,
+        });
+        expect(r.statusCode).toBe(401);
+      }
+      // The caller's address sent no wrong password: the action goes on.
+      const made = await call('POST', '/users', me.headers, {
+        username: 'made-anyway',
+        password: newPassword,
+        currentPassword: probePassword,
+      });
+      expectContract(made, 201, userSchema);
+      // A wrong password over the full counter is the 429 of a refused attempt, not a 400.
+      const wrong = await call('POST', '/users', me.headers, {
+        username: 'never-made',
+        password: newPassword,
+        currentPassword: wrongPassword,
+      });
+      expectContract(wrong, 429);
+      expect(Number(wrong.headers['retry-after'])).toBeGreaterThanOrEqual(1);
+      // Now the address has a failure: even the right password is refused.
+      const after = await call('POST', '/users', me.headers, {
+        username: 'never-made-2',
+        password: newPassword,
+        currentPassword: probePassword,
+      });
+      expectContract(after, 429);
       expect((await counts()).users).toBe(2);
     });
   });

@@ -168,6 +168,8 @@ export interface AttemptLimit {
   count(key: string): void;
   /** Takes back one attempt of `key`: used when a current password proves correct. */
   refund(key: string): void;
+  /** True while `key` has at least one attempt counted in its current window. Changes nothing. */
+  holds(key: string): boolean;
 }
 
 /**
@@ -225,6 +227,12 @@ export function createAttemptLimit(spec: {
       if (entry === undefined) return;
       entry.count = Math.max(0, entry.count - 1);
       entries.set(key, entry);
+    },
+    holds(rawKey) {
+      const entry = entries.get(normalise(rawKey));
+      return (
+        entry !== undefined && entry.count > 0 && now() - entry.windowStart < spec.timeWindowMs
+      );
     },
   };
 }

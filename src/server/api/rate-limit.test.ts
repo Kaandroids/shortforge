@@ -432,6 +432,23 @@ describe('createAttemptLimit', () => {
     }).not.toThrow();
   });
 
+  it('holds a key while it has a counted attempt in its window, without counting', () => {
+    const { store, advance } = limit();
+    expect(store.holds('alice')).toBe(false);
+    store.count('Alice');
+    expect(store.holds('alice')).toBe(true);
+    // Asking changes nothing: the budget is still two more attempts.
+    for (let i = 0; i < 5; i += 1) store.holds('alice');
+    store.count('alice');
+    store.count('alice');
+    expect(retryAfter(() => store.count('alice'))).toBeGreaterThan(0);
+    for (let i = 0; i < 4; i += 1) store.refund('alice');
+    expect(store.holds('alice')).toBe(false);
+    store.count('alice');
+    advance(WINDOW);
+    expect(store.holds('alice')).toBe(false);
+  });
+
   it('drops the oldest entry when the store is over its size', () => {
     const { store } = limit(2);
     for (let i = 0; i < 3; i += 1) store.count('a');
