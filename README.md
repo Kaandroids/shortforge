@@ -412,19 +412,26 @@ sha256sum -c --ignore-missing SHA256SUMS
 | On another machine, through an SSH tunnel                  | `compose.import.yaml`, with the tunnel bound to the Docker bridge: `ssh -N -L 172.17.0.1:3307:127.0.0.1:3306 yourls-host`                                  | `host.docker.internal:3307`                                                                                                                                       |
 | On another machine, without a tunnel                       | none                                                                                                                                                       | Its domain name, with `?ssl=verify` (and `ssl-ca` for your own authority, see [Importing from YOURLS](#importing-from-yourls))                                    |
 
-A MySQL server listening on the Docker bridge, or a tunnel bound to it, is reachable from every container of this machine: bind it only for the import, close it afterwards, and keep the host's firewall closed for that port.
+**A MySQL server on this machine.** Outside Docker, add the bridge address to the addresses it listens on, in the `[mysqld]` section of its configuration, for the import only, and restart it: `bind-address = 127.0.0.1,172.17.0.1` (several addresses need MySQL 8.0.13 or later, or MariaDB 10.11 or later). Never use `0.0.0.0`, which listens on every interface, public ones included. For MySQL in a container, prefer `compose.import-network.yaml` (first row). If you publish its port instead, publish it only on the bridge, `-p 172.17.0.1:3306:3306`, never `-p 3306:3306`: Docker opens published ports with its own firewall rules, which bypass `ufw` and `firewalld`.
+
+**Firewall.** A server listening on the bridge, or a tunnel bound to it, is reachable from every container of this machine. For the import, accept its port (3306, or 3307 for the tunnel above) only from Docker's address range and drop it from anywhere else; match the range, not the interface `docker0`, because the import container runs on its Compose project's own bridge (`br-...`). Remove both rules (`-D` instead of `-I`) and unbind the server after the import:
+
+```sh
+sudo iptables -I INPUT 1 -p tcp --dport 3306 -s 172.16.0.0/12 -j ACCEPT
+sudo iptables -I INPUT 2 -p tcp --dport 3306 -j DROP
+```
 
 **Encryption.** Without `ssl` in the URL the connection is not encrypted. That is safe only on the same machine, on a Docker network or through an SSH tunnel, and the importer then lets the server send its public key (which MySQL 8 needs for `caching_sha2_password` without TLS) only when every address the host resolves to is a loopback or private address. A remote database needs `ssl=verify`. `ssl=required` encrypts without checking the certificate and is accepted only for a host whose every address is loopback or private.
 
 **A reader that may only read.** Create a database user with `SELECT` on the two tables the importer reads and nothing else. In the YOURLS database's client, started as an administrator with `MYSQL_HISTFILE=/dev/null` so that the statements are not kept in its history, with a password you generate with `openssl rand -hex 32` and type at the prompt (and your own table prefix if it is not `yourls_`):
 
 ```sql
-CREATE USER 'yourls_reader'@'%' IDENTIFIED BY 'the-generated-password';
-GRANT SELECT ON yourls.yourls_url TO 'yourls_reader'@'%';
-GRANT SELECT ON yourls.yourls_log TO 'yourls_reader'@'%';
+CREATE USER 'yourls_reader'@'172.%' IDENTIFIED BY 'the-generated-password';
+GRANT SELECT ON yourls.yourls_url TO 'yourls_reader'@'172.%';
+GRANT SELECT ON yourls.yourls_log TO 'yourls_reader'@'172.%';
 ```
 
-Narrow `'%'` to the addresses the import comes from if you can, and drop the user (`DROP USER 'yourls_reader'@'%';`) once the move is done. The options table and the YOURLS users are never read.
+`'172.%'` admits the Docker addresses the import comes from on this machine, on a Docker network or through the bridge (check yours with `docker network inspect`). Through an SSH tunnel the connection arrives from the YOURLS machine itself: use `'yourls_reader'@'127.0.0.1'`; without a tunnel, use this machine's public address. Drop the user (`DROP USER 'yourls_reader'@'172.%';`) once the move is done. The options table and the YOURLS users are never read.
 
 ### 3. Passing the connection
 
@@ -448,6 +455,8 @@ docker compose -f compose.yaml -f compose.import.yaml \
   run --rm -T -e YOURLS_MYSQL_URL -e YOURLS_MYSQL_PASSWORD shortforge import-yourls --owner alice --dry-run \
   2> >(tee -a operator-audit.log >&2)
 ```
+
+Use the overrides only with `run --rm` as shown: never run `docker compose ... -f compose.import-network.yaml up`, which would recreate the Shortforge service on the YOURLS network and keep it there.
 
 When the move is done:
 
@@ -488,7 +497,7 @@ Scripts that called the YOURLS API need the Shortforge API instead: [the mapping
 
 ### 6. Bundled YOURLS plugins
 
-Shortforge has no plugin system ([ADR 0014](docs/adr/0014-no-plugin-system-or-custom-pages.md)); third-party plugins do not work, and data plugins kept in the options table is not imported.
+Shortforge has no plugin system ([ADR 0014](docs/adr/0014-no-plugin-system-or-custom-pages.md)); third-party plugins do not work, and data that plugins kept in the options table is not imported.
 
 - **Allow Hyphens in Short URLs**: not needed; hyphens and underscores are always allowed in keywords.
 - **Random ShortURLs**: built in; a link created without a keyword always gets a random keyword of lowercase letters and digits, `KEYWORD_LENGTH` characters long (6 by default, not 5).
