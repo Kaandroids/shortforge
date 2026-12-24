@@ -389,6 +389,33 @@ describe.skipIf(skipWithoutDatabase)('sessions, sign-in and sign-out against Pos
       expect(await sessionRows()).toHaveLength(0);
     });
 
+    it('answers a 500 Problem with no Set-Cookie and no session when the session insert fails', async () => {
+      const u = await user();
+      const app = await appFor();
+      await db.execute(sql`
+        CREATE FUNCTION refuse_session_insert() RETURNS trigger LANGUAGE plpgsql
+        AS $$ BEGIN RAISE EXCEPTION 'session insert refused (probe)'; END $$`);
+      await db.execute(
+        sql`CREATE TRIGGER refuse_session_insert BEFORE INSERT ON sessions
+            FOR EACH ROW EXECUTE FUNCTION refuse_session_insert()`,
+      );
+      try {
+        const response = await login(app, u.username, probePassword);
+        expect(response.statusCode).toBe(500);
+        expect(response.headers['content-type']).toMatch(/^application\/problem\+json/);
+        expect(response.json()).toMatchObject({
+          type: 'urn:shortforge:problem:server-error',
+          status: 500,
+        });
+        expect(response.headers['set-cookie']).toBeUndefined();
+        expect(response.body).not.toContain('probe');
+      } finally {
+        await db.execute(sql`DROP TRIGGER refuse_session_insert ON sessions`);
+        await db.execute(sql`DROP FUNCTION refuse_session_insert()`);
+      }
+      expect(await sessionRows()).toHaveLength(0);
+    });
+
     it('computes the rehash before BEGIN', async () => {
       const u = await user();
       const events: string[] = [];
