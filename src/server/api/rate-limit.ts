@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import rateLimit, { type CreateRateLimitOptions } from '@fastify/rate-limit';
 import type { FastifyInstance, FastifyRequest, preValidationAsyncHookHandler } from 'fastify';
-import { problem } from '../../shared/problem.js';
+import { problem, type ProblemError } from '../../shared/problem.js';
 import { addressKey, networkKey } from '../operations/index.js';
 import type { RouteLimit } from './auth.js';
 
@@ -164,12 +164,25 @@ export async function createLimiters(scope: FastifyInstance): Promise<Limiters> 
 }
 
 export interface AttemptLimit {
-  /** Counts one attempt for `key`; throws problem.rateLimited when the count is now over `max`. */
-  count(key: string): void;
-  /** Takes back one attempt of `key`: used when a current password proves correct. */
-  refund(key: string): void;
+  /**
+   * Counts one attempt for `key` and returns the start of the window it was counted in, the token
+   * that `refund` takes; throws problem.rateLimited when the count is now over `max`.
+   */
+  count(key: string): number;
+  /**
+   * Takes back one attempt of `key`: used when a current password proves correct. With `window`
+   * (from `count` or `window`), only while that window is still the current one.
+   */
+  refund(key: string, window?: number): void;
   /** True while `key` has at least one attempt counted in its current window. Changes nothing. */
   holds(key: string): boolean;
+  /** The start of the current window of `key`, or undefined when it has none. Changes nothing. */
+  window(key: string): number | undefined;
+  /**
+   * The 429 that counting `key` now would throw, with the seconds left at this moment, or
+   * undefined when the next attempt would be let through. Changes nothing.
+   */
+  refusal(key: string): ProblemError | undefined;
 }
 
 /**
@@ -204,6 +217,17 @@ export function createAttemptLimit(spec: {
     return entry;
   };
 
+  /** The current entry of `key` without moving it, or undefined. */
+  const peek = (key: string, at: number): { count: number; windowStart: number } | undefined => {
+    const entry = entries.get(normalise(key));
+    return entry === undefined || at - entry.windowStart >= spec.timeWindowMs ? undefined : entry;
+  };
+
+  const refused = (entry: { windowStart: number }, at: number): ProblemError => {
+    const left = Math.min(spec.timeWindowMs, entry.windowStart + spec.timeWindowMs - at);
+    return problem.rateLimited(Math.max(1, Math.ceil(left / 1000)));
+  };
+
   return {
     count(rawKey) {
       const key = normalise(rawKey);
@@ -216,23 +240,28 @@ export function createAttemptLimit(spec: {
         if (oldest.done === true) break;
         entries.delete(oldest.value);
       }
-      if (entry.count > spec.max) {
-        const left = Math.min(spec.timeWindowMs, entry.windowStart + spec.timeWindowMs - at);
-        throw problem.rateLimited(Math.max(1, Math.ceil(left / 1000)));
-      }
+      if (entry.count > spec.max) throw refused(entry, at);
+      return entry.windowStart;
     },
-    refund(rawKey) {
+    refund(rawKey, window) {
       const key = normalise(rawKey);
       const entry = touch(key, now());
       if (entry === undefined) return;
+      if (window !== undefined && entry.windowStart !== window) return;
       entry.count = Math.max(0, entry.count - 1);
       entries.set(key, entry);
     },
     holds(rawKey) {
-      const entry = entries.get(normalise(rawKey));
-      return (
-        entry !== undefined && entry.count > 0 && now() - entry.windowStart < spec.timeWindowMs
-      );
+      const entry = peek(rawKey, now());
+      return entry !== undefined && entry.count > 0;
+    },
+    window(rawKey) {
+      return peek(rawKey, now())?.windowStart;
+    },
+    refusal(rawKey) {
+      const at = now();
+      const entry = peek(rawKey, at);
+      return entry !== undefined && entry.count >= spec.max ? refused(entry, at) : undefined;
     },
   };
 }
