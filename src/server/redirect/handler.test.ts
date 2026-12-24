@@ -273,6 +273,88 @@ describe('the waiting list of lookups', () => {
     expect(log.warn).toHaveBeenCalledWith({ count: 5 }, 'redirect.lookupSlow');
   });
 
+  /**
+   * The first query ends at 4 s, by a timer set before any waiter's limit, so a synchronous
+   * advance of the clock ends it and fires a limit due at the same time in one block.
+   */
+  function handoverHandler() {
+    const started: string[] = [];
+    let open = 0;
+    let mostOpen = 0;
+    const handler = createPublicHandler({
+      db: {} as Db,
+      config: { publicUrl: 'http://localhost:3000', publicStats: true },
+      resolvePrefixShorten: () => undefined,
+      appFiles: () => undefined,
+      log: { warn: vi.fn() },
+      findByKeyword: (_db, keyword) => {
+        started.push(keyword);
+        open += 1;
+        mostOpen = Math.max(mostOpen, open);
+        if (keyword !== 'a1') return new Promise(() => undefined);
+        return new Promise((resolve) =>
+          setTimeout(() => {
+            open -= 1;
+            resolve(undefined);
+          }, 4000),
+        );
+      },
+      lookupTimeoutMs: 3000,
+      maxConcurrentLookups: 4,
+      maxQueuedLookups: 64,
+      now: () => Date.now(),
+    });
+    const visit = (keyword: string, socket = new EventEmitter()) =>
+      handler.handle(visitor(`/${keyword}`, socket), notFoundReply).catch((err: unknown) => err);
+    return { visit, started, mostOpen: () => mostOpen };
+  }
+
+  it('passes on a place handed to a waiter whose limit passed in the same instant', async () => {
+    const { visit, started, mostOpen } = handoverHandler();
+    for (const keyword of ['a1', 'a2', 'a3', 'a4']) void visit(keyword);
+    await vi.advanceTimersByTimeAsync(1000);
+    // Its limit is due at 4 s, the very instant the place of `a1` comes free.
+    const expired = visit('expired');
+    await vi.advanceTimersByTimeAsync(1000);
+    const next = visit('next');
+    await vi.advanceTimersByTimeAsync(1999);
+    // One synchronous block: the query of `a1` ends, then the limit of `expired` rejects.
+    vi.advanceTimersByTime(1);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(((await expired) as ProblemError).status).toBe(503);
+    expect(started).toEqual(['a1', 'a2', 'a3', 'a4', 'next']);
+    // The place was not lost, nor counted twice: a newcomer waits behind the four running.
+    void visit('newcomer');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(started).not.toContain('newcomer');
+    expect(mostOpen()).toBe(4);
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(((await next) as ProblemError).status).toBe(503);
+  });
+
+  it('passes on a place handed to a waiter who disconnects in the same instant', async () => {
+    const { visit, started, mostOpen } = handoverHandler();
+    for (const keyword of ['a1', 'a2', 'a3', 'a4']) void visit(keyword);
+    await vi.advanceTimersByTimeAsync(2000);
+    const leaving = new EventEmitter();
+    const left = visit('gone', leaving);
+    const next = visit('next');
+    await vi.advanceTimersByTimeAsync(0);
+    // Set after the timer of `a1`, so it runs right after that query ends, in the same block.
+    setTimeout(() => leaving.emit('close'), 2000);
+    await vi.advanceTimersByTimeAsync(1999);
+    vi.advanceTimersByTime(1);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(((await left) as ProblemError).status).toBe(503);
+    expect(started).toEqual(['a1', 'a2', 'a3', 'a4', 'next']);
+    void visit('newcomer');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(started).not.toContain('newcomer');
+    expect(mostOpen()).toBe(4);
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(((await next) as ProblemError).status).toBe(503);
+  });
+
   it('takes a visitor who disconnects off the waiting list, and runs no query for it', async () => {
     const { visit, started, endOne, log } = heldHandler({ maxQueuedLookups: 2 });
     for (const keyword of ['a1', 'a2', 'a3', 'a4']) void visit(keyword).catch(() => undefined);

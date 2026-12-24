@@ -87,13 +87,16 @@ export function createPublicHandler(deps: HandlerDeps): PublicHandler {
       slow.add();
       throw problem.unavailable();
     }
-    let leave = (): void => undefined;
+    /** Takes the waiter off the list; false when a place was handed to it already. */
+    let leave = (): boolean => false;
     const turn = new Promise<void>((resolve) => {
       const waiter = { start: resolve };
       waiting.push(waiter);
       leave = () => {
         const index = waiting.indexOf(waiter);
-        if (index >= 0) waiting.splice(index, 1);
+        if (index < 0) return false;
+        waiting.splice(index, 1);
+        return true;
       };
     });
     let onGone = (): void => undefined;
@@ -105,7 +108,9 @@ export function createPublicHandler(deps: HandlerDeps): PublicHandler {
       // A waiter given its place has it already, even if the limit or a disconnect comes next.
       await Promise.race([turn, limit, disconnected]);
     } catch (err) {
-      leave();
+      // A place handed over after the limit or the disconnect settled the race, but before this
+      // ran, would be used by nobody: it passes on.
+      if (!leave()) release();
       throw err;
     } finally {
       gone.removeEventListener('abort', onGone);
