@@ -636,6 +636,31 @@ describe('the release workflow', () => {
       expect(uploaded).toEqual(['SHA256SUMS', ...assets]);
     });
 
+    it('keep the SHA256SUMS verify computed: nothing in the workflow or the maintainer steps makes it again', () => {
+      const workflow = read('.github/workflows/release.yml');
+      // verify writes it once; publish checks that exact file and only uploads it.
+      expect(runs(verify).match(/> SHA256SUMS/g)).toHaveLength(1);
+      expect(runs(publish)).not.toMatch(/sha256sum [^\n]*> |SHA256SUMS[^\n]*--clobber/);
+      expect(workflow).not.toMatch(/makes SHA256SUMS again|regenerate/i);
+      const steps = read('docs/architecture/infrastructure.md');
+      const maintainer =
+        /6\. \*\*Complete and publish the draft[\s\S]*?\n7\. /.exec(steps)?.[0] ?? '';
+      expect(maintainer).toContain(
+        'sha256sum reference-vm.md yourls-rehearsal.md > MAINTAINER-SHA256SUMS',
+      );
+      expect(maintainer).toContain('reference-vm.md yourls-rehearsal.md MAINTAINER-SHA256SUMS');
+      expect(maintainer).not.toMatch(/> SHA256SUMS|--clobber SHA|upload[^\n]* SHA256SUMS/);
+      expect(maintainer).not.toContain('--clobber"');
+      expect(maintainer).not.toMatch(/gh release upload[^\n]*--clobber/);
+    });
+
+    it('are checked by the README quick start through SHA256SUMS only', () => {
+      const readme = read('README.md');
+      expect(readme).not.toContain('MAINTAINER-SHA256SUMS');
+      expect(readme).toContain('sha256sum -c --ignore-missing SHA256SUMS');
+      expect(uploaded).not.toContain('MAINTAINER-SHA256SUMS');
+    });
+
     it('include every file the README downloads from a release, under the same name', () => {
       const readme = read('README.md');
       const downloads = [...readme.matchAll(/for f in ([^;]+); do\n\s*curl [^\n]*"\$base\/\$f"/g)];

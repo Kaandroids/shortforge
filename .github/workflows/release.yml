@@ -209,8 +209,9 @@ jobs:
               ;;
           esac
       - name: Create the release as a draft with its files and SHA256SUMS
-        # The maintainer attaches reference-vm.md and yourls-rehearsal.md, makes SHA256SUMS again
-        # and publishes the draft (docs/architecture/infrastructure.md, "Releases").
+        # SHA256SUMS stays as verify computed it. The maintainer attaches reference-vm.md and
+        # yourls-rehearsal.md with their own MAINTAINER-SHA256SUMS and publishes the draft
+        # (docs/architecture/infrastructure.md, "Releases").
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION: ${{ needs.verify.outputs.version }}
