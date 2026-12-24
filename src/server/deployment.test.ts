@@ -700,9 +700,9 @@ describe('the release workflow', () => {
           .filter(Boolean),
       ).toEqual([
         'v=<version>',
-        'gh release download "v$v" --repo kaandroids/shortforge --dir "draft-v$v" && (cd "draft-v$v" && sha256sum -c SHA256SUMS)',
-        'sha256sum reference-vm.md yourls-rehearsal.md > MAINTAINER-SHA256SUMS',
-        'gh release upload "v$v" --repo kaandroids/shortforge reference-vm.md yourls-rehearsal.md MAINTAINER-SHA256SUMS',
+        'gh release download "v$v" --repo kaandroids/shortforge --dir "draft-v$v" && (cd "draft-v$v" && sha256sum -c SHA256SUMS) &&',
+        'sha256sum reference-vm.md yourls-rehearsal.md > MAINTAINER-SHA256SUMS &&',
+        'gh release upload "v$v" --repo kaandroids/shortforge reference-vm.md yourls-rehearsal.md MAINTAINER-SHA256SUMS &&',
         'gh release edit "v$v" --repo kaandroids/shortforge --draft=false',
       ]);
       expect(item).toContain('no attestation covers it or the two files');

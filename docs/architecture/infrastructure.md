@@ -94,13 +94,13 @@ A release is a `v*` tag on `main`, pushed by the maintainer. The release workflo
 
    ```sh
    v=<version>
-   gh release download "v$v" --repo kaandroids/shortforge --dir "draft-v$v" && (cd "draft-v$v" && sha256sum -c SHA256SUMS)
-   sha256sum reference-vm.md yourls-rehearsal.md > MAINTAINER-SHA256SUMS
-   gh release upload "v$v" --repo kaandroids/shortforge reference-vm.md yourls-rehearsal.md MAINTAINER-SHA256SUMS
+   gh release download "v$v" --repo kaandroids/shortforge --dir "draft-v$v" && (cd "draft-v$v" && sha256sum -c SHA256SUMS) &&
+   sha256sum reference-vm.md yourls-rehearsal.md > MAINTAINER-SHA256SUMS &&
+   gh release upload "v$v" --repo kaandroids/shortforge reference-vm.md yourls-rehearsal.md MAINTAINER-SHA256SUMS &&
    gh release edit "v$v" --repo kaandroids/shortforge --draft=false
    ```
 
-   The first command is a read-only check of the draft before anything is uploaded. There is no `--clobber`: the upload fails rather than replace an asset the workflow made. `MAINTAINER-SHA256SUMS` is written by the maintainer, not the workflow, and no attestation covers it or the two files; anyone who wants to check the two files runs `sha256sum -c MAINTAINER-SHA256SUMS` next to them.
+   The first command is a read-only check of the draft; the commands are chained with `&&`, so a failed check stops the upload and the publish. There is no `--clobber`: the upload fails rather than replace an asset the workflow made. `MAINTAINER-SHA256SUMS` is written by the maintainer, not the workflow, and no attestation covers it or the two files; anyone who wants to check the two files runs `sha256sum -c MAINTAINER-SHA256SUMS` next to them.
 
 7. **Verify a release:** `gh attestation verify oci://ghcr.io/kaandroids/shortforge:<version> --repo kaandroids/shortforge` for the image, and `gh attestation verify SHA256SUMS --repo kaandroids/shortforge` in the folder of the downloaded files for `SHA256SUMS`.
 
