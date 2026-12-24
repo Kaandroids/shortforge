@@ -252,6 +252,37 @@ describe('module boundaries', () => {
       'scripts/release-check/stack.ts',
       "import '../../src/server/test/yourls.js';",
     ],
+    [
+      'config.ts reading a file',
+      'src/server/operations/config.ts',
+      "import { readFileSync } from 'node:fs';",
+    ],
+    [
+      'config.ts writing a file through fs/promises',
+      'src/server/operations/config.ts',
+      "import { writeFile } from 'node:fs/promises';",
+    ],
+    ['startup.ts importing fs', 'src/server/operations/startup.ts', "import fs from 'fs';"],
+    [
+      'startup.ts importing fs/promises',
+      'src/server/operations/startup.ts',
+      "import { readFile } from 'fs/promises';",
+    ],
+    [
+      'startup.ts still deep-importing another module',
+      'src/server/operations/startup.ts',
+      "import '../links/index.js';",
+    ],
+    [
+      'redirect reading a setting',
+      'src/server/redirect/feature.ts',
+      "import { getSetting } from '../operations/index.js';",
+    ],
+    [
+      'redirect writing or checking settings',
+      'src/server/redirect/handler.ts',
+      "import { setSetting, deleteSetting, validateAllSettings } from '../operations/index.js';",
+    ],
   ])('refuses %s', async (_name, filePath, code) => {
     expect(await rules(filePath, code)).toEqual(restricted);
   });
@@ -432,6 +463,21 @@ describe('module boundaries', () => {
       'the release check importing the data generator and its own parts',
       'scripts/release-check.ts',
       "import '../src/server/test/yourls-data.js'; import './latency.js'; import './release-check/stack.js'; import 'mysql2/promise';",
+    ],
+    [
+      'another operations file reading a file',
+      'src/server/operations/version.ts',
+      "import { readFileSync } from 'node:fs';",
+    ],
+    [
+      'config.ts and startup.ts importing their own parts',
+      'src/server/operations/startup.ts',
+      "import { initConfig } from './config.js'; import { constants } from 'node:os';",
+    ],
+    [
+      'redirect importing the rest of operations',
+      'src/server/redirect/feature.ts',
+      "import { addressKey, type Config } from '../operations/index.js';",
     ],
   ])('allows %s', async (_name, filePath, code) => {
     expect(await rules(filePath, code)).toEqual(clean);

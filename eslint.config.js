@@ -100,6 +100,18 @@ const composeAndCommands = {
   group: ['**/compose.js', '**/commands', '**/commands/**'],
   message: 'The importer must not import compose.ts or the operator commands.',
 };
+// Configuration comes from the environment only: no configuration file is read or written.
+const fileSystem = {
+  group: ['fs', 'fs/*', 'node:fs', 'node:fs/*'],
+  message:
+    'config.ts and startup.ts read the configuration from the environment only, never a file.',
+};
+// Settings are read where they are used; a redirect never reads them.
+const settingsFunctions = {
+  group: ['**/operations', '**/operations/index.js'],
+  importNamePattern: '^(getSetting|setSetting|deleteSetting|validateAllSettings)$',
+  message: 'The redirect module never reads or writes settings.',
+};
 const serverFromShared = {
   group: ['**/server', '**/server/**', '**/web', '**/web/**'],
   message: 'src/shared may import only zod and other src/shared files.',
@@ -186,6 +198,21 @@ const inlineText = [
   },
 ];
 
+const operationsPatterns = [
+  importerAtAll,
+  testCode,
+  apiAtAll,
+  accountsAtAll,
+  linksAtAll,
+  statsAtAll,
+  redirectAtAll,
+  appAtAll,
+];
+const environmentOnlyFiles = [
+  'src/server/operations/config.ts',
+  'src/server/operations/startup.ts',
+];
+
 const boundaryConfigs = [
   // Catch-alls first, so that a new module folder such as src/server/links is covered without
   // editing this file; the specific blocks below override them for their own files.
@@ -235,20 +262,11 @@ const boundaryConfigs = [
     mysqlTestFiles,
     ['country'],
   ),
-  importRule(
-    ['src/server/operations/**/*.ts'],
-    [
-      importerAtAll,
-      testCode,
-      apiAtAll,
-      accountsAtAll,
-      linksAtAll,
-      statsAtAll,
-      redirectAtAll,
-      appAtAll,
-    ],
-    productionIgnores,
-  ),
+  importRule(['src/server/operations/**/*.ts'], operationsPatterns, [
+    ...productionIgnores,
+    ...environmentOnlyFiles,
+  ]),
+  importRule(environmentOnlyFiles, [...operationsPatterns, fileSystem], productionIgnores),
   importRule(
     ['src/server/api/**/*.ts'],
     [
@@ -357,7 +375,7 @@ const boundaryConfigs = [
     ['country'],
   ),
   // redirect reads links and writes clicks through their indexes only, and uses api only for
-  // the in-memory counter of its click cap.
+  // the in-memory counter of its click cap. It never reads settings.
   importRule(
     ['src/server/redirect/**/*.ts'],
     [
@@ -369,6 +387,7 @@ const boundaryConfigs = [
       linksModule,
       statsModule,
       appAtAll,
+      settingsFunctions,
     ],
     productionIgnores,
   ),
