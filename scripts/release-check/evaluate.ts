@@ -352,7 +352,8 @@ export function formatSummary(result: ReleaseCheckResult): string {
       'Memory peaks added up',
       mb(result.peakSumMb),
       'at most 1,536 MiB',
-      result.peakSumMb <= THRESHOLDS.peakSumMb,
+      result.peakSumMb <= THRESHOLDS.peakSumMb &&
+        MEASURED_SERVICES.every((service) => result.containers.some((c) => c.service === service)),
     ],
     [
       'Out-of-memory kills and restarts',

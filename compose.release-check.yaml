@@ -1,0 +1,29 @@
+# The release check only (pnpm release:check, scripts/release-check.ts); not a release asset.
+# Use together with compose.yaml and compose.caddy.yaml:
+#   docker compose -f compose.yaml -f compose.caddy.yaml -f compose.release-check.yaml ...
+#
+# One CPU per service, on top of the memory limits of the shipped files, and a YOURLS source
+# database for the test import. Its port is published on this machine only, on a free port, so
+# that the check can load the generated data; RELEASE_CHECK_YOURLS_PASSWORD is a random value the
+# check generates for each run.
+services:
+  shortforge:
+    cpus: 1.0
+
+  db:
+    cpus: 1.0
+
+  caddy:
+    cpus: 1.0
+
+  yourls-db:
+    image: mariadb:10.11@sha256:c337adf7a93246ddfda55015e45c8c7a0c7cb04674e4fcde7f8c471dd4f1cf71
+    environment:
+      MARIADB_ROOT_PASSWORD: ${RELEASE_CHECK_YOURLS_PASSWORD:?RELEASE_CHECK_YOURLS_PASSWORD must be set}
+    ports:
+      - '127.0.0.1::3306'
+    healthcheck:
+      test: ['CMD', 'mariadb-admin', 'ping', '-h', '127.0.0.1', '--silent']
+      interval: 5s
+      timeout: 5s
+      retries: 30

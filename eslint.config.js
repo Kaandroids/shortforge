@@ -519,6 +519,26 @@ const boundaryConfigs = [
     [],
     ['country'],
   ),
+  // The release check runs the image from the outside: of the application's source it uses only
+  // the YOURLS data generator (docs/design/M5-importer-and-release.md, "Import rules").
+  {
+    files: ['scripts/release-check.ts', 'scripts/release-check/**/*.ts'],
+    ignores: ['scripts/**/*.test.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              regex: '(^|/)src/(?!server/test/yourls-data\\.js$)',
+              message:
+                'The release check imports only the data generator of src/server/test/yourls-data.ts.',
+            },
+          ],
+        },
+      ],
+    },
+  },
   importRule(['src/shared/**/*.test.ts'], [serverFromShared]),
   importRule(['src/web/**/*.test.{ts,tsx}'], [serverFromWeb]),
   {

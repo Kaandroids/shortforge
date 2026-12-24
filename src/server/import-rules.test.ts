@@ -242,6 +242,16 @@ describe('module boundaries', () => {
       "import { openYourlsSourceForTest } from './source.js';",
     ],
     ['an importer test importing mysql2', 'src/server/importer/a.test.ts', "import 'mysql2';"],
+    [
+      'the release check importing an application module',
+      'scripts/release-check.ts',
+      "import '../src/server/importer/index.js';",
+    ],
+    [
+      'a part of the release check importing other test code',
+      'scripts/release-check/stack.ts',
+      "import '../../src/server/test/yourls.js';",
+    ],
   ])('refuses %s', async (_name, filePath, code) => {
     expect(await rules(filePath, code)).toEqual(restricted);
   });
@@ -417,6 +427,11 @@ describe('module boundaries', () => {
       'the importer importing other modules through their index',
       'src/server/importer/run.ts',
       "import '../links/index.js';",
+    ],
+    [
+      'the release check importing the data generator and its own parts',
+      'scripts/release-check.ts',
+      "import '../src/server/test/yourls-data.js'; import './latency.js'; import './release-check/stack.js'; import 'mysql2/promise';",
     ],
   ])('allows %s', async (_name, filePath, code) => {
     expect(await rules(filePath, code)).toEqual(clean);
