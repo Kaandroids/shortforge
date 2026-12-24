@@ -36,7 +36,7 @@ export interface HandlerDeps {
   /** At most this many lookups wait, in arrival order, for one of those places. */
   maxQueuedLookups: number;
   now: () => number;
-  /** Test seam: the window of the `redirect.lookupSlow` line. Default: one minute. */
+  /** Test seam: the window of the `redirect.lookupSlow` and `redirect.lookupRefused` lines. Default: one minute. */
   slowWindowMs?: number;
 }
 
@@ -57,6 +57,11 @@ export function createPublicHandler(deps: HandlerDeps): PublicHandler {
   const pending = new WeakMap<FastifyRequest, PendingClick>();
   const slow = createWindowedCount(
     (count) => deps.log.warn({ count }, t('redirect.lookupSlow')),
+    deps.slowWindowMs,
+  );
+  // Of those, the ones refused because the waiting list was full.
+  const refused = createWindowedCount(
+    (count) => deps.log.warn({ count }, t('redirect.lookupRefused')),
     deps.slowWindowMs,
   );
 
@@ -85,6 +90,7 @@ export function createPublicHandler(deps: HandlerDeps): PublicHandler {
     if (gone.aborted) throw new ClientGone();
     if (waiting.length >= deps.maxQueuedLookups) {
       slow.add();
+      refused.add();
       throw problem.unavailable();
     }
     /** Takes the waiter off the list; false when a place was handed to it already. */

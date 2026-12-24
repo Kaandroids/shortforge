@@ -137,9 +137,11 @@ describe('the lookup time limit', () => {
     await vi.advanceTimersByTimeAsync(3000);
     await Promise.all(held);
     await vi.advanceTimersByTimeAsync(60_000);
-    // The 68 slow lookups did not count as such until they timed out; all 69 are in the one line.
-    expect(log.warn).toHaveBeenCalledTimes(1);
+    // The 68 slow lookups did not count as such until they timed out; all 69 are in the one line,
+    // and the refusal also has its own.
+    expect(log.warn).toHaveBeenCalledTimes(2);
     expect(log.warn).toHaveBeenCalledWith({ count: 69 }, 'redirect.lookupSlow');
+    expect(log.warn).toHaveBeenCalledWith({ count: 1 }, 'redirect.lookupRefused');
   });
 
   it('keeps counting a lookup until its query ends, even after the visitor got the 503', async () => {
@@ -274,7 +276,8 @@ describe('the waiting list of lookups', () => {
     expect(((await servedLate) as ProblemError).status).toBe(503);
     expect(started).not.toContain('late');
     await vi.advanceTimersByTimeAsync(60_000);
-    // Three of the first four, `never` and `late`.
+    // Three of the first four, `never` and `late`; none was refused.
+    expect(log.warn).toHaveBeenCalledTimes(1);
     expect(log.warn).toHaveBeenCalledWith({ count: 5 }, 'redirect.lookupSlow');
   });
 
