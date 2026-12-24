@@ -74,8 +74,27 @@ flowchart LR
   2. Set the variables.
   3. Run `docker compose -f compose.yaml -f compose.caddy.yaml up -d`.
   4. Read the setup token from `docker compose logs shortforge`, then complete `/admin/setup`.
+- **Release:** see _Releases_ below.
 - **First release (one time):** after the first `v*` tag has published the image, make the GHCR package `shortforge` public and link it to the repository (package settings on GitHub), so that `docker compose pull` works without a login.
 - **Upgrade:** set `SHORTFORGE_VERSION` in `.env` to the new image tag, run `docker compose pull`, then `docker compose up -d`. Migrations run at startup. An installation from before the application role existed (it connected as `POSTGRES_USER`) is recreated instead: back up with `pg_dump -U <old POSTGRES_USER>`, run `docker compose down -v`, set `POSTGRES_USER=postgres` and the new `SHORTFORGE_DB_*` variables (the old superuser name must not be reused as `SHORTFORGE_DB_USER`), start the stack, restore with `psql -U postgres` and reassign ownership to the application role (README, "Security of the deployment").
 - **Roll back:** run the previous image tag. If the new version ran a migration, first restore the backup taken before the upgrade.
 - **Back up:** `docker compose exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" -Fc "$POSTGRES_DB"' > shortforge.dump` under `umask 077` (the maintenance superuser), kept by the operator's own retention (README, "Backup and restore").
 - **Restore:** `docker compose stop shortforge`, load the dump with `pg_restore --clean --if-exists --single-transaction` as the maintenance superuser, then `docker compose start shortforge` (README, "Backup and restore").
+
+## Releases
+
+A release is a `v*` tag on `main`, pushed by the maintainer. The release workflow (`.github/workflows/release.yml`) checks the image before anything is published ([ADR 0030](../adr/0030-image-scan-sbom-and-release-check.md)).
+
+1. **Before tagging:** the release pull request sets the version in `package.json` and `SHORTFORGE_VERSION` in `.env.example`. Run the _Release check_ workflow (`release-check.yml`, by hand on the branch) to measure the candidate; it publishes nothing and keeps its results and SBOM as artifacts.
+2. **On the reference machine** (a 2 GB VM; before the first release and whenever the memory budget changes): build the image and run `pnpm release:check --version <version> --image <image id> --out release-check`. The check uses ports 80 and 443 and the Docker project `sf-release`, and removes its containers and volumes at the end. Keep `release-check/result.md` as `reference-vm.md` for the release.
+3. **Tag:** push `v<version>`. The job `verify` (read rights only) requires the tag to be on `main` and to equal both versions, builds the image once, runs the release check, scans the image with Grype, makes an SPDX SBOM with Syft and keeps the saved image with its ID. The check fails the release when a redirect p95 at the server or through Caddy is 50 ms or more, when a request of its latency phase fails, when a container is killed for memory or restarts, when the test import's report differs from the generated data, or when the memory peaks of the application, the database, Caddy and the import add up to more than 1,536 MiB.
+4. **Publish:** the job `publish`, in the environment `release`, loads the saved image and refuses it unless its ID equals the one `verify` recorded, pushes `<version>` and, for a version without `-`, `latest`, attaches a build provenance attestation to the pushed digest, and creates the GitHub release. The release notes hold the image reference with its digest and the release check table.
+5. **Assets:** `compose.yaml`, `compose.caddy.yaml`, `compose.import.yaml`, `compose.import-network.yaml`, `Caddyfile`, `env.example` (`.env.example`), `10-shortforge-role.sh` (`initdb/10-shortforge-role.sh`), `sbom.spdx.json`, `release-check.json`, `release-check.md` and `SHA256SUMS` over all of them. Asset names have no folders, and GitHub renames names that start with a dot. The README's quick start downloads these names and checks them with `sha256sum -c --ignore-missing SHA256SUMS`. The saved image is never an asset.
+6. **Notes of the maintainer:** `reference-vm.md` (step 2) and `yourls-rehearsal.md` (the import from a stock YOURLS, by hand) belong to the release too.
+7. **Verify a release:** `gh attestation verify oci://ghcr.io/kaandroids/shortforge:<version> --repo kaandroids/shortforge`.
+
+**Repository settings** (kept by the maintainer; the workflows cannot create them):
+
+- **Tag ruleset** on `refs/tags/v*`: only the maintainer may create these tags; updates and deletions are blocked.
+- **Immutable releases** turned on: a published release's assets and tag cannot change.
+- **Environment `release`**, limited to `v*` tags: the only place where a job may push images and write releases.
