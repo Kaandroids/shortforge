@@ -11,7 +11,11 @@ import {
 import { ADDRESS_LIMIT, API_LIMIT, PUBLIC_LIMIT } from './api/index.js';
 import { LINK_CREATE_LIMIT } from './links/index.js';
 import { parseConfig, SETUP_LIMIT, VARIABLE_NAMES } from './operations/index.js';
-import { CLICKS_PER_ADDRESS_PER_MINUTE, MAX_CONCURRENT_LOOKUPS } from './redirect/index.js';
+import {
+  CLICKS_PER_ADDRESS_PER_MINUTE,
+  MAX_CONCURRENT_LOOKUPS,
+  MAX_QUEUED_LOOKUPS,
+} from './redirect/index.js';
 
 // The README is the operator's guide: these checks keep its tables equal to the configuration
 // schema and the Compose files, and its commands in the form the design gives them.
@@ -402,7 +406,9 @@ describe('the README', () => {
 
   it('gives the redirect limits of the code', () => {
     const using = section('Using Shortforge');
-    expect(using).toContain(`At most ${MAX_CONCURRENT_LOOKUPS} keyword lookups run at once`);
+    expect(using).toContain(
+      `At most ${MAX_CONCURRENT_LOOKUPS} keyword lookups run at once, and at most ${MAX_QUEUED_LOOKUPS} more wait for their turn in arrival order`,
+    );
     expect(using).toContain(`The cap of ${CLICKS_PER_ADDRESS_PER_MINUTE} clicks a minute`);
     expect(using).toContain(`At most ${CLICKS_PER_ADDRESS_PER_MINUTE} clicks a minute are counted`);
   });
