@@ -26,7 +26,10 @@ describe('measureLatency', () => {
   afterEach(async () => {
     const running = server;
     server = undefined;
-    if (running !== undefined) await new Promise((resolve) => running.close(resolve));
+    if (running !== undefined) {
+      running.closeAllConnections();
+      await new Promise((resolve) => running.close(resolve));
+    }
   });
 
   async function start(status: number, seen: string[] = []): Promise<string> {
@@ -105,6 +108,49 @@ describe('measureLatency', () => {
       '/three',
       '/one',
     ]);
+  });
+
+  it('stops sending and aborts the requests still waiting when its signal aborts', async () => {
+    const seen: string[] = [];
+    // A server that never answers: every request waits until it is aborted.
+    server = createServer((request) => {
+      seen.push(request.url ?? '');
+    });
+    await new Promise<void>((resolve) => server?.listen(0, '127.0.0.1', resolve));
+    const baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    const controller = new AbortController();
+    setTimeout(() => controller.abort(), 300);
+    const begin = performance.now();
+    const result = await measureLatency({
+      baseUrl,
+      keyword: 'abc',
+      ratePerSecond: 20,
+      durationSeconds: 10,
+      maxInFlight: 3,
+      signal: controller.signal,
+    });
+    expect(performance.now() - begin).toBeLessThan(2000);
+    // Three requests fill the places in flight; nothing more is sent once the signal aborts.
+    expect(result.sent).toBe(3);
+    expect(result.failed).toBe(3);
+    expect(result.redirected).toBe(0);
+    expect(result.outcomes).toEqual({ error: 3 });
+    expect(seen).toHaveLength(3);
+  });
+
+  it('sends nothing with a signal that has aborted already', async () => {
+    const seen: string[] = [];
+    const baseUrl = await start(302, seen);
+    const result = await measureLatency({
+      baseUrl,
+      keyword: 'abc',
+      ratePerSecond: 50,
+      durationSeconds: 1,
+      maxInFlight: 5,
+      signal: AbortSignal.abort(),
+    });
+    expect(result.sent).toBe(0);
+    expect(seen).toEqual([]);
   });
 
   it('refuses both keyword and keywords, neither of them, and an empty list', async () => {

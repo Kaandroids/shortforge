@@ -189,7 +189,13 @@ class ReleaseCheck {
 
   private async request(
     path: string,
-    init: { method?: string; body?: unknown; cookie?: string; key?: string } = {},
+    init: {
+      method?: string;
+      body?: unknown;
+      cookie?: string;
+      key?: string;
+      signal?: AbortSignal;
+    } = {},
   ): Promise<Response> {
     const headers: Record<string, string> = { Origin: ORIGIN };
     if (init.body !== undefined) headers['Content-Type'] = 'application/json';
@@ -200,7 +206,10 @@ class ReleaseCheck {
       headers,
       ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
       redirect: 'manual',
-      signal: AbortSignal.any([this.controller.signal, AbortSignal.timeout(30_000)]),
+      signal: AbortSignal.any([
+        init.signal ?? this.controller.signal,
+        AbortSignal.timeout(30_000),
+      ]),
     });
   }
 
@@ -240,8 +249,8 @@ class ReleaseCheck {
     );
 
     // 5. Load while memory is sampled.
-    await this.phase('the load phase', LOAD_SECONDS * 1000 + 2 * 60_000, () =>
-      this.load(keywords.slice(0, LATENCY_KEYWORDS), session),
+    await this.phase('the load phase', LOAD_SECONDS * 1000 + 2 * 60_000, (signal) =>
+      this.load(keywords.slice(0, LATENCY_KEYWORDS), session, signal),
     );
   }
 
@@ -433,6 +442,7 @@ class ReleaseCheck {
       ratePerSecond: 50,
       durationSeconds: 10,
       maxInFlight: 20,
+      signal,
     });
     const from = Date.now();
     const result = await measureLatency({
@@ -441,6 +451,7 @@ class ReleaseCheck {
       ratePerSecond: 50,
       durationSeconds: 60,
       maxInFlight: 20,
+      signal,
     });
     const to = Date.now();
     await sleep(2000, signal);
@@ -461,15 +472,19 @@ class ReleaseCheck {
     };
   }
 
-  /** Calls `path` every `everyMs` until `until`; counts the answers other than 200 as failed. */
+  /**
+   * Calls `call` every `everyMs` until `until` or until `signal` aborts; counts the answers other
+   * than 200 as failed.
+   */
   private async repeat(
     everyMs: number,
     until: number,
+    signal: AbortSignal,
     call: (index: number) => Promise<Response>,
   ): Promise<CallCounts> {
     const counts: CallCounts = { sent: 0, failed: 0 };
     const pending: Promise<void>[] = [];
-    for (let index = 0; Date.now() < until && !this.controller.signal.aborted; index += 1) {
+    for (let index = 0; Date.now() < until && !signal.aborted; index += 1) {
       counts.sent += 1;
       pending.push(
         call(index).then(
@@ -482,13 +497,13 @@ class ReleaseCheck {
           },
         ),
       );
-      await sleep(everyMs, this.controller.signal);
+      await sleep(everyMs, signal);
     }
     await Promise.all(pending);
     return counts;
   }
 
-  private async load(keywords: string[], session: Session): Promise<void> {
+  private async load(keywords: string[], session: Session, signal: AbortSignal): Promise<void> {
     const started = Date.now();
     const until = started + LOAD_SECONDS * 1000;
     const [redirects, publicStats, linkLists] = await Promise.all([
@@ -498,11 +513,14 @@ class ReleaseCheck {
         ratePerSecond: 100,
         durationSeconds: LOAD_SECONDS,
         maxInFlight: 20,
+        signal,
       }),
-      this.repeat(1000, until, (index) =>
-        this.request(`/api/v1/public/stats/${keywords[index % keywords.length] ?? ''}`),
+      this.repeat(1000, until, signal, (index) =>
+        this.request(`/api/v1/public/stats/${keywords[index % keywords.length] ?? ''}`, { signal }),
       ),
-      this.repeat(500, until, () => this.request('/api/v1/links', { key: session.key })),
+      this.repeat(500, until, signal, () =>
+        this.request('/api/v1/links', { key: session.key, signal }),
+      ),
     ]);
     this.measurements.load = {
       durationSeconds: LOAD_SECONDS,

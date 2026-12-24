@@ -18,6 +18,11 @@ export interface LatencyOptions {
   maxInFlight: number;
   /** The `X-Forwarded-For` of request `index`, so that each can come from its own address. */
   forwardedFor?: (index: number) => string;
+  /**
+   * Stops the measurement: no further request is sent and those still waiting are aborted (and
+   * counted as failed). The figures of what was sent come back as usual.
+   */
+  signal?: AbortSignal;
 }
 
 export interface LatencyResult {
@@ -43,8 +48,21 @@ export function percentile(sorted: readonly number[], fraction: number): number 
   return sorted[rank - 1] ?? 0;
 }
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
+/** Waits `ms`, or less when `signal` aborts first. */
+function sleep(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    if (signal?.aborted === true) {
+      resolve();
+      return;
+    }
+    const done = (): void => {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', done);
+      resolve();
+    };
+    const timer = setTimeout(done, ms);
+    signal?.addEventListener('abort', done, { once: true });
+  });
 }
 
 /** The URLs to request in turn: exactly one of `keyword` and a non-empty `keywords` is required. */
@@ -61,6 +79,7 @@ function targetUrls(options: LatencyOptions): string[] {
 /** Sends the requests and returns the figures; it does not decide whether they are good enough. */
 export async function measureLatency(options: LatencyOptions): Promise<LatencyResult> {
   const urls = targetUrls(options);
+  const { signal } = options;
   const total = Math.round(options.ratePerSecond * options.durationSeconds);
   const times: number[] = [];
   let redirected = 0;
@@ -80,7 +99,11 @@ export async function measureLatency(options: LatencyOptions): Promise<LatencyRe
     const begin = performance.now();
     try {
       const url = urls[index % urls.length] ?? '';
-      const response = await fetch(url, { redirect: 'manual', headers });
+      const response = await fetch(url, {
+        redirect: 'manual',
+        headers,
+        ...(signal === undefined ? {} : { signal }),
+      });
       await response.arrayBuffer();
       times.push(performance.now() - begin);
       count(String(response.status));
@@ -96,23 +119,27 @@ export async function measureLatency(options: LatencyOptions): Promise<LatencyRe
   };
 
   const running: Promise<void>[] = [];
-  for (let index = 0; index < total; index += 1) {
+  let sent = 0;
+  for (let index = 0; index < total && signal?.aborted !== true; index += 1) {
     const due = started + (index * 1000) / options.ratePerSecond;
     const wait = due - performance.now();
-    if (wait > 0) await sleep(wait);
+    if (wait > 0) await sleep(wait, signal);
+    // A request in flight ends at once when the signal aborts, so this wait ends too.
     while (inFlight >= options.maxInFlight) {
       await new Promise<void>((resolve) => {
         freed = resolve;
       });
     }
+    if (signal?.aborted === true) break;
     inFlight += 1;
+    sent += 1;
     running.push(one(index));
   }
   await Promise.all(running);
 
   const sorted = [...times].sort((a, b) => a - b);
   return {
-    sent: total,
+    sent,
     redirected,
     failed,
     outcomes,
