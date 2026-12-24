@@ -5,6 +5,12 @@ services:
   shortforge:
     build: .
     image: shortforge:dev
+    environment:
+      # The browser tests reach the published port through the Docker bridge gateway, so this
+      # file trusts Docker's private ranges (a .env may narrow it). The default of the
+      # application is to trust no proxy. List this file before compose.caddy.yaml: otherwise its
+      # private-range fallback replaces the exact addresses Caddy's override sets.
+      TRUST_PROXY: ${TRUST_PROXY:-10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fc00::/7}
 
   db:
     ports:

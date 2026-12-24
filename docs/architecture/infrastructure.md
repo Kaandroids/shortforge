@@ -44,7 +44,7 @@ flowchart LR
 ## Network and access
 
 - **Public ports:** only Caddy listens publicly (80 and 443). The application listens on port 3000 on the loopback interface of the host only (`127.0.0.1:3000`), and PostgreSQL is not published.
-- **Client address:** the application trusts forwarding headers only from the proxies in `TRUST_PROXY`, which defaults to Docker's private ranges.
+- **Client address:** the application trusts forwarding headers only from the proxies in `TRUST_PROXY`, which defaults to `none`: no proxy is trusted until it is set.
 - **Outbound connections:** the application connects only to the sites whose page titles it fetches, through the guarded fetch. It makes no other outbound connection.
 
 ## Configuration and secrets

@@ -18,7 +18,7 @@ export interface Config {
   readonly allowDuplicateUrls: boolean;
   readonly keywordLength: number;
   readonly trustProxy: readonly string[];
-  /** True when `TRUST_PROXY` is unset or empty, so the default range is in use. */
+  /** True when `TRUST_PROXY` is unset or empty, so no proxy is trusted. */
   readonly trustProxyIsDefault: boolean;
   readonly corsOrigins: readonly string[];
   readonly homeUrl: string | undefined;
@@ -153,7 +153,8 @@ function optionalVariable<T>(parse: Parser<T>) {
   return z.preprocess(orDefault(undefined), text(parse).optional());
 }
 
-const defaultTrustProxy = '10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fc00::/7';
+/** Unset trusts no proxy: a forged `X-Forwarded-For` is never believed by default. */
+const defaultTrustProxy = 'none';
 
 /** The eleven variables and nothing else: the key set is part of the contract (and of a test). */
 export const envSchema = z.object({

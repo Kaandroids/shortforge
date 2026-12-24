@@ -90,6 +90,40 @@ describe('openYourlsSource resolves the host before connecting', () => {
     },
   );
 
+  it.each([[['203.0.113.5']], [['10.0.0.5', '203.0.113.5']], [['2001:db8::1']]])(
+    'refuses a host that resolves to %j without ssl, before connecting',
+    async (addresses) => {
+      fake = await startFakeMysql();
+      const error = await openYourlsSource({
+        target: { user: 'reader', host: 'db.example.com', port: fake.port, database: 'yourls' },
+        password: 'probe',
+        prefix: 'yourls_',
+        resolveHost: () => Promise.resolve(addresses),
+      }).then(
+        () => undefined,
+        (caught: unknown) => caught,
+      );
+      expect(error).toBeInstanceOf(SourceError);
+      expect((error as SourceError).code).toBe('PLAINTEXT_PUBLIC');
+      expect(fake.received).toEqual([]);
+    },
+  );
+
+  it('still connects without ssl to a host that resolves only to private addresses', async () => {
+    fake = await startFakeMysql();
+    const error = await openYourlsSource({
+      target: { user: 'reader', host: 'yourls-db', port: fake.port, database: 'yourls' },
+      password: 'probe',
+      prefix: 'yourls_',
+      resolveHost: () => Promise.resolve(['127.0.0.1']),
+    }).then(
+      () => undefined,
+      (caught: unknown) => caught,
+    );
+    expect((error as SourceError).code).not.toBe('PLAINTEXT_PUBLIC');
+    expect(fake.received.length).toBeGreaterThan(0);
+  });
+
   it('answers a failed lookup as a SourceError with its code and no host', async () => {
     const error = await openYourlsSource({
       target: { user: 'probeuser', host: 'probehost', port: 3306, database: 'probedb' },
