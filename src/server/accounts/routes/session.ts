@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { loginBodySchema, userRefSchema } from '../../../shared/accounts.js';
 import { problem, ProblemError } from '../../../shared/problem.js';
 import { t } from '../../../shared/strings.js';
-import { addressKey, audit, type Config, type Db } from '../../operations/index.js';
+import { audit, networkKey, type Config, type Db } from '../../operations/index.js';
 import {
   LOGIN_ADDRESS_LIMIT,
   LOGIN_NETWORK_LIMIT,
@@ -27,7 +27,7 @@ export interface SessionRouteDeps {
   db: Db;
   config: Config;
   passwords: Passwords;
-  /** Attempts per canonical username and address, shared with the password checks of other routes. */
+  /** Attempts per canonical username and network, shared with the password checks of other routes. */
   attempts: PasswordAttempts;
 }
 
@@ -52,7 +52,7 @@ export const sessionRoutes =
         const canonical = loginUsernameKey(username);
         // Before any lookup or hash, so a flood never reaches the hashing queue. A correct
         // password gives its attempt back; only wrong ones use up the username's budget.
-        const attempt = attempts.begin(canonical, addressKey(request.ip));
+        const attempt = attempts.begin(canonical, networkKey(request.ip));
         const [user] =
           canonical === undefined
             ? []

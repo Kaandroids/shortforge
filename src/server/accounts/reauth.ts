@@ -2,7 +2,7 @@ import { and, eq } from 'drizzle-orm';
 import type { FastifyRequest } from 'fastify';
 import { problem, ProblemError } from '../../shared/problem.js';
 import { t } from '../../shared/strings.js';
-import { addressKey, type Db } from '../operations/index.js';
+import { networkKey, type Db } from '../operations/index.js';
 import type { PasswordAttempts } from './limits.js';
 import type { Passwords } from './passwords.js';
 import { sessions, users } from './schema.js';
@@ -10,7 +10,7 @@ import { sessions, users } from './schema.js';
 export interface ReauthDeps {
   db: Db;
   passwords: Passwords;
-  /** The attempt counters that sign-in shares: per canonical username and per address. */
+  /** The attempt counters that sign-in shares: per canonical username and per network. */
   attempts: PasswordAttempts;
 }
 
@@ -47,7 +47,8 @@ export async function holdCaller(tx: Pick<Db, 'select'>, caller: VerifiedCaller)
  * Checks the caller's current password for a sensitive action. The attempt is counted first, so
  * parallel guesses meet the limit before any is verified; a correct password gives it back.
  * A wrong one is a 400 on `body.currentPassword` and stays counted. Over a full username counter,
- * only an address without wrong passwords in the window is verified, and a wrong password then
+ * only a network without wrong passwords in the window is verified, at most 10 times per window
+ * (`LOGIN_OVERFLOW_PER_USERNAME`), and a wrong password then
  * gets the same 429 as a refused attempt. The action then runs in a transaction that starts with
  * `holdCaller` on the returned value.
  */
@@ -59,7 +60,7 @@ export async function reauthenticate(
   const caller = request.auth?.user;
   const sessionId = request.auth?.sessionId;
   if (caller === undefined || sessionId === undefined) throw problem.unauthenticated();
-  const attempt = attempts.begin(caller.username, addressKey(request.ip));
+  const attempt = attempts.begin(caller.username, networkKey(request.ip));
   const [row] = await db
     .select({ passwordHash: users.passwordHash })
     .from(users)

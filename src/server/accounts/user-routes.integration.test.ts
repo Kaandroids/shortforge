@@ -442,6 +442,41 @@ describe.skipIf(skipWithoutDatabase)('user management against PostgreSQL', () =>
       expectContract(after, 429);
       expect((await counts()).users).toBe(2);
     });
+
+    it('cuts off a stolen session guessing from many /64s of one /48 after its first wrong guess', async () => {
+      const verify = vi.fn((hash: string, password: string) =>
+        Promise.resolve(hash === `$argon2id$fake$${password}`),
+      );
+      app = await buildApp({ ...passwords, verify });
+      const me = await signedIn();
+      for (let i = 0; i < 10; i++) {
+        const r = await app.inject({
+          method: 'POST',
+          url: '/api/v1/session',
+          payload: { username: me.username, password: wrongPassword },
+          remoteAddress: `198.51.100.${i + 1}`,
+        });
+        expect(r.statusCode).toBe(401);
+      }
+      verify.mockClear();
+      for (let i = 1; i <= 30; i++) {
+        const r = await app.inject({
+          method: 'POST',
+          url: '/api/v1/users',
+          headers: me.headers,
+          remoteAddress: `2001:db8:77:${i.toString(16)}::1`,
+          payload: {
+            username: `never-made-${i}`,
+            password: newPassword,
+            currentPassword: wrongPassword,
+          },
+        });
+        expectContract(r, 429);
+      }
+      // Only the first guess of the /48 was verified; its mark refused all the others.
+      expect(verify).toHaveBeenCalledTimes(1);
+      expect((await counts()).users).toBe(1);
+    });
   });
 
   describe('a reset that commits while the password check is under way', () => {

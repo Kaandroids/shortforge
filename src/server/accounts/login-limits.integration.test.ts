@@ -8,10 +8,12 @@ import { createTestUser, fakePasswords } from '../test/accounts.js';
 import { captureLogger } from '../test/capture-logger.js';
 import { testConfig } from '../test/config.js';
 import { createTestDatabase, skipWithoutDatabase, type TestDatabase } from '../test/database.js';
+import { createAttemptLimit } from '../api/index.js';
 import { createAccounts } from './index.js';
 import {
   createPasswordAttempts,
-  LOGIN_FAILED_ADDRESSES,
+  LOGIN_FAILED_NETWORKS,
+  LOGIN_OVERFLOW_PER_USERNAME,
   LOGIN_USERNAME_LIMIT,
   loginUsernameKey,
 } from './limits.js';
@@ -39,8 +41,16 @@ describe('loginUsernameKey', () => {
     expect(LOGIN_USERNAME_LIMIT).toEqual({ max: 10, timeWindowMs: 15 * MINUTE, size: 50_000 });
   });
 
-  it('remembers the addresses with wrong passwords for 15 minutes in 50,000 entries', () => {
-    expect(LOGIN_FAILED_ADDRESSES).toMatchObject({ timeWindowMs: 15 * MINUTE, size: 50_000 });
+  it('remembers the networks with wrong passwords for 15 minutes in 50,000 entries', () => {
+    expect(LOGIN_FAILED_NETWORKS).toMatchObject({ timeWindowMs: 15 * MINUTE, size: 50_000 });
+  });
+
+  it('verifies at most 10 attempts per username past a full counter in 15 minutes', () => {
+    expect(LOGIN_OVERFLOW_PER_USERNAME).toEqual({
+      max: 10,
+      timeWindowMs: 15 * MINUTE,
+      size: 50_000,
+    });
   });
 });
 
@@ -80,6 +90,77 @@ describe('createPasswordAttempts', () => {
     for (let i = 0; i < 10; i += 1) attempts.begin('alice', `b${i}`).wrong();
     // Address `a` never failed, so it may still try past the full counter.
     expect(limited(() => attempts.begin('alice', 'a'))).toBeUndefined();
+  });
+
+  it('verifies at most 10 attempts past a full counter, then refuses every network', () => {
+    const attempts = createPasswordAttempts();
+    for (let i = 0; i < 10; i += 1) attempts.begin('alice', 'a').wrong();
+    let verified = 0;
+    for (let i = 0; i < 50; i += 1) {
+      const outcome = limited(() => {
+        const attempt = attempts.begin('alice', `n${i}`);
+        verified += 1;
+        attempt.wrong();
+      });
+      expect(outcome).toBe(429);
+    }
+    expect(verified).toBe(10);
+  });
+
+  it('gives the overflow attempt back for a correct password', () => {
+    const attempts = createPasswordAttempts();
+    for (let i = 0; i < 10; i += 1) attempts.begin('alice', 'a').wrong();
+    for (let i = 0; i < 30; i += 1) attempts.begin('alice', `owner${i}`).correct();
+    // Thirty correct passwords left the whole overflow budget: ten more verifications.
+    for (let i = 0; i < 10; i += 1) {
+      expect(limited(() => attempts.begin('alice', `n${i}`))).toBeUndefined();
+    }
+    expect(limited(() => attempts.begin('alice', 'fresh'))).toBe(429);
+  });
+
+  it('gives back only in the window the attempt was counted in', () => {
+    let time = 1_000_000;
+    const now = (): number => time;
+    const attempts = createPasswordAttempts({
+      usernames: createAttemptLimit({ ...LOGIN_USERNAME_LIMIT, now }),
+      overflow: createAttemptLimit({ ...LOGIN_OVERFLOW_PER_USERNAME, now }),
+      failedNetworks: createAttemptLimit({ ...LOGIN_FAILED_NETWORKS, now }),
+    });
+    // Begun in one window and settled in the next, after ten wrong passwords filled it.
+    const late = attempts.begin('alice', 'a');
+    time += 15 * MINUTE;
+    for (let i = 0; i < 10; i += 1) attempts.begin('alice', `b${i}`).wrong();
+    late.correct();
+    // The give-back did not touch the new window: its counter is still full.
+    expect(limited(() => attempts.begin('alice', 'b0'))).toBe(429);
+  });
+
+  it('answers a wrong password past a full counter with the seconds left at that moment', () => {
+    let time = 1_000_000;
+    const now = (): number => time;
+    const attempts = createPasswordAttempts({
+      usernames: createAttemptLimit({ ...LOGIN_USERNAME_LIMIT, now }),
+      overflow: createAttemptLimit({ ...LOGIN_OVERFLOW_PER_USERNAME, now }),
+      failedNetworks: createAttemptLimit({ ...LOGIN_FAILED_NETWORKS, now }),
+    });
+    for (let i = 0; i < 10; i += 1) attempts.begin('alice', 'a').wrong();
+    const slow = attempts.begin('alice', 'b');
+    time += 5 * MINUTE;
+    const retryAfter = (fn: () => unknown): number | undefined => {
+      try {
+        fn();
+      } catch (err) {
+        return err instanceof ProblemError ? err.retryAfter : undefined;
+      }
+      return undefined;
+    };
+    const fresh = retryAfter(() => attempts.begin('alice', 'a'));
+    expect(fresh).toBe(10 * 60);
+    expect(
+      retryAfter(() => {
+        slow.wrong();
+      }),
+    ).toBe(fresh);
   });
 
   it('marks the address for a name without a counter', () => {
@@ -409,6 +490,76 @@ describe.skipIf(skipWithoutDatabase)('login rate limits against PostgreSQL', () 
       const answers = await Promise.all(parallel);
       expect(answers.map((r) => r.statusCode)).toEqual([429, 429, 429, 429, 429]);
       expect(verify).toHaveBeenCalledTimes(1);
+    });
+
+    it('verifies at most 10 guesses from 50 addresses past a full counter, then refuses all before verifying', async () => {
+      const verify = vi.fn((hash: string, pass: string) =>
+        Promise.resolve(hash === `$argon2id$fake$${pass}`),
+      );
+      const app = await appFor({ passwords: { ...fakePasswords(), verify } });
+      const u = await createTestUser(db, {
+        username: 'judy',
+        password,
+        passwords: fakePasswords(),
+      });
+      for (let i = 0; i < 10; i += 1) {
+        expect(await status(login(app, u.username, wrong, `198.51.100.${i + 10}`))).toBe(401);
+      }
+      verify.mockClear();
+      for (let i = 0; i < 50; i += 1) {
+        expectLimited(await login(app, u.username, wrong, `203.0.113.${i + 1}`));
+      }
+      expect(verify).toHaveBeenCalledTimes(10);
+      // The right password from yet another clean address is refused before verifying as well.
+      expectLimited(await login(app, u.username, password, '192.0.2.200'));
+      expect(verify).toHaveBeenCalledTimes(10);
+    });
+
+    it('lets the owner in from a clean network while the overflow budget lasts', async () => {
+      const app = await appFor();
+      const u = await createTestUser(db, { username: 'kim', password, passwords: fakePasswords() });
+      for (let i = 0; i < 10; i += 1) await login(app, u.username, wrong, `198.51.100.${i + 10}`);
+      for (let i = 0; i < 9; i += 1) {
+        expectLimited(await login(app, u.username, wrong, `203.0.113.${i + 1}`));
+      }
+      // One overflow attempt is left; the owner's correct password gives it back each time.
+      expect(await status(login(app, u.username, password, '192.0.2.10'))).toBe(201);
+      expect(await status(login(app, u.username, password, '192.0.2.11'))).toBe(201);
+      expectLimited(await login(app, u.username, wrong, '203.0.113.50'));
+      // Now the overflow is used up too: nobody is verified until the window ends.
+      expectLimited(await login(app, u.username, password, '192.0.2.12'));
+    });
+
+    it('answers a slow wrong password past a full counter with the Retry-After of a refusal at that moment', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      const releases: (() => void)[] = [];
+      const slowPassword = 'probe-slow-password-5e1a';
+      const base = fakePasswords();
+      const app = await appFor({
+        passwords: {
+          ...base,
+          verify: (hash, pass) =>
+            pass === slowPassword
+              ? new Promise<boolean>((resolve) => {
+                  releases.push(() => {
+                    resolve(false);
+                  });
+                })
+              : base.verify(hash, pass),
+        },
+      });
+      const u = await createTestUser(db, { username: 'leo', password, passwords: base });
+      for (let i = 0; i < 10; i += 1) await login(app, u.username, wrong, `198.51.100.${i + 10}`);
+      const slow = login(app, u.username, slowPassword, '203.0.113.9');
+      await vi.waitFor(() => {
+        expect(releases.length).toBe(1);
+      });
+      vi.advanceTimersByTime(5 * MINUTE);
+      const refused = expectLimited(await login(app, u.username, wrong, '198.51.100.10'));
+      releases.shift()?.();
+      const late = expectLimited(await slow);
+      expect(late.headers['retry-after']).toBe(refused.headers['retry-after']);
+      expect(Number(late.headers['retry-after'])).toBeLessThanOrEqual(10 * 60);
     });
 
     it('limits before any password check once the address has failed', async () => {
