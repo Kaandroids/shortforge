@@ -71,6 +71,8 @@ export interface SourceOptions {
   prefix: string;
   /** Test seam. Default: the system resolver (`dns.lookup`, every address). */
   resolveHost?: ResolveHost;
+  /** Test seam: the limit of the lookup and of the connection, in milliseconds. Default 10,000. */
+  connectTimeoutMs?: number;
 }
 
 const systemResolve: ResolveHost = async (host) =>
@@ -86,13 +88,24 @@ const systemResolve: ResolveHost = async (host) =>
 async function resolveTarget(
   target: SourceTarget,
   resolveHost: ResolveHost,
+  timeoutMs: number,
 ): Promise<{ addresses: string[]; local: boolean } | undefined> {
   if (target.ssl?.mode === 'verify') return undefined;
   let addresses: string[];
+  let timer: NodeJS.Timeout | undefined;
   try {
-    addresses = await resolveHost(target.host);
+    // The resolver's own retries can take longer than the connection may: the lookup counts
+    // against the same limit.
+    addresses = await Promise.race([
+      resolveHost(target.host),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new SourceError('ETIMEDOUT')), timeoutMs);
+      }),
+    ]);
   } catch (error) {
     throw wrap(error);
+  } finally {
+    clearTimeout(timer);
   }
   if (addresses.length === 0 || addresses.some((address) => isIP(address) === 0)) {
     throw new SourceError('ENOTFOUND');
@@ -213,7 +226,8 @@ async function openWithRaw(
     }
   }
 
-  const resolved = await resolveTarget(target, options.resolveHost ?? systemResolve);
+  const timeoutMs = options.connectTimeoutMs ?? CONNECT_TIMEOUT_MS;
+  const resolved = await resolveTarget(target, options.resolveHost ?? systemResolve, timeoutMs);
 
   let connection: Connection;
   try {
@@ -223,7 +237,7 @@ async function openWithRaw(
       user: target.user,
       database: target.database,
       ...(options.password === undefined ? {} : { password: options.password }),
-      connectTimeout: CONNECT_TIMEOUT_MS,
+      connectTimeout: timeoutMs,
       multipleStatements: false,
       flags: ['-LOCAL_FILES'],
       charset: 'utf8mb4',

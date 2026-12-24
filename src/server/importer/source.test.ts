@@ -111,6 +111,24 @@ describe('openYourlsSource resolves the host before connecting', () => {
     expect(String(error)).not.toContain('probe');
   });
 
+  it('gives up on a lookup that runs over the connect timeout, with ETIMEDOUT', async () => {
+    const started = Date.now();
+    const error = await openYourlsSource({
+      target: { user: 'r', host: 'yourls-db', port: 3306, database: 'd' },
+      password: undefined,
+      prefix: '',
+      connectTimeoutMs: 50,
+      // A resolver that never answers.
+      resolveHost: () => new Promise<string[]>(() => undefined),
+    }).then(
+      () => undefined,
+      (caught: unknown) => caught,
+    );
+    expect(error).toBeInstanceOf(SourceError);
+    expect((error as SourceError).code).toBe('ETIMEDOUT');
+    expect(Date.now() - started).toBeLessThan(1000);
+  });
+
   it('refuses an empty answer or one that is not an address', async () => {
     for (const answer of [[], ['not-an-address']]) {
       const error = await openYourlsSource({
