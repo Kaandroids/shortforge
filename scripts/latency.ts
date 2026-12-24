@@ -80,6 +80,8 @@ function targetUrls(options: LatencyOptions): string[] {
 export async function measureLatency(options: LatencyOptions): Promise<LatencyResult> {
   const urls = targetUrls(options);
   const { signal } = options;
+  // A function, so that each check reads the signal anew after the waits in the loop.
+  const aborted = (): boolean => signal?.aborted === true;
   const total = Math.round(options.ratePerSecond * options.durationSeconds);
   const times: number[] = [];
   let redirected = 0;
@@ -120,7 +122,7 @@ export async function measureLatency(options: LatencyOptions): Promise<LatencyRe
 
   const running: Promise<void>[] = [];
   let sent = 0;
-  for (let index = 0; index < total && signal?.aborted !== true; index += 1) {
+  for (let index = 0; index < total && !aborted(); index += 1) {
     const due = started + (index * 1000) / options.ratePerSecond;
     const wait = due - performance.now();
     if (wait > 0) await sleep(wait, signal);
@@ -130,7 +132,7 @@ export async function measureLatency(options: LatencyOptions): Promise<LatencyRe
         freed = resolve;
       });
     }
-    if (signal?.aborted === true) break;
+    if (aborted()) break;
     inFlight += 1;
     sent += 1;
     running.push(one(index));

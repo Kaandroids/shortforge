@@ -364,7 +364,7 @@ const verdictOf = (ok: boolean): string => (ok ? 'pass' : 'fail');
 export function formatSummary(result: ReleaseCheckResult): string {
   const server = result.latency?.server;
   const client = result.latency?.client;
-  const load = result.load;
+  const load = result.load ?? null;
   const loadSent =
     load === null ? 0 : load.redirects.sent + load.publicStats.sent + load.linkLists.sent;
   const loadFailed =
