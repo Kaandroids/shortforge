@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
+import pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { getLinkTotals } from '../links/index.js';
 import { createDatabase, runMigrations, setLogger, type Db } from '../operations/index.js';
@@ -557,5 +558,38 @@ describe.skipIf(skipWithoutDatabase)('the redirect route against PostgreSQL', ()
       await built.redirect.clicksIdle();
       expect(pool.idleCount).toBe(pool.totalCount);
     }, 30_000);
+  });
+
+  describe('settings', () => {
+    it('reads no setting for a redirect, a miss or /healthz', async () => {
+      const built = await build({}, { database: testDb.database });
+      await addLink(built, 'abc', 'https://example.test/page');
+      // Every statement of every pool client, whoever sends it.
+      const statements: string[] = [];
+      const client = pg.Client.prototype as unknown as {
+        query: (this: unknown, ...args: unknown[]) => unknown;
+      };
+      const original = client.query;
+      client.query = function (this: unknown, ...args: unknown[]) {
+        const first = args[0];
+        statements.push(
+          typeof first === 'string' ? first : ((first as { text?: string }).text ?? ''),
+        );
+        return original.apply(this, args);
+      };
+      try {
+        expectRedirect(await clickFrom(built.app, '/abc'), 'https://example.test/page');
+        expect((await clickFrom(built.app, '/nobody-here')).statusCode).toBe(404);
+        expect((await built.app.inject({ method: 'GET', url: '/healthz' })).statusCode).toBe(200);
+        await built.redirect.clicksIdle();
+      } finally {
+        client.query = original;
+      }
+      // The spy saw the lookups, the click and the health check, and none of them read settings.
+      expect(statements.some((text) => /\blinks\b/.test(text))).toBe(true);
+      expect(statements.some((text) => /\bclick_events\b/.test(text))).toBe(true);
+      expect(statements).toContain('SELECT 1');
+      expect(statements.filter((text) => /settings/i.test(text))).toEqual([]);
+    });
   });
 });
