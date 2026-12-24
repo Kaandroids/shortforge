@@ -255,11 +255,13 @@ jobs:
           check empty-role-password 'SHORTFORGE_DB_PASSWORD must be set' ${public} ${version} ${superuser} ${superpassword} ${database} ${role} SHORTFORGE_DB_PASSWORD=
       - name: Check every Compose overlay
         # Each overlay must pass `docker compose config` together with compose.yaml; the import
-        # network overlay refuses to work without YOURLS_NETWORK.
+        # network overlay refuses to work without YOURLS_NETWORK. The release check's overlay
+        # adds to the Caddy service, so it is checked together with compose.caddy.yaml.
         run: |
           export PUBLIC_URL=http://localhost:3000 SHORTFORGE_VERSION=1.0.0 POSTGRES_USER=postgres \
             POSTGRES_PASSWORD=ci-only POSTGRES_DB=shortforge SHORTFORGE_DB_USER=shortforge \
-            SHORTFORGE_DB_PASSWORD=0123456789abcdef0123456789abcdef SHORTFORGE_DOMAIN=links.example.com # gitleaks:allow
+            SHORTFORGE_DB_PASSWORD=0123456789abcdef0123456789abcdef SHORTFORGE_DOMAIN=links.example.com \
+            RELEASE_CHECK_YOURLS_PASSWORD=ci-only # gitleaks:allow
           if docker compose -f compose.yaml -f compose.import-network.yaml config --quiet 2> overlay-stderr; then
             echo 'compose.import-network.yaml works without YOURLS_NETWORK'; exit 1
           fi
@@ -268,11 +270,16 @@ jobs:
           export YOURLS_NETWORK=yourls_default
           count=0
           for overlay in compose.*.yaml; do
-            echo "compose.yaml + ${overlay}"
-            docker compose -f compose.yaml -f "${overlay}" config --quiet
+            if [ "${overlay}" = compose.release-check.yaml ]; then
+              echo "compose.yaml + compose.caddy.yaml + ${overlay}"
+              docker compose -f compose.yaml -f compose.caddy.yaml -f "${overlay}" config --quiet
+            else
+              echo "compose.yaml + ${overlay}"
+              docker compose -f compose.yaml -f "${overlay}" config --quiet
+            fi
             count=$((count + 1))
           done
-          test "${count}" -ge 4
+          test "${count}" -ge 5
       - name: Check that the database container refuses a wrong role or password
         # initdb/10-shortforge-role.sh stops the entrypoint. The container restarts on the
         # half-initialised volume, and the healthcheck must still never report it healthy.

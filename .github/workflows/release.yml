@@ -1,16 +1,27 @@
 name: Release
 
+# A version tag builds the image once, checks it on the Compose limits, scans it and makes its
+# SBOM (`verify`, read-only); only then does `publish` push exactly that image, attest its
+# provenance and create the release with the deployment files (ADR 0030).
 on:
   push:
     tags: ['v*']
 
 permissions:
   contents: read
-  packages: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
-  publish:
+  verify:
     runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -21,28 +32,178 @@ jobs:
           git fetch --no-tags origin main
           git merge-base --is-ancestor "$GITHUB_SHA" origin/main \
             || { echo "::error::Tag $GITHUB_REF_NAME is not on main"; exit 1; }
-      - name: Require the tag to match the package version
+      - name: Require the tag to match the package version and .env.example
+        id: version
         run: |
           version="$(node -p "require('./package.json').version")"
           [ "${GITHUB_REF_NAME#v}" = "$version" ] \
             || { echo "::error::Tag $GITHUB_REF_NAME does not match package.json version $version"; exit 1; }
+          example="$(sed -n 's/^SHORTFORGE_VERSION=//p' .env.example)"
+          [ "$example" = "$version" ] \
+            || { echo "::error::.env.example has SHORTFORGE_VERSION=$example, not $version"; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+      - name: Build the image once
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
+        with:
+          context: .
+          load: true
+          push: false
+          tags: ghcr.io/kaandroids/shortforge:${{ steps.version.outputs.version }}
+      - name: Record the image ID
+        id: image
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          id="$(docker image inspect --format '{{.Id}}' "ghcr.io/kaandroids/shortforge:${VERSION}")"
+          test -n "${id}"
+          echo "${id}" > image-id.txt
+          echo "id=${id}" >> "$GITHUB_OUTPUT"
+      - name: Run the release check
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          IMAGE_ID: ${{ steps.image.outputs.id }}
+        run: pnpm release:check --version "${VERSION}" --image "${IMAGE_ID}" --out release-check
+      - name: Show the release check
+        if: always()
+        run: cat release-check/result.md >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
+      - name: Scan the image for known vulnerabilities
+        uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
+        with:
+          image: ghcr.io/kaandroids/shortforge:${{ steps.version.outputs.version }}
+          grype-version: v0.124.0
+          fail-build: true
+          only-fixed: true
+          severity-cutoff: high
+          output-format: table
+          output-file: grype-results.txt
+      - name: Show the scan results
+        if: always()
+        run: |
+          {
+            echo '### Image scan (Grype)'
+            echo '```'
+            cat grype-results.txt 2>/dev/null || echo 'no results'
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Make the SBOM
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          image: ghcr.io/kaandroids/shortforge:${{ steps.version.outputs.version }}
+          syft-version: v1.58.0
+          format: spdx-json
+          output-file: sbom.spdx.json
+          upload-artifact: false
+          upload-release-assets: false
+      - name: Save the image and gather the release files under their asset names
+        # Asset names have no folders, and GitHub renames names that start with a dot.
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          docker save --output image.tar "ghcr.io/kaandroids/shortforge:${VERSION}"
+          mkdir release-files
+          cp compose.yaml release-files/compose.yaml
+          cp compose.caddy.yaml release-files/compose.caddy.yaml
+          cp compose.import.yaml release-files/compose.import.yaml
+          cp compose.import-network.yaml release-files/compose.import-network.yaml
+          cp Caddyfile release-files/Caddyfile
+          cp .env.example release-files/env.example
+          cp initdb/10-shortforge-role.sh release-files/10-shortforge-role.sh
+          cp sbom.spdx.json release-files/sbom.spdx.json
+          cp release-check/result.json release-files/release-check.json
+          cp release-check/result.md release-files/release-check.md
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: release
+          path: |
+            image.tar
+            image-id.txt
+            release-files/
+          if-no-files-found: error
+          retention-days: 7
+      - name: Keep the release check results of a failed run
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: release-check
+          path: release-check/
+          retention-days: 7
+
+  publish:
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: release
+    permissions:
+      contents: write
+      packages: write
+      id-token: write
+      attestations: write
+    # No checkout and no package installation: only what verify checked is published.
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: release
+      - name: Load the image and refuse any other than the one verify checked
+        env:
+          VERSION: ${{ needs.verify.outputs.version }}
+        run: |
+          docker load --input image.tar
+          expected="$(cat image-id.txt)"
+          loaded="$(docker image inspect --format '{{.Id}}' "ghcr.io/kaandroids/shortforge:${VERSION}")"
+          [ -n "${expected}" ] && [ "${loaded}" = "${expected}" ] \
+            || { echo "::error::The loaded image ${loaded} is not the verified image ${expected}"; exit 1; }
       - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - id: meta
-        uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051 # v5.10.0
+      - name: Push the version and, for a version without a suffix, latest
+        id: push
+        env:
+          VERSION: ${{ needs.verify.outputs.version }}
+        run: |
+          image=ghcr.io/kaandroids/shortforge
+          docker push "${image}:${VERSION}"
+          case "${VERSION}" in
+            *-*) ;;
+            *)
+              docker tag "${image}:${VERSION}" "${image}:latest"
+              docker push "${image}:latest"
+              ;;
+          esac
+          digest="$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "${image}:${VERSION}" \
+            | sed -n "s#^${image}@\(sha256:[0-9a-f]\{64\}\)\$#\1#p" | head -n 1)"
+          [ -n "${digest}" ] || { echo "::error::No digest for the pushed image"; exit 1; }
+          echo "digest=${digest}" >> "$GITHUB_OUTPUT"
+      - name: Attest the build provenance of the pushed image
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
-          images: ghcr.io/kaandroids/shortforge
-          flavor: latest=false
-          tags: |
-            type=semver,pattern={{version}}
-            type=raw,value=latest,enable=${{ !contains(github.ref_name, '-') }}
-      - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
-        with:
-          context: .
-          push: true
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
+          subject-name: ghcr.io/kaandroids/shortforge
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true
+      - name: Create the release with its files and SHA256SUMS
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ needs.verify.outputs.version }}
+          DIGEST: ${{ steps.push.outputs.digest }}
+        working-directory: release-files
+        run: |
+          sha256sum compose.yaml compose.caddy.yaml compose.import.yaml compose.import-network.yaml Caddyfile env.example 10-shortforge-role.sh sbom.spdx.json release-check.json release-check.md > SHA256SUMS
+          cat SHA256SUMS
+          {
+            echo "Image: \`ghcr.io/kaandroids/shortforge:${VERSION}@${DIGEST}\`"
+            echo
+            echo "Download the deployment files of this release and check them with \`sha256sum -c --ignore-missing SHA256SUMS\` (README, Quick start)."
+            echo
+            cat release-check.md
+          } > ../release-notes.md
+          gh release create "v${VERSION}" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "v${VERSION}" --generate-notes --notes-file ../release-notes.md \
+            SHA256SUMS compose.yaml compose.caddy.yaml compose.import.yaml compose.import-network.yaml Caddyfile env.example 10-shortforge-role.sh sbom.spdx.json release-check.json release-check.md
