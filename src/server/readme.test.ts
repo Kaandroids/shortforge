@@ -2,6 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { parse } from 'yaml';
 import {
   LOGIN_ADDRESS_LIMIT,
   LOGIN_NETWORK_LIMIT,
@@ -261,6 +262,49 @@ describe('the README', () => {
     expect(quickStart).toContain('openssl rand -hex 32');
     expect(quickStart).toContain('SHORTFORGE_VERSION=1.0.0@sha256:...');
     expect(quickStart).toContain('docker compose -f compose.yaml -f compose.caddy.yaml up -d');
+  });
+
+  it('gives in Running behind a proxy the addresses of the Caddy override, the host gateway and CDN ranges', () => {
+    const proxy = section('Running behind a proxy');
+    const overlay = parse(read('compose.caddy.yaml').replaceAll('!reset ', '')) as {
+      services: {
+        caddy: { networks: { proxy: { ipv4_address: string; ipv6_address: string } } };
+        shortforge: { environment: { TRUST_PROXY: string } };
+      };
+      networks: { proxy: { ipam: { config: { subnet: string; gateway: string }[] } } };
+    };
+    const caddy = overlay.services.caddy.networks.proxy;
+    const trusted = overlay.services.shortforge.environment.TRUST_PROXY;
+    const [ipv4, ipv6] = overlay.networks.proxy.ipam.config;
+    expect(trusted).toBe(`${caddy.ipv4_address},${caddy.ipv6_address}`);
+    for (const fact of [
+      `\`${caddy.ipv4_address}\``,
+      `\`${caddy.ipv6_address}\``,
+      `\`TRUST_PROXY=${trusted}\``,
+      `\`${ipv4?.subnet}\``,
+      `\`${ipv6?.subnet}\``,
+      // Host processes come from the bridge gateway, which is not trusted.
+      `bridge gateway \`${ipv4?.gateway}\`, which is not trusted`,
+    ]) {
+      expect(proxy, fact).toContain(fact);
+    }
+    // A Caddy on the host: the gateway of the Compose network, as /healthz shows it.
+    const host = proxy
+      .split('\n')
+      .find((line) => line.includes('**With Caddy installed on the host**'));
+    for (const fact of [
+      '`127.0.0.1:3000`',
+      'gateway address of the Compose network',
+      '`curl -s http://127.0.0.1:3000/healthz`',
+      '`clientAddress`',
+      'Set `TRUST_PROXY` to that one address',
+    ]) {
+      expect(host, fact).toContain(fact);
+    }
+    // A CDN in front: its ranges go into Caddy's trusted_proxies, its country headers are ignored.
+    const cdn = proxy.split('\n').find((line) => line.includes('**With a CDN in front of Caddy**'));
+    expect(cdn).toContain("Caddy's `trusted_proxies` server option");
+    expect(cdn).toContain('Country headers of a CDN are never read.');
   });
 
   it('gives the backup and restore commands with pg_dump and pg_restore', () => {
