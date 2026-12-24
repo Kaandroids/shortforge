@@ -125,7 +125,13 @@ export function addressOf(spec: LinkSpec): string {
 const WCAG = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
 
 export async function expectNoViolations(page: Page): Promise<void> {
-  // A dialog fades in: its colours are measured only once every transition has ended.
+  // A dialog can open under the pointer, and a hover transition would start late: the pointer
+  // moves off the page first. A dialog fades in: its colours are measured only once every
+  // transition has ended.
+  await page.mouse.move(0, 0);
+  await page.evaluate(
+    `new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))`,
+  );
   await page.evaluate(
     `Promise.allSettled(document.getAnimations()
       .filter((a) => a.effect.getComputedTiming().iterations !== Infinity)
