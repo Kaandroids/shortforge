@@ -403,7 +403,8 @@ describe('HTTPS', () => {
     for (const url of ['/admin', '/api/v1/me']) {
       for (const headers of [{}, { 'x-forwarded-proto': 'http' }, { host: 'links.example.com' }]) {
         const response = await app.inject({ method: 'GET', url, headers });
-        // No 3xx at all (this app has no accounts feature, so /api/v1/me answers 404).
+        // No 3xx at all. This app has no accounts feature (so /api/v1/me answers 404); the
+        // accounts app, signed out and in, is in session-routes.integration.test.ts.
         expect(Math.floor(response.statusCode / 100), url).not.toBe(3);
         expect(response.headers['location'], url).toBeUndefined();
       }

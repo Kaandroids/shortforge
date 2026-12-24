@@ -156,6 +156,31 @@ describe.skipIf(skipWithoutDatabase)('sessions, sign-in and sign-out against Pos
       expect(header).not.toMatch(/Secure/);
     });
 
+    it('never redirects a plain-HTTP request to HTTPS with an https PUBLIC_URL, signed out or signed in', async () => {
+      const app = await appFor({ config: testConfig({ PUBLIC_URL: 'https://short.example' }) });
+      const u = await user();
+      const cookie = tokenCookie(setCookie(await login(app, u.username, probePassword)));
+      const requests: [string, string | undefined, number][] = [
+        ['/api/v1/me', undefined, 401],
+        ['/api/v1/me', cookie, 200],
+        ['/admin', undefined, 404],
+        ['/admin', cookie, 404],
+      ];
+      for (const [url, withCookie, status] of requests) {
+        for (const extra of [{}, { 'x-forwarded-proto': 'http' }]) {
+          const response = await app.inject({
+            method: 'GET',
+            url,
+            headers: { ...(withCookie === undefined ? {} : { cookie: withCookie }), ...extra },
+          });
+          expect(response.statusCode, `${url} ${withCookie === undefined ? 'out' : 'in'}`).toBe(
+            status,
+          );
+          expect(response.headers['location']).toBeUndefined();
+        }
+      }
+    });
+
     it('stores only the SHA-256 of the token, and no row holds the token itself', async () => {
       const app = await appFor();
       const u = await user();
