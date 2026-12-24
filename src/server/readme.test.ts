@@ -389,7 +389,7 @@ describe('the README', () => {
       [
         'Sign-in',
         `${count(LOGIN_ADDRESS_LIMIT.max)} attempts ${window(LOGIN_ADDRESS_LIMIT.timeWindowMs)} per address, ` +
-          `${count(LOGIN_NETWORK_LIMIT.max)} per network, and ${count(LOGIN_USERNAME_LIMIT.max)} per username`,
+          `${count(LOGIN_NETWORK_LIMIT.max)} per network, and ${count(LOGIN_USERNAME_LIMIT.max)} wrong passwords per username`,
       ],
       [
         'First-run setup',
