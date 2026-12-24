@@ -21,7 +21,7 @@ This plan moves a YOURLS installation to Shortforge 1.0.0 in one switch. Its ste
 - [ ] **Reader:** a `SELECT`-only reader user exists on the YOURLS database, reachable from the import container as the README describes: the network overlay, the host overlay or a tunnel.
 - [ ] **Duplicate URLs:** YOURLS allows several keywords for one long URL, Shortforge only with `ALLOW_DUPLICATE_URLS=true`. If YOURLS holds such links and their keywords must keep working, set it before the dry run.
 - [ ] **Backups:** YOURLS is backed up, and a Shortforge backup was restored once on a test copy.
-- [ ] **TLS:** ports 80 and 443 of the new machine are reachable from the internet. Caddy gets the certificate for the short domain once the DNS record points to it (step 8).
+- [ ] **TLS:** ports 80 and 443 of the new machine are reachable from the internet. Caddy can only get the certificate for the short domain once the DNS record points to it, and it waits longer and longer between failed attempts, so it is restarted right after the switch (step 8).
 - [ ] **API clients:** their owners know the switch time and have moved to the Shortforge API ([mapping](../yourls-api-mapping.md)).
 
 ## Steps
@@ -45,7 +45,7 @@ Every step is run by the operator unless it names someone else.
    - Then `unset YOURLS_MYSQL_PASSWORD YOURLS_MYSQL_URL` in the shell that ran the import.
 6. **Verify the data** before switching:
    - the number of links in Shortforge equals the number noted in step 2 plus "Links imported";
-   - for a sample of keywords (the most clicked ones, one with non-ASCII characters, and every renamed one), the long URL and the click count match YOURLS (the click count may be higher where the total was raised);
+   - for a sample of keywords (the most clicked ones, one whose long URL or title has non-ASCII characters, and every renamed one), the long URL and the click count match YOURLS (the click count may be higher where the total was raised);
    - each sampled keyword redirects, checked inside the container without counting a click: `docker compose exec -T shortforge node -e "fetch('http://127.0.0.1:3000/'+process.argv[1],{method:'HEAD',redirect:'manual'}).then(r=>console.log(r.status,r.headers.get('location')))" <keyword>` prints `302` and the long URL.
    - *If a check fails here,* nothing was switched yet: follow "Rollback before the switch" below.
 7. **Remove the import access:** drop the reader user's network path set up for the import.
@@ -54,7 +54,9 @@ Every step is run by the operator unless it names someone else.
    - *Check:* the YOURLS database no longer answers from the new machine on that path.
 8. **Switch:** change the DNS record of the short domain to the new machine.
    - *Who:* the operator, in the DNS provider.
-   - *Check:* from outside, `curl -sI https://<short domain>/<keyword>` answers `302` (YOURLS answered `301`), and `https://<short domain>/healthz` answers `"status":"ok"`. The first request after the change can take a few seconds while Caddy gets the certificate.
+   - As soon as `dig +short <short domain>` shows the new machine's address, run `docker compose -f compose.yaml -f compose.caddy.yaml restart caddy`, so that Caddy asks for the certificate at once instead of waiting for its next retry.
+   - *Check:* `docker compose -f compose.yaml -f compose.caddy.yaml logs caddy` shows the certificate obtained for the short domain.
+   - *Check:* from outside, `curl -sI https://<short domain>/<keyword>` answers `302` (YOURLS answered `301`), and `https://<short domain>/healthz` answers `"status":"ok"`.
 9. **Watch** for one hour (see Monitoring), then announce the switch as done.
    - *Check:* every monitoring point below holds for the whole hour.
 10. **Clean up** after the rollback window, one week by default:
