@@ -426,3 +426,123 @@ for (const ddl of ['current', 'upgraded'] as const) {
     skipWithoutDatabase,
   );
 }
+
+/** 1,500 clicks inside retention (the lower click ids) and 1,000 before the cut-off. */
+const BIG_EVENTS = 1500;
+const BIG_DAILY = 1000;
+const BIG_COUNTER = 2600;
+const two = (n: number) => String(n).padStart(2, '0');
+const BIG_FIXTURE = {
+  links: [{ keyword: 'big', url: 'https://example.test/big', clicks: BIG_COUNTER }],
+  clicks: [
+    ...Array.from({ length: BIG_EVENTS }, (_, i) => ({
+      shorturl: 'big',
+      clickTime: `2026-12-${two(1 + (i % 15))} ${two(i % 24)}:${two(i % 60)}:00`,
+      countryCode: 'DE',
+    })),
+    ...Array.from({ length: BIG_DAILY }, (_, i) => ({
+      shorturl: 'big',
+      clickTime: `2026-0${1 + (i % 5)}-${two(1 + (i % 28))} 10:00:00`,
+    })),
+  ],
+};
+
+describeEngines(
+  'the click import of a link whose clicks span several pages on $name',
+  (engine) => {
+    let testDb: TestDatabase;
+    let fixture: YourlsFixture;
+    let ownerName: string;
+    const captured = captureLogger();
+    const db = () => testDb.database.db;
+    const config = (): Config =>
+      testConfig({
+        PUBLIC_URL: 'https://sho.rt',
+        DATABASE_URL: testDb.url,
+        SITE_TIMEZONE: 'Europe/Berlin',
+        CLICK_RETENTION_DAYS: '180',
+      });
+    const run = (
+      options: {
+        signal?: AbortSignal;
+        wrapStats?: (stats: ImportDeps['stats']) => ImportDeps['stats'];
+      } = {},
+    ): Promise<ImportRun> =>
+      runImportForTest(
+        ['--owner', ownerName],
+        importDeps({
+          db: db(),
+          config: config(),
+          log: captured.logger,
+          countries: fixtureCountries(),
+          now: () => new Date(STANDARD_CLOCK),
+          ...(options.wrapStats === undefined ? {} : { wrapStats: options.wrapStats }),
+        }),
+        { YOURLS_MYSQL_URL: fixture.url, YOURLS_MYSQL_PASSWORD: fixture.password },
+        options.signal,
+      );
+    const stored = async () =>
+      (
+        await db().execute<{ links: number; click_count: number; events: number; daily: number }>(
+          sql`SELECT (SELECT count(*) FROM links)::int AS links,
+                     COALESCE((SELECT max(click_count) FROM links), 0)::int AS click_count,
+                     (SELECT count(*) FROM click_events)::int AS events,
+                     COALESCE((SELECT sum(count) FROM click_daily), 0)::int AS daily`,
+        )
+      ).rows[0];
+
+    beforeAll(async () => {
+      testDb = await createTestDatabase();
+      setLogger(captured.logger);
+      await runMigrations(testDb.database.pool, { log: captured.logger });
+      ownerName = (await createTestUser(db(), { passwords: fakePasswords() })).username;
+      fixture = await createYourlsFixture(engine, BIG_FIXTURE);
+    });
+    afterAll(async () => {
+      await fixture?.drop();
+      await testDb?.drop();
+    });
+    beforeEach(async () => {
+      await db().execute(sql`TRUNCATE links RESTART IDENTITY CASCADE`);
+    });
+
+    it('imports all 2,500 clicks across three pages and keeps the counter as the total', async () => {
+      const result = await run();
+      expect(result.code).toBe(0);
+      expect(figure(result.stdout, 'Clicks imported as events')).toBe(BIG_EVENTS);
+      expect(figure(result.stdout, 'Clicks folded into daily counts')).toBe(BIG_DAILY);
+      expect(figure(result.stdout, 'Clicks only in link totals')).toBe(
+        BIG_COUNTER - BIG_EVENTS - BIG_DAILY,
+      );
+      // Every event also adds to its day.
+      expect(await stored()).toEqual({
+        links: 1,
+        click_count: BIG_COUNTER,
+        events: BIG_EVENTS,
+        daily: BIG_EVENTS + BIG_DAILY,
+      });
+    });
+
+    it('stops when the signal aborts after the first page, exits 1 and commits nothing of the batch', async () => {
+      const controller = new AbortController();
+      let calls = 0;
+      const result = await run({
+        signal: controller.signal,
+        wrapStats: (stats) => ({
+          ...stats,
+          recordClick: (...args) => {
+            calls += 1;
+            // The last click of the first page.
+            if (calls === 1000) controller.abort();
+            return stats.recordClick(...args);
+          },
+        }),
+      });
+      expect(result.code).toBe(1);
+      expect(calls).toBe(1000);
+      expect(result.stderr).toContain('The import was stopped.');
+      expect(await stored()).toEqual({ links: 0, click_count: 0, events: 0, daily: 0 });
+    });
+  },
+  skipWithoutDatabase,
+);
