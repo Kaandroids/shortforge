@@ -312,6 +312,13 @@ describe('the README', () => {
     expect(cdn).toContain('Country headers of a CDN are never read.');
   });
 
+  it('says that an unset TRUST_PROXY trusts no proxy', () => {
+    const proxy = section('Running behind a proxy');
+    expect(proxy).toContain('While it is unset, no proxy is trusted');
+    expect(proxy).toContain('The default, `none`, trusts no proxy');
+    expect(proxy).not.toContain('trusts every private network');
+  });
+
   it('gives the backup and restore commands with pg_dump and pg_restore', () => {
     const backup = shellCommands().join('\n');
     expect(backup).toContain(
@@ -450,6 +457,13 @@ describe('the README', () => {
 
 describe('the Moving from YOURLS section', () => {
   const moving = section('Moving from YOURLS');
+
+  it('says that a public host without ssl is refused, and that ssl=verify is needed', () => {
+    expect(moving).toContain(
+      'the importer refuses it, before connecting, when the host resolves to any address that is not loopback or private',
+    );
+    expect(moving).toContain('A remote database needs `ssl=verify`');
+  });
 
   it('walks through the seven steps in order', () => {
     expect([...moving.matchAll(/^### (.+)$/gm)].map((match) => match[1])).toEqual([

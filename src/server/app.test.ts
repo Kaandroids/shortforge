@@ -146,6 +146,17 @@ describe('GET /healthz', () => {
       });
     });
 
+    it('trusts no proxy while TRUST_PROXY is unset', async () => {
+      const { app } = await build({ config: testConfig({}) });
+      const response = await app.inject({
+        method: 'GET',
+        url: '/healthz',
+        remoteAddress: '10.0.0.5',
+        headers: { 'x-forwarded-for': '203.0.113.7' },
+      });
+      expect(response.json()).toMatchObject({ clientAddress: '10.0.0.5', viaTrustedProxy: false });
+    });
+
     it('trusts no proxy with TRUST_PROXY=none', async () => {
       const { app } = await build({ config: testConfig({ TRUST_PROXY: 'none' }) });
       const response = await app.inject({
