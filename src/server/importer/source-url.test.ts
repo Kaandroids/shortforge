@@ -152,6 +152,11 @@ describe('isLocalAddress', () => {
     'fc00::1',
     'fe80::1',
     '::ffff:10.0.0.5',
+    // The same mapped addresses written in hex.
+    '::ffff:a00:5',
+    '::ffff:7f00:1',
+    '::FFFF:C0A8:101',
+    '0:0:0:0:0:ffff:ac10:1',
   ])('answers true for the loopback or private address %s', (address) => {
     expect(isLocalAddress(address)).toBe(true);
   });
@@ -163,6 +168,8 @@ describe('isLocalAddress', () => {
     '100.64.0.1',
     '2001:db8::1',
     '::ffff:203.0.113.5',
+    '::ffff:cb00:7105',
+    '::ffff:0:0',
     // Not an address at all.
     'yourls-db',
     'localhost',

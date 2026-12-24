@@ -53,11 +53,22 @@ function isPrivateV4(host: string): boolean {
 }
 
 function isPrivateV6(host: string): boolean {
-  const lower = host.toLowerCase();
-  if (lower === '::1') return true;
-  const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(lower)?.[1];
-  if (mapped !== undefined) return isPrivateV4(mapped);
-  return /^f[cd][0-9a-f]{2}:/.test(lower) || /^fe[89ab][0-9a-f]:/.test(lower);
+  // The URL parser writes every form of an address in one way: lower case, `::` compressed and a
+  // mapped IPv4 address in hex (`::ffff:10.0.0.5` and `::ffff:a00:5` both become the latter).
+  let canonical: string;
+  try {
+    canonical = new URL(`http://[${host.split('%')[0] ?? ''}]/`).hostname.slice(1, -1);
+  } catch {
+    return false;
+  }
+  if (canonical === '::1') return true;
+  const mapped = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(canonical);
+  if (mapped !== null) {
+    const high = parseInt(mapped[1] ?? '0', 16);
+    const low = parseInt(mapped[2] ?? '0', 16);
+    return isPrivateV4(`${high >> 8}.${high & 255}.${low >> 8}.${low & 255}`);
+  }
+  return /^f[cd][0-9a-f]{2}:/.test(canonical) || /^fe[89ab][0-9a-f]:/.test(canonical);
 }
 
 /**
