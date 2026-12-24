@@ -272,6 +272,35 @@ describe('not found', () => {
     expect(response.body).toContain('Page not found');
   });
 
+  it('never takes more than 64 KB of body on an unknown path, inside /api/v1 or out', async () => {
+    const { app } = await build();
+    const body = JSON.stringify({ name: 'x'.repeat(70_000) });
+    for (const url of ['/nope', '/admin/x', '/api/v1/nope']) {
+      for (const contentType of ['application/json', 'text/plain']) {
+        const response = await app.inject({
+          method: 'POST',
+          url,
+          headers: { 'content-type': contentType },
+          payload: body,
+        });
+        // Refused as too large, or answered 404 without the body being read: never parsed.
+        expect([404, 413, 415]).toContain(response.statusCode);
+        if (contentType === 'application/json') expect(response.statusCode).toBe(413);
+      }
+    }
+  });
+
+  it('still parses a body just under 64 KB on an unknown path, and answers 404', async () => {
+    const { app } = await build();
+    const response = await app.inject({
+      method: 'POST',
+      url: '/nope',
+      headers: { 'content-type': 'application/json' },
+      payload: JSON.stringify({ name: 'x'.repeat(65_000) }),
+    });
+    expect(response.statusCode).toBe(404);
+  });
+
   it('answers Problem Details not-found under /api/', async () => {
     const { app } = await build();
     const response = await app.inject({ method: 'GET', url: '/api/v1/nope' });

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import Fastify, { LogController, type FastifyBaseLogger, type FastifyInstance } from 'fastify';
-import { registerApi, type ApiFeature, type Authenticate } from './api/index.js';
+import { BODY_LIMIT, registerApi, type ApiFeature, type Authenticate } from './api/index.js';
 import { appFiles, isShellPath, registerAdminStatic, shellFallback } from './links/index.js';
 import {
   createFrameworkErrors,
@@ -53,6 +53,9 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     // proxy reuse a connection that has just been closed, and a POST fails with a 502.
     keepAliveTimeout: 75_000,
     http: { headersTimeout: 30_000 },
+    // The API routes' limit for every other path too, so that an unknown path (whose 404 handler
+    // still parses a body) never reads more than 64 KiB instead of Fastify's 1 MiB default.
+    bodyLimit: BODY_LIMIT,
     genReqId: () => randomUUID(),
     requestIdHeader: false,
     trustProxy: config.trustProxy.length === 0 ? false : [...config.trustProxy],
