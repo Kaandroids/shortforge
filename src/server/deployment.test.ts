@@ -443,9 +443,18 @@ describe('the release check overlay', () => {
 
 interface Job {
   needs?: string | string[];
+  outputs?: Record<string, string>;
   environment?: string;
   permissions?: Record<string, string>;
-  steps: { name?: string; uses?: string; with?: Record<string, unknown>; run?: string }[];
+  steps: {
+    name?: string;
+    id?: string;
+    uses?: string;
+    with?: Record<string, unknown>;
+    env?: Record<string, string>;
+    run?: string;
+    'working-directory'?: string;
+  }[];
 }
 const jobsOf = (file: string) =>
   (parse(read(`.github/workflows/${file}`)) as { jobs: Record<string, Job> }).jobs;
@@ -473,7 +482,9 @@ describe('the release workflow', () => {
     expect(verify.permissions).toEqual({ contents: 'read' });
     expect(action(verify, 'actions/checkout')?.with?.['persist-credentials']).toBe(false);
     const commands = runs(verify);
+    expect(action(verify, 'actions/checkout')?.with?.['fetch-depth']).toBe(0);
     expect(commands).toContain('git merge-base --is-ancestor "$GITHUB_SHA" origin/main');
+    expect(commands).not.toContain('git fetch');
     expect(commands).toContain("require('./package.json').version");
     expect(commands).toContain("sed -n 's/^SHORTFORGE_VERSION=//p' .env.example");
     const builds = verify.steps.filter((step) =>
@@ -519,12 +530,56 @@ describe('the release workflow', () => {
     expect(runs(publish)).not.toMatch(/pnpm|npm |yarn/);
     const commands = runs(publish);
     expect(commands).toContain('docker load --input image.tar');
-    expect(commands).toContain('expected="$(cat image-id.txt)"');
     expect(commands).toContain('docker push "${image}:${VERSION}"');
     expect(commands).toContain('docker push "${image}:latest"');
   });
 
-  it('attests the provenance of the pushed digest in the registry and creates the release from the tag', () => {
+  it('refuses an image other than the one verify recorded, by the job output and not a file', () => {
+    expect(verify.outputs?.['image-id']).toBe('${{ steps.image.outputs.id }}');
+    const load = publish.steps.find((step) => step.run?.includes('docker load') ?? false);
+    expect(load?.env?.['EXPECTED_ID']).toBe('${{ needs.verify.outputs.image-id }}');
+    expect(load?.run).toContain('[ "${loaded}" = "${EXPECTED_ID}" ]');
+    expect(runs(verify)).not.toContain('image-id.txt');
+    expect(runs(publish)).not.toContain('image-id.txt');
+  });
+
+  it('refuses release files other than the ones verify summed, before anything is pushed', () => {
+    expect(verify.outputs?.['sums-sha256']).toBe('${{ steps.files.outputs.sums-sha256 }}');
+    const files = verify.steps.find((step) => step.id === 'files');
+    expect(files?.run).toContain('> SHA256SUMS');
+    expect(files?.run).toContain(
+      'echo "sums-sha256=$(sha256sum SHA256SUMS | cut -d \' \' -f 1)" >> "$GITHUB_OUTPUT"',
+    );
+    const index = (match: (step: Job['steps'][number]) => boolean) =>
+      publish.steps.findIndex(match);
+    const check = index((step) => step.env?.['SUMS_SHA256'] !== undefined);
+    const sums = publish.steps[check];
+    expect(sums?.env?.['SUMS_SHA256']).toBe('${{ needs.verify.outputs.sums-sha256 }}');
+    expect(sums?.['working-directory']).toBe('release-files');
+    expect(sums?.run).toContain('echo "${SUMS_SHA256}  SHA256SUMS" | sha256sum --check --strict -');
+    expect(sums?.run).toContain('sha256sum --check --strict SHA256SUMS');
+    expect(check).toBeGreaterThanOrEqual(0);
+    expect(check).toBeLessThan(index((step) => step.run?.includes('docker push') ?? false));
+    expect(runs(publish)).not.toContain('> SHA256SUMS');
+  });
+
+  it('pushes the version, attests it, and only then pushes latest', () => {
+    const index = (match: (step: Job['steps'][number]) => boolean) =>
+      publish.steps.findIndex(match);
+    const version = index(
+      (step) => step.run?.includes('docker push "${image}:${VERSION}"') ?? false,
+    );
+    const attest = index(
+      (step) => step.uses?.startsWith('actions/attest-build-provenance@') ?? false,
+    );
+    const latest = index((step) => step.run?.includes('docker push "${image}:latest"') ?? false);
+    expect(version).toBeGreaterThanOrEqual(0);
+    expect(attest).toBeGreaterThan(version);
+    expect(latest).toBeGreaterThan(attest);
+    expect(publish.steps[version]?.run).not.toContain('latest');
+  });
+
+  it('attests the provenance of the pushed digest in the registry and creates a draft release from the tag', () => {
     const attest = action(publish, 'actions/attest-build-provenance');
     expect(attest?.with).toEqual({
       'subject-name': 'ghcr.io/kaandroids/shortforge',
@@ -532,7 +587,7 @@ describe('the release workflow', () => {
       'push-to-registry': true,
     });
     expect(runs(publish)).toContain(
-      'gh release create "v${VERSION}" --repo "$GITHUB_REPOSITORY" --verify-tag',
+      'gh release create "v${VERSION}" --repo "$GITHUB_REPOSITORY" --draft --verify-tag',
     );
   });
 
@@ -543,7 +598,7 @@ describe('the release workflow', () => {
     );
     const assets = staged.map((entry) => entry.asset);
     const publishRun = runs(publish);
-    const summed = /sha256sum ([^>\n]+) > SHA256SUMS/.exec(publishRun)?.[1]?.trim().split(/\s+/);
+    const summed = /sha256sum ([^>\n]+) > SHA256SUMS/.exec(runs(verify))?.[1]?.trim().split(/\s+/);
     const uploaded = /--notes-file \S+ \\\n\s*([^\n]+)/.exec(publishRun)?.[1]?.trim().split(/\s+/);
 
     it('are the deployment files, the SBOM and the release check results, under names without folders or a leading dot', () => {
