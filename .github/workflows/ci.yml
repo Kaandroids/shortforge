@@ -260,8 +260,8 @@ jobs:
         run: |
           export PUBLIC_URL=http://localhost:3000 SHORTFORGE_VERSION=1.0.0 POSTGRES_USER=postgres \
             POSTGRES_PASSWORD=ci-only POSTGRES_DB=shortforge SHORTFORGE_DB_USER=shortforge \
-            SHORTFORGE_DB_PASSWORD=0123456789abcdef0123456789abcdef SHORTFORGE_DOMAIN=links.example.com \
-            RELEASE_CHECK_YOURLS_PASSWORD=ci-only # gitleaks:allow
+            SHORTFORGE_DOMAIN=links.example.com RELEASE_CHECK_YOURLS_PASSWORD=ci-only \
+            SHORTFORGE_DB_PASSWORD=0123456789abcdef0123456789abcdef # gitleaks:allow
           if docker compose -f compose.yaml -f compose.import-network.yaml config --quiet 2> overlay-stderr; then
             echo 'compose.import-network.yaml works without YOURLS_NETWORK'; exit 1
           fi
