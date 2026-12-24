@@ -100,11 +100,12 @@ const composeAndCommands = {
   group: ['**/compose.js', '**/commands', '**/commands/**'],
   message: 'The importer must not import compose.ts or the operator commands.',
 };
-// Configuration comes from the environment only: no configuration file is read or written.
+// Configuration comes from the environment only: no configuration file is read or written. The
+// accounts module touches no file either: credentials and sessions live in the database.
 const fileSystem = {
   group: ['fs', 'fs/*', 'node:fs', 'node:fs/*'],
   message:
-    'config.ts and startup.ts read the configuration from the environment only, never a file.',
+    'config.ts, startup.ts and the accounts module never read or write a file: configuration comes from the environment, accounts from the database.',
 };
 // Settings are read where they are used; a redirect never reads them.
 const settingsFunctions = {
@@ -292,6 +293,7 @@ const boundaryConfigs = [
       statsAtAll,
       redirectAtAll,
       appAtAll,
+      fileSystem,
     ],
     productionIgnores,
   ),

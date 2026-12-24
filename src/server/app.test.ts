@@ -395,6 +395,23 @@ describe('request id and headers', () => {
   });
 });
 
+describe('HTTPS', () => {
+  it('is never forced by the application: plain-HTTP requests with an https PUBLIC_URL get no redirect', async () => {
+    const { app } = await build({
+      config: testConfig({ PUBLIC_URL: 'https://links.example.com' }),
+    });
+    for (const url of ['/admin', '/api/v1/me']) {
+      for (const headers of [{}, { 'x-forwarded-proto': 'http' }, { host: 'links.example.com' }]) {
+        const response = await app.inject({ method: 'GET', url, headers });
+        // No 3xx at all. This app has no accounts feature (so /api/v1/me answers 404); the
+        // accounts app, signed out and in, is in session-routes.integration.test.ts.
+        expect(Math.floor(response.statusCode / 100), url).not.toBe(3);
+        expect(response.headers['location'], url).toBeUndefined();
+      }
+    }
+  });
+});
+
 describe('unexpected errors', () => {
   async function withRoutes(options: Parameters<typeof buildTestApp>[0] = {}) {
     const built = await build(options);
@@ -473,6 +490,9 @@ describe('unexpected errors', () => {
     const page = await app.inject({ method: 'GET', url: '/down' });
     expect(page.statusCode).toBe(503);
     expect(page.body).toContain('<title>Service unavailable</title>');
+    expect(page.body).toContain('<h1>Service unavailable</h1>');
+    expect(page.body).toContain('<p>Try again in a few minutes.</p>');
+    expect(page.body).toContain(`<code>${page.headers['x-request-id'] as string}</code>`);
     const api = await app.inject({ method: 'GET', url: '/api/v1/down' });
     expect(api.statusCode).toBe(503);
     expect(api.json()).toMatchObject({ type: 'urn:shortforge:problem:unavailable', status: 503 });

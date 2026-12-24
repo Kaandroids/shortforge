@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { sql } from 'drizzle-orm';
 import { validate } from '@readme/openapi-parser';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { expectContract } from './test/contract.js';
@@ -89,6 +90,10 @@ describe.skipIf(skipWithoutDatabase)('the API contract sweep', () => {
   let setup: SweepWorld;
   let operations: Operation[];
   let document: Document;
+  let settingsBefore: unknown[];
+
+  const settingsRows = async (world: SweepWorld): Promise<unknown[]> =>
+    (await world.db.execute(sql`SELECT key, value, updated_at FROM settings ORDER BY key`)).rows;
 
   beforeAll(async () => {
     main = await SweepWorld.create('main');
@@ -96,6 +101,7 @@ describe.skipIf(skipWithoutDatabase)('the API contract sweep', () => {
     const response = await main.send('none', { method: 'GET', path: '/openapi.json' });
     document = response.json<Document>();
     operations = operationsOf(document);
+    settingsBefore = await settingsRows(main);
   });
   afterAll(async () => {
     await main.close();
@@ -291,5 +297,15 @@ describe.skipIf(skipWithoutDatabase)('the API contract sweep', () => {
       const schema = JSON.stringify(document.paths['/links']);
       expect(schema).not.toMatch(/rand/i);
     });
+  });
+
+  // Keep this test last: it compares the rows with their state before every test above ran.
+  it('changes no setting except the site name that PATCH /site sets, and the 400 case leaves it', async () => {
+    // The main world starts with no settings, so "unchanged" is measured from an empty table.
+    expect(settingsBefore).toEqual([]);
+    const rows = (await settingsRows(main)) as { key: string; value: unknown }[];
+    const other = (list: { key: string }[]) => list.filter((row) => row.key !== 'site_name');
+    expect(other(rows)).toEqual(other(settingsBefore as { key: string }[]));
+    expect(rows.find((row) => row.key === 'site_name')?.value).toBe('Sweep');
   });
 });

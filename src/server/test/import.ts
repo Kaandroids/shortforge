@@ -1,4 +1,4 @@
-import { createLinks, type Links } from '../links/index.js';
+import { createLinks, type Links, type TitleFetcher } from '../links/index.js';
 import { createStats, type CountryLookup, type Stats } from '../stats/index.js';
 import type { Config, Db, Logger } from '../operations/index.js';
 import type { ImportDeps, ImportExitCode, ImportIo } from '../importer/index.js';
@@ -19,6 +19,8 @@ export interface ImportDepsOptions {
   randomKeyword?: (length: number) => string;
   /** Wraps `createLink`, for tests that force a failure or sample the database. */
   wrapLinks?: (links: Links) => Pick<Links, 'createLink'>;
+  /** Replaces the title fetcher, which rejects by default, so that a test can see it called. */
+  fetchTitle?: TitleFetcher;
   now?: () => Date;
   afterBatch?: ImportDeps['afterBatch'];
   /** Wraps or replaces the YOURLS source, for tests that force a source failure. */
@@ -37,7 +39,9 @@ export function importDeps(options: ImportDepsOptions): ImportDeps {
   const links = createLinks({
     db: options.db,
     config: options.config,
-    fetchTitle: () => Promise.reject(new Error('the importer must not fetch a title')),
+    fetchTitle:
+      options.fetchTitle ??
+      (() => Promise.reject(new Error('the importer must not fetch a title'))),
     ownAddresses: () => Promise.resolve([]),
     ...(options.randomKeyword === undefined ? {} : { randomKeyword: options.randomKeyword }),
   });

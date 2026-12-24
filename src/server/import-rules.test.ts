@@ -262,6 +262,16 @@ describe('module boundaries', () => {
       'src/server/operations/config.ts',
       "import { writeFile } from 'node:fs/promises';",
     ],
+    [
+      'accounts reading a file',
+      'src/server/accounts/a.ts',
+      "import { readFileSync } from 'node:fs';",
+    ],
+    [
+      'accounts writing a file through fs/promises',
+      'src/server/accounts/a.ts',
+      "import { writeFile } from 'fs/promises';",
+    ],
     ['startup.ts importing fs', 'src/server/operations/startup.ts', "import fs from 'fs';"],
     [
       'startup.ts importing fs/promises',
