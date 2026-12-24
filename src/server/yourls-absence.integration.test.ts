@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { linkPageSchema } from '../shared/links.js';
+import { linkPageSchema, linkSchema } from '../shared/links.js';
 import { overallStatsSchema } from '../shared/stats.js';
 import { expectContract } from './test/contract.js';
 import { skipWithoutDatabase } from './test/database.js';
@@ -274,8 +274,10 @@ describe.skipIf(skipWithoutDatabase)('the absence of the YOURLS formats and call
         path: '/links',
         payload: { url: 'https://example.test/alpha' },
       });
-      expect(answer.statusCode).toBe(200);
-      expect(answer.json<{ id: number }>().id).toBe(main.alpha.id);
+      const link = expectContract(answer, 200, linkSchema);
+      expect(link.id).toBe(main.alpha.id);
+      expect(answer.body).not.toContain(SWEEP_ADDRESS);
+      expect(answer.body).not.toContain(SWEEP_FORWARDED);
     });
 
     it('POST /links answers 429 Problem with Retry-After on the 61st creation within a minute', async () => {

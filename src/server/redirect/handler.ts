@@ -33,12 +33,15 @@ export interface HandlerDeps {
   lookupTimeoutMs: number;
   /** At most this many keyword lookups hold or wait for a pool connection at once. */
   maxConcurrentLookups: number;
+  /** At most this many lookups wait, in arrival order, for one of those places. */
+  maxQueuedLookups: number;
   now: () => number;
-  /** Test seam: the window of the `redirect.lookupSlow` line. Default: one minute. */
+  /** Test seam: the window of the `redirect.lookupSlow` and `redirect.lookupRefused` lines. Default: one minute. */
   slowWindowMs?: number;
 }
 
 class LookupTimeout extends Error {}
+class ClientGone extends Error {}
 
 export interface PublicHandler {
   handle: (request: FastifyRequest, reply: FastifyReply) => Promise<FastifyReply>;
@@ -56,40 +59,117 @@ export function createPublicHandler(deps: HandlerDeps): PublicHandler {
     (count) => deps.log.warn({ count }, t('redirect.lookupSlow')),
     deps.slowWindowMs,
   );
+  // Of those, the ones refused because the waiting list was full.
+  const refused = createWindowedCount(
+    (count) => deps.log.warn({ count }, t('redirect.lookupRefused')),
+    deps.slowWindowMs,
+  );
 
   let inFlight = 0;
+  const waiting: { start: () => void }[] = [];
 
-  /** The lookup, raced against the time limit; the query itself ends by the pool's own timeout. */
-  async function lookup(keyword: string): Promise<{ id: number; url: string } | undefined> {
-    // At the cap the visitor gets the 503 at once instead of waiting for a pool connection. A
-    // lookup counts until its query ends, so one that outlived its limit still counts.
-    if (inFlight >= deps.maxConcurrentLookups) {
+  /** A lookup's place ends with its query; the place passes to the first waiter, if any. */
+  function release(): void {
+    const next = waiting.shift();
+    // Handed on, the place is never freed, so no newcomer can take it before the waiter runs.
+    if (next === undefined) inFlight -= 1;
+    else next.start();
+  }
+
+  /**
+   * A place among the lookups running at once: at once when one is free, else after the earlier
+   * waiters (a freed place goes to a waiter first, so no place is free while anyone waits).
+   * Refused at once when the waiting list is full; a waiter leaves the list when the time limit
+   * passes or the visitor disconnects.
+   */
+  async function takePlace(limit: Promise<never>, gone: AbortSignal): Promise<void> {
+    if (inFlight < deps.maxConcurrentLookups) {
+      inFlight += 1;
+      return;
+    }
+    if (gone.aborted) throw new ClientGone();
+    if (waiting.length >= deps.maxQueuedLookups) {
       slow.add();
+      refused.add();
       throw problem.unavailable();
     }
+    /** Takes the waiter off the list; false when a place was handed to it already. */
+    let leave = (): boolean => false;
+    const turn = new Promise<void>((resolve) => {
+      const waiter = { start: resolve };
+      waiting.push(waiter);
+      leave = () => {
+        const index = waiting.indexOf(waiter);
+        if (index < 0) return false;
+        waiting.splice(index, 1);
+        return true;
+      };
+    });
+    let onGone = (): void => undefined;
+    const disconnected = new Promise<never>((_resolve, reject) => {
+      onGone = () => reject(new ClientGone());
+      gone.addEventListener('abort', onGone, { once: true });
+    });
+    try {
+      // A waiter given its place has it already, even if the limit or a disconnect comes next.
+      await Promise.race([turn, limit, disconnected]);
+    } catch (err) {
+      // A place handed over after the limit or the disconnect settled the race, but before this
+      // ran, would be used by nobody: it passes on.
+      if (!leave()) release();
+      throw err;
+    } finally {
+      gone.removeEventListener('abort', onGone);
+    }
+  }
+
+  /**
+   * The lookup within the time limit, which covers the wait for a place as well; the query
+   * itself ends by the pool's own timeout.
+   */
+  async function lookup(
+    keyword: string,
+    gone: AbortSignal,
+  ): Promise<{ id: number; url: string } | undefined> {
     let timer: NodeJS.Timeout | undefined;
     const limit = new Promise<never>((_resolve, reject) => {
       timer = setTimeout(() => reject(new LookupTimeout()), deps.lookupTimeoutMs);
     });
-    inFlight += 1;
-    const query = deps.findByKeyword(deps.db, keyword);
-    // A query that outlives the limit may fail later; nobody waits for it then.
-    query
-      .catch(() => undefined)
-      .finally(() => {
-        inFlight -= 1;
-      });
     try {
+      await takePlace(limit, gone);
+      if (gone.aborted) {
+        // The visitor left while the place was handed over: nobody waits for an answer.
+        release();
+        throw new ClientGone();
+      }
+      // A lookup counts until its query ends, so one that outlived its limit still counts.
+      const query = deps.findByKeyword(deps.db, keyword);
+      // A query that outlives the limit may fail later; nobody waits for it then.
+      query.catch(() => undefined).finally(release);
       return await Promise.race([query, limit]);
     } catch (err) {
       if (err instanceof LookupTimeout) {
         slow.add();
         throw problem.unavailable();
       }
+      // Nobody reads this answer; the 503 keeps the error log free of it.
+      if (err instanceof ClientGone) throw problem.unavailable();
       throw err;
     } finally {
       clearTimeout(timer);
     }
+  }
+
+  /**
+   * Aborts when the visitor's connection closes before the answer. The request's own signal
+   * holds one listener per request, not one per request on the shared (pipelined) connection.
+   */
+  function lookupFor(
+    request: FastifyRequest,
+    keyword: string,
+  ): Promise<{ id: number; url: string } | undefined> {
+    // A connection closed before the signal was first read does not abort it any more.
+    return lookup(keyword, request.socket.destroyed ? AbortSignal.abort() : request.signal);
   }
 
   /** The one 404 page, the same bytes and headers whatever the reason. */
@@ -123,12 +203,14 @@ export function createPublicHandler(deps: HandlerDeps): PublicHandler {
         // one for an unknown keyword.
         const files = deps.appFiles();
         if (!deps.config.publicStats || files === undefined) return answerNotFound(reply);
-        if ((await lookup(classified.keyword)) === undefined) return answerNotFound(reply);
+        if ((await lookupFor(request, classified.keyword)) === undefined)
+          return answerNotFound(reply);
         reply.type('text/html; charset=utf-8').header('X-Robots-Tag', 'noindex');
         await files.send(reply, 'index.html', 'no-store');
         return reply;
       }
-      const link = classified.kind === 'keyword' ? await lookup(classified.keyword) : undefined;
+      const link =
+        classified.kind === 'keyword' ? await lookupFor(request, classified.keyword) : undefined;
       if (classified.kind !== 'keyword' || link === undefined) return answerNotFound(reply);
       // The stored URL passed the link rules, so the parser accepts it; this is its ASCII form.
       const location = new URL(link.url).href;

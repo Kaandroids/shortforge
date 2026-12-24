@@ -261,6 +261,7 @@ Reads the links and clicks of a YOURLS database. The database is read only.
   'redirect.clickFailed': 'click.failed',
   'redirect.clickDropped': 'click.dropped',
   'redirect.lookupSlow': 'redirect.lookupSlow',
+  'redirect.lookupRefused': 'redirect.lookupRefused',
   'setup.tokenInvalid': 'Setup token invalid',
   'setup.tokenInvalidDetail':
     'Use the token from the server log, or restart the container to get a new one.',

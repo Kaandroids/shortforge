@@ -3,7 +3,7 @@
 d6427d621c6d6d7b24850841d26ae9f017dfd442:.github/workflows/ci.yml:generic-api-key:196
 d6427d621c6d6d7b24850841d26ae9f017dfd442:.github/workflows/ci.yml:generic-api-key:218
 d6427d621c6d6d7b24850841d26ae9f017dfd442:.github/workflows/ci.yml:generic-api-key:258
-# Planted test password of the release-check result writer test, and the CI dummy password
-# while its allow comment sat on the next line (both throwaway values).
+# The CI dummy password while its allow comment sat on the next line (a throwaway value).
 83e03caf05fb8b2e18ce2c6bc1723514eb2dfbe9:.github/workflows/ci.yml:generic-api-key:263
-c820105cf1c17b9aba63b73c306f91d2ecdaae1d:scripts/release-check/evaluate.test.ts:generic-api-key:220
+# Planted test key of the release-check result writer test, before its line carried gitleaks:allow.
+5be4b61ac94d9a9420f604b62e91b986fee96aeb:scripts/release-check/evaluate.test.ts:generic-api-key:274

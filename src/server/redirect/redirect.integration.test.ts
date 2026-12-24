@@ -1,5 +1,8 @@
 import { sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
+import { request as httpRequest } from 'node:http';
+import { connect, type Socket } from 'node:net';
+import pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { getLinkTotals } from '../links/index.js';
 import { createDatabase, runMigrations, setLogger, type Db } from '../operations/index.js';
@@ -256,7 +259,11 @@ describe.skipIf(skipWithoutDatabase)('the redirect route against PostgreSQL', ()
       await clickFrom(built.app, '/abc', { remoteAddress: '10.1.2.3' });
       await clickFrom(built.app, '/abc', { remoteAddress: '127.0.0.1' });
       await built.redirect.clicksIdle();
-      expect((await events()).map((row) => row.country)).toEqual(['GB', null, null]);
+      // Clicks are recorded after the answer, so the rows may land in any order.
+      const countries = (await events()).map((row) => row.country);
+      expect(countries.filter((country) => country === 'GB')).toHaveLength(1);
+      expect(countries.filter((country) => country === null)).toHaveLength(2);
+      expect(countries).toHaveLength(3);
     });
 
     it('ignores X-Forwarded-For from a connection outside TRUST_PROXY, and CF-IPCountry always', async () => {
@@ -473,7 +480,7 @@ describe.skipIf(skipWithoutDatabase)('the redirect route against PostgreSQL', ()
       expect(await events()).toEqual([]);
     });
 
-    it('answers the 503 page at once when the lookups in flight are at the cap', async () => {
+    it('answers the 503 page at once to a flood of keywords once the waiting list is full', async () => {
       const built = await build(
         {},
         {
@@ -481,11 +488,13 @@ describe.skipIf(skipWithoutDatabase)('the redirect route against PostgreSQL', ()
             findByKeyword: () => new Promise(() => undefined),
             lookupTimeoutMs: 400,
             maxConcurrentLookups: 2,
+            maxQueuedLookups: 2,
           },
         },
       );
       const started = performance.now();
-      const timed = ['/abc', '/abd', '/abe'].map(async (path) => {
+      const paths = Array.from({ length: 20 }, (_, n) => `/flood${String(n)}`);
+      const timed = paths.map(async (path) => {
         const response = await clickFrom(built.app, path);
         return { response, tookMs: performance.now() - started };
       });
@@ -494,9 +503,132 @@ describe.skipIf(skipWithoutDatabase)('the redirect route against PostgreSQL', ()
         expect(response.statusCode).toBe(503);
         expect(response.headers['content-type']).toMatch(/^text\/html/);
       }
-      // Two lookups waited for their limit; the third was refused at once.
+      // Two lookups ran and two waited until their limit; the other sixteen were refused at once.
       const fast = answers.filter(({ tookMs }) => tookMs < 300);
-      expect(fast).toHaveLength(1);
+      expect(fast).toHaveLength(16);
+    });
+
+    it('lets a lookup wait for a place instead of answering 503 at the cap', async () => {
+      let open = 0;
+      const ends: (() => void)[] = [];
+      const built = await build(
+        {},
+        {
+          redirect: {
+            findByKeyword: async () => {
+              open += 1;
+              await new Promise<void>((resolve) => ends.push(resolve));
+              open -= 1;
+              return undefined;
+            },
+            maxConcurrentLookups: 2,
+          },
+        },
+      );
+      const answers = ['/abc', '/abd', '/abe'].map((path) => clickFrom(built.app, path));
+      await expect.poll(() => open).toBe(2);
+      // The third waits; as the first query ends it takes the place.
+      ends.shift()?.();
+      await expect.poll(() => ends.length).toBe(2);
+      expect(open).toBe(2);
+      for (const end of ends.splice(0)) end();
+      for (const response of await Promise.all(answers)) expect(response.statusCode).toBe(404);
+    });
+
+    it('takes a visitor who disconnects over a real connection off the waiting list', async () => {
+      const started: string[] = [];
+      const ends: (() => void)[] = [];
+      const built = await build(
+        {},
+        {
+          redirect: {
+            findByKeyword: async (_on, keyword) => {
+              started.push(keyword);
+              await new Promise<void>((resolve) => ends.push(resolve));
+              return undefined;
+            },
+            maxConcurrentLookups: 1,
+          },
+        },
+      );
+      await built.app.listen({ port: 0, host: '127.0.0.1' });
+      const address = built.app.server.address();
+      const port = typeof address === 'object' && address !== null ? address.port : 0;
+      const get = (path: string) => {
+        const outgoing = httpRequest({ host: '127.0.0.1', port, path, agent: false });
+        const answer = new Promise<number | undefined>((resolve) => {
+          outgoing.on('response', (response) => {
+            response.resume();
+            resolve(response.statusCode);
+          });
+          outgoing.on('error', () => resolve(undefined));
+        });
+        outgoing.end();
+        return { outgoing, answer };
+      };
+      const first = get('/held');
+      await expect.poll(() => started).toEqual(['held']);
+      const leaving = get('/gone');
+      const staying = get('/stays');
+      // Let both requests reach the waiting list, then close one connection.
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      leaving.outgoing.destroy();
+      await leaving.answer;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      ends.shift()?.();
+      await expect.poll(() => started).toEqual(['held', 'stays']);
+      ends.shift()?.();
+      expect(await first.answer).toBe(404);
+      expect(await staying.answer).toBe(404);
+    });
+
+    it('keeps one listener per request, not per connection, for pipelined requests', async () => {
+      const started: string[] = [];
+      const ends: (() => void)[] = [];
+      const built = await build(
+        {},
+        {
+          redirect: {
+            findByKeyword: async (_on, keyword) => {
+              started.push(keyword);
+              await new Promise<void>((resolve) => ends.push(resolve));
+              return undefined;
+            },
+            maxConcurrentLookups: 1,
+          },
+        },
+      );
+      const warnings: Error[] = [];
+      const onWarning = (warning: Error) => warnings.push(warning);
+      process.on('warning', onWarning);
+      try {
+        let accepted: Socket | undefined;
+        built.app.server.on('connection', (socket: Socket) => (accepted = socket));
+        await built.app.listen({ port: 0, host: '127.0.0.1' });
+        const address = built.app.server.address();
+        const port = typeof address === 'object' && address !== null ? address.port : 0;
+        const keywords = Array.from({ length: 12 }, (_, n) => `pipe${String(n)}`);
+        let received = '';
+        const client = connect(port, '127.0.0.1');
+        client.setEncoding('utf8');
+        client.on('data', (chunk: string) => (received += chunk));
+        await new Promise<void>((resolve) => client.once('connect', resolve));
+        client.write(keywords.map((k) => `GET /${k} HTTP/1.1\r\nHost: x\r\n\r\n`).join(''));
+        await expect.poll(() => started).toEqual(['pipe0']);
+        // Every request is in, eleven of them waiting for the one place.
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        expect(accepted?.listenerCount('close')).toBeLessThan(10);
+        while (started.length < keywords.length || ends.length > 0) {
+          await expect.poll(() => ends.length).toBeGreaterThan(0);
+          ends.shift()?.();
+        }
+        await expect.poll(() => received.match(/HTTP\/1\.1 404/g)?.length ?? 0).toBe(12);
+        expect(started).toEqual(keywords);
+        client.destroy();
+        expect(warnings.filter((w) => w.name === 'MaxListenersExceededWarning')).toEqual([]);
+      } finally {
+        process.off('warning', onWarning);
+      }
     });
 
     it('answers 503 when the database cannot be reached', async () => {
@@ -553,5 +685,38 @@ describe.skipIf(skipWithoutDatabase)('the redirect route against PostgreSQL', ()
       await built.redirect.clicksIdle();
       expect(pool.idleCount).toBe(pool.totalCount);
     }, 30_000);
+  });
+
+  describe('settings', () => {
+    it('reads no setting for a redirect, a miss or /healthz', async () => {
+      const built = await build({}, { database: testDb.database });
+      await addLink(built, 'abc', 'https://example.test/page');
+      // Every statement of every pool client, whoever sends it.
+      const statements: string[] = [];
+      const client = pg.Client.prototype as unknown as {
+        query: (this: unknown, ...args: unknown[]) => unknown;
+      };
+      const original = client.query;
+      client.query = function (this: unknown, ...args: unknown[]) {
+        const first = args[0];
+        statements.push(
+          typeof first === 'string' ? first : ((first as { text?: string }).text ?? ''),
+        );
+        return original.apply(this, args);
+      };
+      try {
+        expectRedirect(await clickFrom(built.app, '/abc'), 'https://example.test/page');
+        expect((await clickFrom(built.app, '/nobody-here')).statusCode).toBe(404);
+        expect((await built.app.inject({ method: 'GET', url: '/healthz' })).statusCode).toBe(200);
+        await built.redirect.clicksIdle();
+      } finally {
+        client.query = original;
+      }
+      // The spy saw the lookups, the click and the health check, and none of them read settings.
+      expect(statements.some((text) => /\blinks\b/.test(text))).toBe(true);
+      expect(statements.some((text) => /\bclick_events\b/.test(text))).toBe(true);
+      expect(statements).toContain('SELECT 1');
+      expect(statements.filter((text) => /settings/i.test(text))).toEqual([]);
+    });
   });
 });
