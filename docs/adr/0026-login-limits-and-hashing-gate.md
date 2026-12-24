@@ -34,7 +34,7 @@ A wrong current password must count toward the same per-username limit, both whe
   - The counter uses a store of our own, kept in memory: a least-recently-used map with a fixed 15-minute window and 50,000 entries.
 - **Hashing gate.** Every Argon2id hash and verification in the process passes one gate. At most 2 run at once and at most 32 wait, in arrival order. A request that finds the queue full gets 503 `unavailable`. The queue has one lane.
 - **Unknown users** are verified against a dummy hash computed once per process with the same parameters. A wrong password and an unknown username therefore cost the same work and get the same answer.
-- **Proxy trust is a precondition.** These limits assume that `TRUST_PROXY` lists only the real reverse proxy. The README's quick start says to set it, and the application logs a warning at startup while it is unset (the default trusts every private range).
+- **Proxy trust is a precondition.** These limits assume that `TRUST_PROXY` lists only the real reverse proxy. The README's quick start says to set it, and the application logs a warning at startup while it is unset (until ADR 0032 the default trusted every private range; it now trusts none).
 
 ## Alternatives considered
 

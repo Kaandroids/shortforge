@@ -201,9 +201,22 @@ describe('the operator commands of the README', () => {
       'compose.import.yaml',
       'compose.import-network.yaml',
       'search domains',
+      'LAN',
+      'refused before the importer connects',
     ]) {
       expect(importer, fact).toContain(fact);
     }
+    expect(importer).not.toContain('The server asks for the password over an unencrypted');
+  });
+
+  it('tells an upgrade to set TRUST_PROXY for a proxy other than the Caddy override', () => {
+    const upgrade = readme.slice(
+      readme.indexOf('## Upgrade and rollback'),
+      readme.indexOf('## Backup and restore'),
+    );
+    expect(upgrade).toContain('set `TRUST_PROXY`');
+    expect(upgrade).toContain('viaTrustedProxy');
+    expect(upgrade).toContain('trusts no proxy');
   });
 });
 

@@ -5,7 +5,7 @@ date: 2026-12-24
 features: [operations, accounts, redirect, importer]
 supersedes: none
 ---
-# TRUST_PROXY unset means no proxy is trusted
+# TRUST_PROXY unset trusts no proxy; the importer refuses plain connections to public hosts
 
 ## Context
 
@@ -13,10 +13,10 @@ The deployment decision (0010) gives `TRUST_PROXY` a default: the private ranges
 
 ## Decision
 
-- **`TRUST_PROXY` unset or empty means `none`:** no proxy is trusted, `X-Forwarded-For` is ignored and the client address is the address of the connection. This amends the default stated in 0010, which stays as written.
+- **`TRUST_PROXY` unset or empty means `none`:** no proxy is trusted, `X-Forwarded-For` is ignored and the client address is the address of the connection. This amends the default stated in 0010, which stays as written, and the line of 0026 "(the default trusts every private range)".
 - An operator who runs a proxy sets `TRUST_PROXY` to its address, as narrow as possible. The Caddy override already sets Caddy's exact addresses. The development and CI Compose settings name their own value.
 - Startup still warns while the variable is unset, now saying that no proxy is trusted and that every visitor counts with the proxy's address until it is set.
-- The importer refuses a connection without `ssl` when the host resolves to any address that is not loopback or private, with the code `PLAINTEXT_PUBLIC` and a message that names `ssl=verify`.
+- The importer refuses a connection without `ssl` when the host resolves to any address that is not loopback or private, with the code `PLAINTEXT_PUBLIC` and a message that names `ssl=verify`. This amends 0016, which allowed a connection in clear text to any host. The driver's own refusal to fetch the server's public key stays as a fallback.
 
 ## Alternatives considered
 
