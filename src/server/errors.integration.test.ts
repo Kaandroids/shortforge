@@ -74,6 +74,9 @@ describe.skipIf(skipWithoutDatabase)('errors against PostgreSQL', () => {
     await unreachable.close();
     expect(page.statusCode).toBe(503);
     expect(page.body).toContain('<title>Service unavailable</title>');
+    expect(page.body).toContain('<h1>Service unavailable</h1>');
+    expect(page.body).toContain('<p>Try again in a few minutes.</p>');
+    expect(page.body).toContain(`<code>${page.headers['x-request-id'] as string}</code>`);
     expect(api.statusCode).toBe(503);
     expect(api.headers['content-type']).toBe('application/problem+json; charset=utf-8');
     expect(api.json()).toMatchObject({ type: 'urn:shortforge:problem:unavailable' });
