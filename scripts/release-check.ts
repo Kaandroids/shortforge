@@ -91,6 +91,7 @@ function client(result: LatencyResult): ClientLatency {
     sent: result.sent,
     redirected: result.redirected,
     failed: result.failed,
+    outcomes: result.outcomes,
     p50Ms: result.p50Ms,
     p95Ms: result.p95Ms,
     maxMs: result.maxMs,
@@ -488,7 +489,8 @@ class ReleaseCheck {
   }
 
   private async load(keywords: string[], session: Session): Promise<void> {
-    const until = Date.now() + LOAD_SECONDS * 1000;
+    const started = Date.now();
+    const until = started + LOAD_SECONDS * 1000;
     const [redirects, publicStats, linkLists] = await Promise.all([
       measureLatency({
         baseUrl: BASE_URL,
@@ -504,6 +506,7 @@ class ReleaseCheck {
     ]);
     this.measurements.load = {
       durationSeconds: LOAD_SECONDS,
+      elapsedSeconds: Math.round((Date.now() - started) / 1000),
       redirects: client(redirects),
       publicStats,
       linkLists,

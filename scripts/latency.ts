@@ -27,6 +27,8 @@ export interface LatencyResult {
   redirected: number;
   /** Requests that failed or answered something else. */
   failed: number;
+  /** Answers by status code, and `error` for requests that got no answer. */
+  outcomes: Record<string, number>;
   p50Ms: number;
   p95Ms: number;
   maxMs: number;
@@ -63,6 +65,10 @@ export async function measureLatency(options: LatencyOptions): Promise<LatencyRe
   const times: number[] = [];
   let redirected = 0;
   let failed = 0;
+  const outcomes: Record<string, number> = {};
+  const count = (outcome: string): void => {
+    outcomes[outcome] = (outcomes[outcome] ?? 0) + 1;
+  };
   let inFlight = 0;
   let freed: (() => void) | undefined;
   const started = performance.now();
@@ -77,9 +83,11 @@ export async function measureLatency(options: LatencyOptions): Promise<LatencyRe
       const response = await fetch(url, { redirect: 'manual', headers });
       await response.arrayBuffer();
       times.push(performance.now() - begin);
+      count(String(response.status));
       if (response.status === 302) redirected += 1;
       else failed += 1;
     } catch {
+      count('error');
       failed += 1;
     } finally {
       inFlight -= 1;
@@ -107,6 +115,7 @@ export async function measureLatency(options: LatencyOptions): Promise<LatencyRe
     sent: total,
     redirected,
     failed,
+    outcomes,
     p50Ms: percentile(sorted, 0.5),
     p95Ms: percentile(sorted, 0.95),
     maxMs: sorted.at(-1) ?? 0,

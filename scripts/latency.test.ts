@@ -52,6 +52,7 @@ describe('measureLatency', () => {
     expect(result.sent).toBe(100);
     expect(result.redirected).toBe(100);
     expect(result.failed).toBe(0);
+    expect(result.outcomes).toEqual({ '302': 100 });
     expect(seen).toHaveLength(100);
     expect(new Set(seen).size).toBe(100);
     expect(seen[0]).toBe('/abc 192.0.2.0');
@@ -71,6 +72,7 @@ describe('measureLatency', () => {
     });
     expect(wrong.failed).toBe(20);
     expect(wrong.redirected).toBe(0);
+    expect(wrong.outcomes).toEqual({ '404': 20 });
     const down = await measureLatency({
       baseUrl: 'http://127.0.0.1:1',
       keyword: 'abc',
@@ -79,6 +81,7 @@ describe('measureLatency', () => {
       maxInFlight: 5,
     });
     expect(down.failed).toBe(5);
+    expect(down.outcomes).toEqual({ error: 5 });
   });
 
   it('asks for the keywords in turn when it is given a list', async () => {

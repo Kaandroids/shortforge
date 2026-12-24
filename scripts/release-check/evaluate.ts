@@ -34,6 +34,8 @@ export interface ClientLatency {
   sent: number;
   redirected: number;
   failed: number;
+  /** Answers by status code, and `error` for requests without an answer. */
+  outcomes?: Record<string, number>;
   p50Ms: number;
   p95Ms: number;
   maxMs: number;
@@ -70,6 +72,8 @@ export interface ReleaseCheckMeasurements {
   latency?: { client: ClientLatency; server: ServerLatency };
   load?: {
     durationSeconds: number;
+    /** How long the load phase took in fact, in seconds. */
+    elapsedSeconds?: number;
     redirects: ClientLatency;
     publicStats: CallCounts;
     linkLists: CallCounts;
@@ -214,6 +218,13 @@ const pickClient = (value: ClientLatency): ClientLatency => ({
   sent: value.sent,
   redirected: value.redirected,
   failed: value.failed,
+  ...(value.outcomes === undefined
+    ? {}
+    : {
+        outcomes: Object.fromEntries(
+          Object.entries(value.outcomes).filter(([key]) => /^(\d{3}|error)$/.test(key)),
+        ),
+      }),
   p50Ms: value.p50Ms,
   p95Ms: value.p95Ms,
   maxMs: value.maxMs,
@@ -289,6 +300,9 @@ export function buildResult(
         ? null
         : {
             durationSeconds: m.load.durationSeconds,
+            ...(m.load.elapsedSeconds === undefined
+              ? {}
+              : { elapsedSeconds: m.load.elapsedSeconds }),
             redirects: pickClient(m.load.redirects),
             publicStats: pickCalls(m.load.publicStats),
             linkLists: pickCalls(m.load.linkLists),
