@@ -13,7 +13,7 @@ import {
   type FixtureLink,
   type YourlsFixture,
 } from '../test/yourls.js';
-import { createLinks } from '../links/index.js';
+import { createLinks, type TitleFetcher } from '../links/index.js';
 import { runMigrations, setLogger, type Config } from '../operations/index.js';
 import type { ImportDeps } from './index.js';
 import { openYourlsSource, SourceError, type YourlsSource } from './source.js';
@@ -85,6 +85,7 @@ describeEngines(
         afterBatch?: (batch: number) => Promise<void>;
         signal?: AbortSignal;
         openSource?: ImportDeps['openSource'];
+        fetchTitle?: TitleFetcher;
       } = {},
     ): Promise<ImportRun> =>
       runImportForTest(
@@ -97,6 +98,7 @@ describeEngines(
           ...(options.wrapLinks === undefined ? {} : { wrapLinks: options.wrapLinks }),
           ...(options.afterBatch === undefined ? {} : { afterBatch: options.afterBatch }),
           ...(options.openSource === undefined ? {} : { openSource: options.openSource }),
+          ...(options.fetchTitle === undefined ? {} : { fetchTitle: options.fetchTitle }),
         }),
         env(),
         options.signal,
@@ -140,10 +142,9 @@ describeEngines(
     });
 
     it('imports with skip: every outcome, the rules of keywords and URLs, and exit 0 when links were skipped', async () => {
-      const fetchSpy = vi.spyOn(globalThis, 'fetch');
-      const result = await run([]);
-      expect(fetchSpy).not.toHaveBeenCalled();
-      fetchSpy.mockRestore();
+      const fetchTitle = vi.fn<TitleFetcher>(() => Promise.resolve(null));
+      const result = await run([], { fetchTitle });
+      expect(fetchTitle).not.toHaveBeenCalled();
       expect(result.code).toBe(0);
       const report = result.stdout;
       expect(report.startsWith('YOURLS import report\n')).toBe(true);
@@ -570,6 +571,20 @@ describeEngines(
       await run(['--dry-run']);
       expect(audits()).toHaveLength(1);
       expect(audits()[0]).toMatchObject({ dryRun: true, status: 'completed' });
+    });
+
+    it('keeps the host and the database name of the source out of every import.completed event', async () => {
+      await run(['--on-conflict', 'rename']);
+      await run(['--dry-run']);
+      await run(['--prefix', 'sho_']);
+      expect(audits()).toHaveLength(3);
+      expect(fixture.host).not.toBe('');
+      expect(fixture.database).not.toBe('');
+      for (const event of audits()) {
+        const text = JSON.stringify(event);
+        expect(text).not.toContain(fixture.host);
+        expect(text).not.toContain(fixture.database);
+      }
     });
 
     it('an unknown owner writes one failed event with the operator as actor, and exits 1', async () => {
