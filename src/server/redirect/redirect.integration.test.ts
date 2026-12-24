@@ -256,7 +256,11 @@ describe.skipIf(skipWithoutDatabase)('the redirect route against PostgreSQL', ()
       await clickFrom(built.app, '/abc', { remoteAddress: '10.1.2.3' });
       await clickFrom(built.app, '/abc', { remoteAddress: '127.0.0.1' });
       await built.redirect.clicksIdle();
-      expect((await events()).map((row) => row.country)).toEqual(['GB', null, null]);
+      // Clicks are recorded after the answer, so the rows may land in any order.
+      const countries = (await events()).map((row) => row.country);
+      expect(countries.filter((country) => country === 'GB')).toHaveLength(1);
+      expect(countries.filter((country) => country === null)).toHaveLength(2);
+      expect(countries).toHaveLength(3);
     });
 
     it('ignores X-Forwarded-For from a connection outside TRUST_PROXY, and CF-IPCountry always', async () => {
