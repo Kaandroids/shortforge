@@ -5,6 +5,19 @@
 import { randomBytes } from 'node:crypto';
 import { createConnection, type Connection } from 'mysql2/promise';
 import { describe, it } from 'vitest';
+import { YOURLS_DDL, type FixtureClick, type FixtureLink } from './yourls-data.js';
+
+// The table definitions, the row types and the data generator live in yourls-data.ts, which the
+// release check imports outside Vitest; they are exported here too for the tests.
+export {
+  generateYourlsData,
+  YOURLS_DDL,
+  type ExpectedImportReport,
+  type FixtureClick,
+  type FixtureLink,
+  type GeneratedYourlsData,
+  type YourlsDataSizes,
+} from './yourls-data.js';
 
 export type YourlsEngine = 'mariadb' | 'mysql';
 
@@ -62,42 +75,6 @@ export function describeEngines(
   describe.each(engines)(name, suite);
 }
 
-/** The three tables of YOURLS 1.10 as `functions-install.php` creates them. */
-export function YOURLS_DDL(prefix: string): string[] {
-  return [
-    `CREATE TABLE \`${prefix}url\` (
-      \`keyword\` varchar(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL DEFAULT '',
-      \`url\` text CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
-      \`title\` text COLLATE utf8mb4_unicode_ci DEFAULT NULL,
-      \`timestamp\` timestamp NOT NULL DEFAULT current_timestamp(),
-      \`ip\` varchar(41) COLLATE utf8mb4_unicode_ci NOT NULL,
-      \`clicks\` int(10) unsigned NOT NULL,
-      PRIMARY KEY (\`keyword\`),
-      KEY \`ip\` (\`ip\`),
-      KEY \`timestamp\` (\`timestamp\`),
-      KEY \`url_idx\` (\`url\`(30))
-    ) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin`,
-    `CREATE TABLE \`${prefix}options\` (
-      \`option_id\` bigint(20) unsigned NOT NULL auto_increment,
-      \`option_name\` varchar(64) COLLATE utf8mb4_unicode_ci NOT NULL default '',
-      \`option_value\` longtext COLLATE utf8mb4_unicode_ci NOT NULL,
-      PRIMARY KEY (\`option_id\`,\`option_name\`),
-      KEY \`option_name\` (\`option_name\`)
-    ) AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
-    `CREATE TABLE \`${prefix}log\` (
-      \`click_id\` int(11) NOT NULL auto_increment,
-      \`click_time\` datetime NOT NULL,
-      \`shorturl\` varchar(100) BINARY NOT NULL,
-      \`referrer\` varchar(200) NOT NULL,
-      \`user_agent\` varchar(255) NOT NULL,
-      \`ip_address\` varchar(41) NOT NULL,
-      \`country_code\` char(2) NOT NULL,
-      PRIMARY KEY (\`click_id\`),
-      KEY \`shorturl\` (\`shorturl\`)
-    ) AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
-  ];
-}
-
 /**
  * The variant of an installation upgraded from before YOURLS 1.7: `log.shorturl` is a
  * `varchar(200)` in `utf8mb3` with a case-insensitive collation.
@@ -112,24 +89,6 @@ export function YOURLS_DDL_UPGRADED(prefix: string): string[] {
       '`shorturl` varchar(200) CHARACTER SET utf8mb3 COLLATE utf8mb3_general_ci NOT NULL',
     ),
   ];
-}
-
-export interface FixtureLink {
-  keyword: string;
-  url: string;
-  title?: string | null;
-  /** `YYYY-MM-DD HH:MM:SS`, written through the server's own time zone. */
-  timestamp?: string;
-  clicks?: number;
-}
-
-export interface FixtureClick {
-  shorturl: string;
-  clickTime: string;
-  referrer?: string;
-  userAgent?: string;
-  ipAddress?: string;
-  countryCode?: string;
 }
 
 export interface YourlsFixtureOptions {
